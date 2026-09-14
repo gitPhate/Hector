@@ -1,9 +1,10 @@
-﻿using FastMember;
-using OfficeOpenXml;
+using FastMember;
 using Hector.Reflection;
+using Sylvan.Data.Excel;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 
@@ -11,223 +12,301 @@ namespace Hector.Excel
 {
     public static class ExcelReader
     {
-        static ExcelReader()
-        {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-        }
+        static readonly Type[] _dateTimeTypes = [typeof(DateTime), typeof(DateTime?)];
 
-        public static T[] GetExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader)
+        public static T[] GetExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null) =>
+            EnumerateExcelWorksheet<T>(filePath, headerMode, sheetIndex, sheetName).ToArray();
+
+        public static T[] GetExcelWorksheet<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null) =>
+            EnumerateExcelWorksheet<T>(fileStream, headerMode, sheetIndex, sheetName).ToArray();
+
+        public static IEnumerable<T> EnumerateExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null)
         {
-            using ExcelPackage excelPackage = new(filePath);
-            if (excelPackage.Workbook.Worksheets.Count < 1)
+            using ExcelDataReader reader = ExcelDataReader.Create(filePath, BuildOptions(headerMode));
+
+            foreach (T item in EnumerateRows<T>(reader, headerMode, sheetIndex, sheetName))
             {
-                throw new NotSupportedException("No excel sheets have been found");
+                yield return item;
             }
-
-            using ExcelWorksheet worksheet = excelPackage.Workbook.Worksheets[0];
-
-            return EnumerateExcelWorksheet<T>(worksheet, headerMode).ToArray();
         }
 
-        public static T[] GetExcelWorksheet<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader)
+        public static IEnumerable<T> EnumerateExcelWorksheet<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null)
         {
-            using ExcelPackage excelPackage = new(fileStream);
-            if (excelPackage.Workbook.Worksheets.Count < 1)
+            (Stream seekableStream, bool ownsStream) = EnsureSeekable(fileStream);
+
+            try
             {
-                throw new NotSupportedException("No excel sheets have been found");
+                ExcelWorkbookType workbookType = SniffWorkbookType(seekableStream);
+                using ExcelDataReader reader = ExcelDataReader.Create(seekableStream, workbookType, BuildOptions(headerMode));
+
+                foreach (T item in EnumerateRows<T>(reader, headerMode, sheetIndex, sheetName))
+                {
+                    yield return item;
+                }
             }
-
-            using ExcelWorksheet worksheet = excelPackage.Workbook.Worksheets[0];
-
-            return EnumerateExcelWorksheet<T>(worksheet, headerMode).ToArray();
-        }
-
-        public static T[] GetExcelWorksheet<T>(ExcelWorksheet worksheet, HeaderMode headerMode = HeaderMode.HasHeader) =>
-            EnumerateExcelWorksheet<T>(worksheet, headerMode).ToArray();
-
-        public static IEnumerable<T> EnumerateExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader)
-        {
-            using ExcelPackage excelPackage = new(filePath);
-            if (excelPackage.Workbook.Worksheets.Count < 1)
+            finally
             {
-                throw new NotSupportedException("No excel sheets have been found");
+                if (ownsStream)
+                {
+                    seekableStream.Dispose();
+                }
             }
-
-            using ExcelWorksheet worksheet = excelPackage.Workbook.Worksheets[0];
-            return EnumerateExcelWorksheet<T>(worksheet, headerMode);
         }
 
-        public static IEnumerable<T> EnumerateExcelWorksheet<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader)
+        public static string[] GetSheetNames(string filePath)
         {
-            using ExcelPackage excelPackage = new(fileStream);
-            if (excelPackage.Workbook.Worksheets.Count < 1)
+            using ExcelDataReader reader = ExcelDataReader.Create(filePath, new ExcelDataReaderOptions { ReadHiddenWorksheets = true });
+            return [.. reader.WorksheetNames];
+        }
+
+        public static string[] GetSheetNames(Stream fileStream)
+        {
+            (Stream seekableStream, bool ownsStream) = EnsureSeekable(fileStream);
+
+            try
             {
-                throw new NotSupportedException("No excel sheets have been found");
+                ExcelWorkbookType workbookType = SniffWorkbookType(seekableStream);
+                using ExcelDataReader reader = ExcelDataReader.Create(seekableStream, workbookType, new ExcelDataReaderOptions { ReadHiddenWorksheets = true });
+                return [.. reader.WorksheetNames];
             }
-
-            using ExcelWorksheet worksheet = excelPackage.Workbook.Worksheets[0];
-            return EnumerateExcelWorksheet<T>(worksheet, headerMode);
+            finally
+            {
+                if (ownsStream)
+                {
+                    seekableStream.Dispose();
+                }
+            }
         }
 
-        public static IEnumerable<T> EnumerateExcelWorksheet<T>(ExcelWorksheet worksheet, HeaderMode headerMode = HeaderMode.HasHeader)
+        private static ExcelDataReaderOptions BuildOptions(HeaderMode headerMode) =>
+            new()
+            {
+                Schema = headerMode == HeaderMode.NoHeader ? ExcelSchema.DynamicNoHeaders : ExcelSchema.Dynamic,
+                ReadHiddenWorksheets = true
+            };
+
+        // Core routine over an already-created ExcelDataReader: point 11's async overloads will copy the
+        // incoming stream to a seekable temp file, sniff/Create a reader the same way, then call straight
+        // into this - no separate mapping logic for the async path.
+        private static IEnumerable<T> EnumerateRows<T>(ExcelDataReader reader, HeaderMode headerMode, int sheetIndex, string? sheetName)
         {
-            Type type = typeof(T);
-            TypeAccessor typeAccessor = TypeAccessor.Create(type);
-            Func<object[], object> typeConstructorDelegate = ObjectActivator.CreateConstructorDelegate(type);
+            OpenSheet(reader, sheetIndex, sheetName);
+
+            Dictionary<int, PropertyInfo> propertyByOrdinal = BuildPropertyByOrdinalMap<T>(reader, headerMode);
+            TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
+            Func<object[], object> typeConstructorDelegate = ObjectActivator.CreateConstructorDelegate(typeof(T));
             object[] emptyConstructorArgs = [];
-            PropertyInfo[] properties = type.GetHierarchicalOrderedPropertyList();
-            bool hasAttributes = type.HasPropertyAttribute<ExcelFieldAttribute>();
 
-            Dictionary<string, PropertyInfo> propertiesDict = [];
-            Dictionary<int, string> columnsDict = [];
-
-            if (hasAttributes)
+            while (reader.Read())
             {
-                Dictionary<string, short> orderByFileHeaderDict = [];
-
-                (PropertyInfo Prop, ExcelFieldAttribute Attrib)[] attributesData =
-                    properties
-                        .Select(x => (Prop: x, Attrib: x.GetCustomAttribute<ExcelFieldAttribute>()))
-                        .OrderBy(x => x.Attrib.Order)
-                        .ToArray();
-
-                if (headerMode == HeaderMode.HasHeader && attributesData.Any(x => x.Attrib.Order < 0))
+                if (reader.RowFieldCount == 0)
                 {
-                    orderByFileHeaderDict =
-                        ReadHeader(worksheet)
-                        .ToDictionary(x => x.Value, x => (short)x.Key);
+                    break;
                 }
 
-                for (int i = 0; i < properties.Length; ++i)
-                {
-                    (PropertyInfo propertyInfo, ExcelFieldAttribute attribute) = attributesData[i];
-
-                    short order = attribute.Order < 0 ? (short)(i + 1) : attribute.Order;
-                    string columnName = attribute.ColumnName.ToNullIfBlank() ?? propertyInfo.Name;
-
-                    if (headerMode != HeaderMode.HasHeader && attribute.Order < 0)
-                    {
-                        throw new NotSupportedException("Unable to map the excel file, no order is given to the properties and no header is specified in the excel file");
-                    }
-                    else if (attribute.Order < 0)
-                    {
-                        order =
-                            orderByFileHeaderDict
-                                .GetValueOrDefault(columnName)
-                                .GetNonNullOrThrow(nameof(order));
-                    }
-
-                    columnsDict.Add(order, columnName);
-                    propertiesDict.Add(columnName, propertyInfo);
-                }
-            }
-            else if (headerMode == HeaderMode.HasHeader)
-            {
-                columnsDict = ReadHeader(worksheet);
-                propertiesDict = properties.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
-            }
-            else
-            {
-                propertiesDict = properties.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
-
-                columnsDict =
-                    propertiesDict
-                        .Keys
-                        .Select((x, i) => (Key: i + 1, Name: x))
-                        .ToDictionary(x => x.Key, x => x.Name);
-            }
-
-            int fieldCount = columnsDict.Count;
-            int row = (headerMode == HeaderMode.NoHeader || headerMode == HeaderMode.IgnoreHeader) ? 0 : 1;
-
-            do
-            {
                 T item = (T)typeConstructorDelegate(emptyConstructorArgs);
-                int column = 0; row++;
 
-                for (int i = 1; i <= fieldCount; ++i)
+                foreach (KeyValuePair<int, PropertyInfo> entry in propertyByOrdinal)
                 {
-                    string columnName =
-                        columnsDict.GetValueOrDefault(++column)
-                        ?? throw new NotSupportedException($"No columns found by index {column}");
-
-                    PropertyInfo property =
-                        propertiesDict.GetValueOrDefault(columnName)
-                        ?? throw new NotSupportedException($"No properties found by name {columnName}");
-
-                    object? propValue = TryCastCellValue(worksheet, row, column, property.PropertyType);
-                    typeAccessor[item, property.Name] = propValue;
+                    object? value = ReadValue(reader, entry.Key, entry.Value.PropertyType);
+                    typeAccessor[item!, entry.Value.Name] = value;
                 }
 
                 yield return item;
             }
-            while (HasNextExcelRowData(worksheet, row, fieldCount));
         }
 
-        private static Dictionary<int, string> ReadHeader(ExcelWorksheet worksheet)
+        private static void OpenSheet(ExcelDataReader reader, int sheetIndex, string? sheetName)
         {
-            int column = 0, row = 1;
-            Dictionary<int, string> columns = [];
-
-            do
+            if (reader.WorksheetCount < 1)
             {
-                object cellValue =
-                    worksheet
-                        .Cells[row, ++column]
-                        .Value;
-
-                string propValue = cellValue.ToString();
-                columns.Add(column, propValue);
+                throw new NotSupportedException("No excel sheets have been found");
             }
-            while (worksheet.Cells[1, column + 1].Value is not null);
 
-            return columns;
-        }
-
-        private static bool HasNextExcelRowData(ExcelWorksheet worksheet, int currentRow, int fieldCount)
-        {
-            int row = currentRow + 1;
-            bool hasData = false;
-
-            for (int i = 1; i <= fieldCount; ++i)
+            if (sheetName is not null)
             {
-                object cellValue = worksheet.Cells[row, i].Value;
-                if ((cellValue is not null))
+                if (!reader.TryOpenWorksheet(sheetName))
                 {
-                    hasData = true;
-                    break;
+                    throw new ArgumentOutOfRangeException(nameof(sheetName), sheetName, $"The workbook does not contain a worksheet named '{sheetName}'.");
                 }
+
+                return;
             }
 
-            return hasData;
+            if (sheetIndex < 0 || sheetIndex >= reader.WorksheetCount)
+            {
+                throw new ArgumentOutOfRangeException(nameof(sheetIndex), sheetIndex, $"The workbook has {reader.WorksheetCount} worksheet(s).");
+            }
+
+            for (int i = 0; i < sheetIndex; ++i)
+            {
+                reader.NextResult();
+            }
         }
 
-        static readonly Type[] _dateTimeTypes = [typeof(DateTime), typeof(DateTime?)];
-
-        private static object? TryCastCellValue(ExcelWorksheet worksheet, int row, int column, Type type)
+        private static Dictionary<int, PropertyInfo> BuildPropertyByOrdinalMap<T>(ExcelDataReader reader, HeaderMode headerMode)
         {
-            try
-            {
-                object cellValue =
-                    worksheet
-                        .Cells[row, column]
-                        .Value;
+            PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList();
+            bool hasAttributes = typeof(T).HasPropertyAttribute<ExcelFieldAttribute>();
+            int fieldCount = reader.FieldCount;
 
-                if (_dateTimeTypes.Contains(type))
+            Dictionary<int, PropertyInfo> map = [];
+
+            if (hasAttributes)
+            {
+                (PropertyInfo Prop, ExcelFieldAttribute Attrib)[] attributesData =
+                    properties
+                        .Select(x => (Prop: x, Attrib: x.GetCustomAttribute<ExcelFieldAttribute>()!))
+                        .OrderBy(x => x.Attrib.Order)
+                        .ToArray();
+
+                Dictionary<string, int> ordinalByHeaderName = [];
+                if (headerMode == HeaderMode.HasHeader && attributesData.Any(x => x.Attrib.Order < 0))
                 {
-                    string? strCellValue = cellValue?.ToString();
-                    double? oADateValue = strCellValue.ToNumber<double>();
-                    if (oADateValue.HasValue)
+                    for (int i = 0; i < fieldCount; ++i)
                     {
-                        return DateTime.FromOADate(oADateValue.Value);
+                        ordinalByHeaderName[reader.GetName(i)] = i;
                     }
                 }
 
-                return cellValue?.ConvertTo(type) ?? type.GetDefaultValue();
+                foreach ((PropertyInfo propertyInfo, ExcelFieldAttribute attribute) in attributesData)
+                {
+                    string columnName = attribute.ColumnName.ToNullIfBlank() ?? propertyInfo.Name;
+                    int ordinal;
+
+                    if (attribute.Order >= 0)
+                    {
+                        ordinal = attribute.Order - 1;
+                    }
+                    else if (headerMode != HeaderMode.HasHeader)
+                    {
+                        throw new NotSupportedException("Unable to map the excel file, no order is given to the properties and no header is specified in the excel file");
+                    }
+                    else if (!ordinalByHeaderName.TryGetValue(columnName, out ordinal))
+                    {
+                        throw new NotSupportedException($"Column '{columnName}' declared by property '{propertyInfo.Name}' was not found in the worksheet");
+                    }
+
+                    map.Add(ordinal, propertyInfo);
+                }
+
+                return map;
+            }
+
+            if (headerMode == HeaderMode.HasHeader)
+            {
+                Dictionary<string, PropertyInfo> propertiesByName = properties.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
+
+                for (int i = 0; i < fieldCount; ++i)
+                {
+                    string columnName = reader.GetName(i);
+                    PropertyInfo property =
+                        propertiesByName.GetValueOrDefault(columnName)
+                        ?? throw new NotSupportedException($"No properties found by name {columnName}");
+
+                    map[i] = property;
+                }
+
+                return map;
+            }
+
+            for (int i = 0; i < properties.Length; ++i)
+            {
+                map[i] = properties[i];
+            }
+
+            return map;
+        }
+
+        private static object? ReadValue(ExcelDataReader reader, int ordinal, Type propertyType)
+        {
+            try
+            {
+                if (reader.IsDBNull(ordinal))
+                {
+                    return propertyType.GetDefaultValue();
+                }
+
+                if (_dateTimeTypes.Contains(propertyType) && reader.GetExcelDataType(ordinal) == ExcelDataType.Numeric)
+                {
+                    return DateTime.FromOADate(reader.GetDouble(ordinal));
+                }
+
+                object cellValue = reader.GetValue(ordinal);
+                return cellValue.ConvertTo(propertyType);
             }
             catch (InvalidCastException)
             {
-                return type.GetDefaultValue();
+                return propertyType.GetDefaultValue();
+            }
+        }
+
+        private static (Stream Stream, bool OwnsStream) EnsureSeekable(Stream stream)
+        {
+            if (stream.CanSeek)
+            {
+                return (stream, false);
+            }
+
+            string tempFilePath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            FileStream tempFileStream = new(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, bufferSize: 4096, FileOptions.DeleteOnClose);
+
+            stream.CopyTo(tempFileStream);
+            tempFileStream.Position = 0;
+
+            return (tempFileStream, true);
+        }
+
+        private static ExcelWorkbookType SniffWorkbookType(Stream seekableStream)
+        {
+            byte[] header = new byte[8];
+            long originalPosition = seekableStream.Position;
+            int read = ReadFully(seekableStream, header);
+            seekableStream.Position = originalPosition;
+
+            if (read >= 4 && header[0] == 0x50 && header[1] == 0x4B && header[2] == 0x03 && header[3] == 0x04)
+            {
+                return ContainsWorkbookBinEntry(seekableStream) ? ExcelWorkbookType.ExcelBinary : ExcelWorkbookType.ExcelXml;
+            }
+
+            if (read == 8 && header[0] == 0xD0 && header[1] == 0xCF && header[2] == 0x11 && header[3] == 0xE0
+                && header[4] == 0xA1 && header[5] == 0xB1 && header[6] == 0x1A && header[7] == 0xE1)
+            {
+                return ExcelWorkbookType.Excel;
+            }
+
+            throw new NotSupportedException("The stream does not contain a recognized Excel file format.");
+        }
+
+        private static int ReadFully(Stream stream, byte[] buffer)
+        {
+            int totalRead = 0;
+            while (totalRead < buffer.Length)
+            {
+                int read = stream.Read(buffer, totalRead, buffer.Length - totalRead);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                totalRead += read;
+            }
+
+            return totalRead;
+        }
+
+        private static bool ContainsWorkbookBinEntry(Stream seekableStream)
+        {
+            long originalPosition = seekableStream.Position;
+
+            try
+            {
+                using ZipArchive archive = new(seekableStream, ZipArchiveMode.Read, leaveOpen: true);
+                return archive.GetEntry("xl/workbook.bin") is not null;
+            }
+            finally
+            {
+                seekableStream.Position = originalPosition;
             }
         }
     }

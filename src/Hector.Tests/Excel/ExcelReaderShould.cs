@@ -56,10 +56,8 @@ namespace Hector.Tests.Excel
             }, options => options.WithStrictOrdering());
         }
 
-        [Theory]
-        [InlineData(HeaderMode.NoHeader)]
-        [InlineData(HeaderMode.IgnoreHeader)]
-        public void MapColumnsByPropertyDeclarationOrderWhenTheFileHasNoHeader(HeaderMode headerMode)
+        [Fact]
+        public void MapColumnsByPropertyDeclarationOrderWhenTheFileHasNoHeader()
         {
             // Arrange: columns laid out in the declaration order of Person (Name, BirthDate, Score)
             using MemoryStream workbook = BuildWorkbook(ws =>
@@ -70,7 +68,31 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = ExcelReader.GetExcelWorksheet<Person>(workbook, headerMode);
+            Person[] people = ExcelReader.GetExcelWorksheet<Person>(workbook, HeaderMode.NoHeader);
+
+            // Assert
+            people.Should().BeEquivalentTo(new Person[]
+            {
+                new() { Name = "Anna", BirthDate = new(2026, 1, 10), Score = 12.5m }
+            });
+        }
+
+        [Fact]
+        public void MapColumnsByPropertyDeclarationOrderSkippingTheHeaderRowWhenSkipHeaderIsUsed()
+        {
+            // Arrange: a real header row is present but must be skipped, not used for mapping
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Name";
+                ws.Cells[1, 2].Value = "BirthDate";
+                ws.Cells[1, 3].Value = "Score";
+                ws.Cells[2, 1].Value = "Anna";
+                ws.Cells[2, 2].Value = new DateTime(2026, 1, 10);
+                ws.Cells[2, 3].Value = 12.5;
+            });
+
+            // Act
+            Person[] people = ExcelReader.GetExcelWorksheet<Person>(workbook, HeaderMode.SkipHeader);
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]

@@ -95,5 +95,5 @@ namespace Hector.Excel
         }
     }
 
-    public enum HeaderMode { HasHeader, NoHeader, IgnoreHeader, SkipHeader }
+    public enum HeaderMode { HasHeader, NoHeader, SkipHeader }
 }
