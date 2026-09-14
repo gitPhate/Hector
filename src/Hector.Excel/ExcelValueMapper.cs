@@ -1,0 +1,90 @@
+using SpreadCheetah;
+using SpreadCheetah.Styling;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Hector.Excel
+{
+    internal static class ExcelValueMapper
+    {
+        public static string? GetNumberFormat(Type declaredType, IReadOnlyDictionary<Type, string> typeFormatMap)
+        {
+            if (typeFormatMap.TryGetValue(declaredType, out string? format))
+            {
+                return format;
+            }
+
+            Type? underlyingType = Nullable.GetUnderlyingType(declaredType);
+            return underlyingType is not null && typeFormatMap.TryGetValue(underlyingType, out string? underlyingFormat)
+                ? underlyingFormat
+                : null;
+        }
+
+        public static bool TryGetHyperlink(object? value, out Uri? uri)
+        {
+            if (value is string text
+                && (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                && Uri.TryCreate(text, UriKind.Absolute, out Uri? parsed)
+                && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+            {
+                uri = parsed;
+                return true;
+            }
+
+            uri = null;
+            return false;
+        }
+
+        public static Cell ToHyperlinkCell(string text, Uri uri, StyleId? styleId) =>
+            new(Formula.Hyperlink(uri, text), text, styleId);
+
+        public static Cell ToCell(object? value, StyleId? styleId)
+        {
+            switch (value)
+            {
+                case null:
+                case DBNull:
+                    return new Cell((string?)null, styleId);
+                case string s:
+                    return new Cell(s, styleId);
+                case int i:
+                    return new Cell(i, styleId);
+                case long l:
+                    return new Cell(l, styleId);
+                case float f:
+                    return new Cell(f, styleId);
+                case double d:
+                    return new Cell(d, styleId);
+                case decimal m:
+                    return new Cell(m, styleId);
+                case bool b:
+                    return new Cell(b, styleId);
+                case DateTime dt:
+                    return new Cell(dt, styleId);
+                case short sh:
+                    return new Cell((int)sh, styleId);
+                case byte by:
+                    return new Cell((int)by, styleId);
+                case sbyte sb:
+                    return new Cell((int)sb, styleId);
+                case uint ui:
+                    return new Cell((long)ui, styleId);
+                case ulong ul:
+                    return new Cell((decimal)ul, styleId);
+                case Enum e:
+                    return new Cell(e.ToString(), styleId);
+                case Guid g:
+                    return new Cell(g.ToString(), styleId);
+                case TimeSpan ts:
+                    return new Cell(ts.ToString(null, CultureInfo.InvariantCulture), styleId);
+                case DateTimeOffset dto:
+                    return new Cell(dto.ToString(null, CultureInfo.InvariantCulture), styleId);
+                case char c:
+                    return new Cell(c.ToString(), styleId);
+                default:
+                    return new Cell(Convert.ToString(value, CultureInfo.InvariantCulture), styleId);
+            }
+        }
+    }
+}
