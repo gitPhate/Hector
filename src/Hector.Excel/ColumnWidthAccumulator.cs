@@ -35,13 +35,29 @@ namespace Hector.Excel
         public WorksheetOptions Build(IReadOnlyList<string> columnNames)
         {
             WorksheetOptions worksheetOptions = new();
+            double[] widths = ResolveWidths(columnNames);
 
-            for (int i = 0; i < _maxPx.Length; ++i)
+            for (int i = 0; i < widths.Length; ++i)
             {
-                worksheetOptions.Column(i + 1).Width = ResolveWidth(i, columnNames[i]);
+                worksheetOptions.Column(i + 1).Width = widths[i];
             }
 
             return worksheetOptions;
+        }
+
+        // SpreadCheetah's own WorksheetOptions column dictionary is internal to that package, so there is
+        // no way to read widths back out of a built WorksheetOptions. AutoFitMode.Exact needs the raw
+        // resolved widths directly, to hand-write its own <cols> XML fragment when patching the temp file.
+        public double[] ResolveWidths(IReadOnlyList<string> columnNames)
+        {
+            double[] widths = new double[_maxPx.Length];
+
+            for (int i = 0; i < widths.Length; ++i)
+            {
+                widths[i] = ResolveWidth(i, columnNames[i]);
+            }
+
+            return widths;
         }
 
         private double ResolveWidth(int column, string columnName)
