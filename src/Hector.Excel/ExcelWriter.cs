@@ -1,4 +1,4 @@
-﻿using FastMember;
+using FastMember;
 using Hector.Collections;
 using Hector.Reflection;
 using SpreadCheetah;
@@ -11,6 +11,7 @@ using System.Data;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,36 +23,18 @@ namespace Hector.Excel
 
         public async Task CreateExcelFileAsync<T>(string sheetName, IReadOnlyCollection<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
         {
-            PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList(propertiesToExclude);
-            string[] columnNames = properties.Select(p => p.Name).ToArray();
-            TypeAccessor accessor = TypeAccessor.Create(typeof(T));
-            Dictionary<Type, string> typeFormatMap = BuildTypeFormatMap(_options);
+            (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
             ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
-
-            // The number format only depends on each column's declared property type, not on any row's
-            // value, so it is computed once per column here rather than once per cell in each pass below.
-            string?[] numberFormats = properties.Select(p => ExcelValueMapper.GetNumberFormat(p.PropertyType, typeFormatMap)).ToArray();
 
             await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(stream, BuildSpreadCheetahOptions(_options), ct).ConfigureAwait(false);
 
             ExcelStyleRegistry styleRegistry = new(spreadsheet);
             WorksheetOptions worksheetOptions = BuildWorksheetOptions(columnNames, properties, data, accessor, numberFormats, columnWidthOptions);
-
-            if (_options.AutoFilterHeader && _options.CreateHeaderRow && columnNames.Length > 0)
-            {
-                worksheetOptions.AutoFilter = new AutoFilterOptions($"A1:{ColumnLetter(columnNames.Length)}1");
-            }
+            ApplyAutoFilter(worksheetOptions, columnNames, _options);
 
             await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
 
-            if (_options.CreateHeaderRow)
-            {
-                ExcelStyle? headerRowStyle = MergeHeaderAndRowStyle(_options.HeaderStyle, _options.RowStyle?.Invoke(1));
-                StyleId? headerStyleId = styleRegistry.GetOrAdd(headerRowStyle);
-                await spreadsheet.AddHeaderRowAsync(columnNames, headerStyleId, ct).ConfigureAwait(false);
-            }
-
-            int rowNumber = _options.CreateHeaderRow ? 1 : 0;
+            int rowNumber = await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, columnNames, ct).ConfigureAwait(false);
 
             foreach (T item in data)
             {
@@ -61,29 +44,199 @@ namespace Hector.Excel
                 }
 
                 rowNumber++;
-                ExcelStyle? rowStyle = _options.RowStyle?.Invoke(rowNumber);
-                Cell[] cells = new Cell[properties.Length];
-
-                for (int c = 0; c < properties.Length; ++c)
-                {
-                    object? value = accessor[item, properties[c].Name];
-
-                    if (_options.DetectHyperlinks && ExcelValueMapper.TryGetHyperlink(value, out Uri? uri))
-                    {
-                        StyleId? linkStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormat: null, isHyperlink: true);
-                        cells[c] = ExcelValueMapper.ToHyperlinkCell((string)value!, uri!, linkStyleId);
-                    }
-                    else
-                    {
-                        StyleId? cellStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormats[c], isHyperlink: false);
-                        cells[c] = ExcelValueMapper.ToCell(value, cellStyleId);
-                    }
-                }
-
+                Cell[] cells = BuildRow(item, properties, accessor, numberFormats, styleRegistry, rowNumber, widthAccumulator: null);
                 await spreadsheet.AddRowAsync(cells, ct).ConfigureAwait(false);
             }
 
             await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
+        }
+
+        public async Task CreateExcelFileAsync<T>(string sheetName, IAsyncEnumerable<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        {
+            (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
+            ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
+
+            if (columnWidthOptions.Mode == AutoFitMode.Exact)
+            {
+                throw new NotSupportedException(
+                    "AutoFitMode.Exact for streaming (IAsyncEnumerable<T>) sources requires the temp-file " +
+                    "re-zip path, which is not implemented yet. Use AutoFitMode.Sample, Auto, None, or Explicit for now.");
+            }
+
+            await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(stream, BuildSpreadCheetahOptions(_options), ct).ConfigureAwait(false);
+            ExcelStyleRegistry styleRegistry = new(spreadsheet);
+
+            if (columnWidthOptions.Mode is AutoFitMode.None or AutoFitMode.Explicit)
+            {
+                await WriteWithoutMeasurementAsync(spreadsheet, styleRegistry, sheetName, data, properties, columnNames, accessor, numberFormats, columnWidthOptions, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await WriteWithSampleBufferAsync(spreadsheet, styleRegistry, sheetName, data, properties, columnNames, accessor, numberFormats, columnWidthOptions, ct).ConfigureAwait(false);
+            }
+
+            await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
+        }
+
+        private async Task WriteWithoutMeasurementAsync<T>(
+            Spreadsheet spreadsheet,
+            ExcelStyleRegistry styleRegistry,
+            string sheetName,
+            IAsyncEnumerable<T> data,
+            PropertyInfo[] properties,
+            string[] columnNames,
+            TypeAccessor accessor,
+            string?[] numberFormats,
+            ColumnWidthOptions columnWidthOptions,
+            CancellationToken ct)
+        {
+            WorksheetOptions worksheetOptions = new();
+
+            if (columnWidthOptions.Mode == AutoFitMode.Explicit)
+            {
+                ApplyExplicitColumnWidths(worksheetOptions, columnNames, columnWidthOptions.ColumnWidths);
+            }
+
+            ApplyAutoFilter(worksheetOptions, columnNames, _options);
+            await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
+
+            int rowNumber = await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, columnNames, ct).ConfigureAwait(false);
+
+            await foreach (T item in data.WithCancellation(ct).ConfigureAwait(false))
+            {
+                if (item is null)
+                {
+                    continue;
+                }
+
+                rowNumber++;
+                Cell[] cells = BuildRow(item, properties, accessor, numberFormats, styleRegistry, rowNumber, widthAccumulator: null);
+                await spreadsheet.AddRowAsync(cells, ct).ConfigureAwait(false);
+            }
+        }
+
+        private async Task WriteWithSampleBufferAsync<T>(
+            Spreadsheet spreadsheet,
+            ExcelStyleRegistry styleRegistry,
+            string sheetName,
+            IAsyncEnumerable<T> data,
+            PropertyInfo[] properties,
+            string[] columnNames,
+            TypeAccessor accessor,
+            string?[] numberFormats,
+            ColumnWidthOptions columnWidthOptions,
+            CancellationToken ct)
+        {
+            ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions);
+            List<Cell[]> pending = new(Math.Max(columnWidthOptions.SampleRows, 0));
+            bool started = false;
+
+            if (_options.CreateHeaderRow)
+            {
+                for (int c = 0; c < columnNames.Length; ++c)
+                {
+                    accumulator.Observe(c, columnNames[c], numberFormat: null, bold: true);
+                }
+            }
+
+            async Task StartAsync()
+            {
+                WorksheetOptions worksheetOptions = accumulator.Build(columnNames);
+                ApplyAutoFilter(worksheetOptions, columnNames, _options);
+                await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
+                await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, columnNames, ct).ConfigureAwait(false);
+
+                foreach (Cell[] row in pending)
+                {
+                    await spreadsheet.AddRowAsync(row, ct).ConfigureAwait(false);
+                }
+
+                pending.Clear();
+                started = true;
+            }
+
+            int rowNumber = _options.CreateHeaderRow ? 1 : 0;
+
+            await foreach (T item in data.WithCancellation(ct).ConfigureAwait(false))
+            {
+                if (item is null)
+                {
+                    continue;
+                }
+
+                rowNumber++;
+                Cell[] cells = BuildRow(item, properties, accessor, numberFormats, styleRegistry, rowNumber, started ? null : accumulator);
+
+                if (started)
+                {
+                    await spreadsheet.AddRowAsync(cells, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                pending.Add(cells);
+
+                if (pending.Count >= columnWidthOptions.SampleRows)
+                {
+                    await StartAsync().ConfigureAwait(false);
+                }
+            }
+
+            if (!started)
+            {
+                await StartAsync().ConfigureAwait(false);
+            }
+        }
+
+        private (PropertyInfo[] Properties, string[] ColumnNames, TypeAccessor Accessor, string?[] NumberFormats) PrepareColumns<T>(string[]? propertiesToExclude)
+        {
+            PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList(propertiesToExclude);
+            string[] columnNames = properties.Select(p => p.Name).ToArray();
+            TypeAccessor accessor = TypeAccessor.Create(typeof(T));
+            Dictionary<Type, string> typeFormatMap = BuildTypeFormatMap(_options);
+
+            // The number format only depends on each column's declared property type, not on any row's
+            // value, so it is computed once per column here rather than once per cell in each write pass.
+            string?[] numberFormats = properties.Select(p => ExcelValueMapper.GetNumberFormat(p.PropertyType, typeFormatMap)).ToArray();
+
+            return (properties, columnNames, accessor, numberFormats);
+        }
+
+        private async Task<int> WriteHeaderIfNeededAsync(Spreadsheet spreadsheet, ExcelStyleRegistry styleRegistry, string[] columnNames, CancellationToken ct)
+        {
+            if (!_options.CreateHeaderRow)
+            {
+                return 0;
+            }
+
+            ExcelStyle? headerRowStyle = MergeHeaderAndRowStyle(_options.HeaderStyle, _options.RowStyle?.Invoke(1));
+            StyleId? headerStyleId = styleRegistry.GetOrAdd(headerRowStyle);
+            await spreadsheet.AddHeaderRowAsync(columnNames, headerStyleId, ct).ConfigureAwait(false);
+            return 1;
+        }
+
+        private Cell[] BuildRow<T>(T item, PropertyInfo[] properties, TypeAccessor accessor, string?[] numberFormats, ExcelStyleRegistry styleRegistry, int rowNumber, ColumnWidthAccumulator? widthAccumulator)
+        {
+            ExcelStyle? rowStyle = _options.RowStyle?.Invoke(rowNumber);
+            Cell[] cells = new Cell[properties.Length];
+
+            for (int c = 0; c < properties.Length; ++c)
+            {
+                object? value = accessor[item!, properties[c].Name];
+                widthAccumulator?.Observe(c, value, numberFormats[c], bold: false);
+
+                if (_options.DetectHyperlinks && ExcelValueMapper.TryGetHyperlink(value, out Uri? uri))
+                {
+                    StyleId? linkStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormat: null, isHyperlink: true);
+                    cells[c] = ExcelValueMapper.ToHyperlinkCell((string)value!, uri!, linkStyleId);
+                }
+                else
+                {
+                    StyleId? cellStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormats[c], isHyperlink: false);
+                    cells[c] = ExcelValueMapper.ToCell(value, cellStyleId);
+                }
+            }
+
+            return cells;
         }
 
         private static WorksheetOptions BuildWorksheetOptions<T>(
@@ -146,6 +299,14 @@ namespace Hector.Excel
                 {
                     worksheetOptions.Column(i + 1).Width = width;
                 }
+            }
+        }
+
+        private static void ApplyAutoFilter(WorksheetOptions worksheetOptions, string[] columnNames, ExcelWriterOptions options)
+        {
+            if (options.AutoFilterHeader && options.CreateHeaderRow && columnNames.Length > 0)
+            {
+                worksheetOptions.AutoFilter = new AutoFilterOptions($"A1:{ColumnLetter(columnNames.Length)}1");
             }
         }
 
