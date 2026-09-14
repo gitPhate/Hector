@@ -539,7 +539,5 @@ namespace Hector.Excel
 
             await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
         }
-
-        public ExcelFile Open(Stream stream) => new(stream, _options);
     }
 }
