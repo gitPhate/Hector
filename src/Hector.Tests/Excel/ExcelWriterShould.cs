@@ -128,18 +128,7 @@ namespace Hector.Tests.Excel
             using MemoryStream output = new();
 
             // Act
-            using (ExcelFile file = writer.Open(output))
-            {
-                ExcelSheet sheet = file.CreateExcelSheet<ReportRow>("Report");
-                foreach (ReportRow row in rows)
-                {
-                    sheet.WriteRow(row);
-                }
-
-                sheet.Save();
-                await file.SaveAsync();
-            }
-
+            await writer.CreateExcelFileAsync("Report", rows.ToAsyncEnumerable(), output);
             ReportRow[] readBack = ExcelReader.GetExcelWorksheet<ReportRow>(new MemoryStream(output.ToArray()));
 
             // Assert
