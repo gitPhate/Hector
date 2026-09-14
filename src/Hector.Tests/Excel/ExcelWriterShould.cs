@@ -108,13 +108,12 @@ namespace Hector.Tests.Excel
             ExcelRange cell = package.Workbook.Worksheets[0].Cells[2, 1];
             if (expectHyperlink)
             {
-                cell.Hyperlink.Should().NotBeNull();
-                cell.Hyperlink!.AbsoluteUri.Should().Be(cellText);
+                cell.Formula.Should().Be($"HYPERLINK(\"{cellText}\",\"{cellText}\")", because: "the writer represents hyperlinks as a HYPERLINK() formula, not an EPPlus-style hyperlink relationship");
                 cell.Text.Should().Be(cellText, because: "the link must stay readable as plain text");
             }
             else
             {
-                cell.Hyperlink.Should().BeNull();
+                cell.Formula.Should().BeEmpty();
                 cell.Value.Should().Be(cellText);
             }
         }
