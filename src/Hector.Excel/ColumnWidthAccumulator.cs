@@ -1,0 +1,66 @@
+using SpreadCheetah.Worksheets;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Hector.Excel
+{
+    internal sealed class ColumnWidthAccumulator
+    {
+        // MS-OI29500 §18.3.1.13: width = Truncate((pixels + padding) / MDW * 256) / 256.
+        // MDW (max digit width) is 7px and padding is 5px for Calibri 11 at 96 dpi.
+        private const double MaxDigitWidthPx = 7.0;
+        private const double CellPaddingPx = 5.0;
+
+        private readonly float[] _maxPx;
+        private readonly ColumnWidthOptions _options;
+
+        public ColumnWidthAccumulator(int columnCount, ColumnWidthOptions options)
+        {
+            _maxPx = new float[columnCount];
+            _options = options;
+        }
+
+        public void Observe(int column, object? value, string? numberFormat, bool bold)
+        {
+            string text = FormatValue(value, numberFormat);
+            float px = FontMetrics.MeasurePx(text, bold, fontSize: 11f);
+
+            if (px > _maxPx[column])
+            {
+                _maxPx[column] = px;
+            }
+        }
+
+        public WorksheetOptions Build(IReadOnlyList<string> columnNames)
+        {
+            WorksheetOptions worksheetOptions = new();
+
+            for (int i = 0; i < _maxPx.Length; ++i)
+            {
+                worksheetOptions.Column(i + 1).Width = ResolveWidth(i, columnNames[i]);
+            }
+
+            return worksheetOptions;
+        }
+
+        private double ResolveWidth(int column, string columnName)
+        {
+            if (_options.ColumnWidths is not null && _options.ColumnWidths.TryGetValue(columnName, out double explicitWidth))
+            {
+                return explicitWidth;
+            }
+
+            double measured = (Math.Truncate((_maxPx[column] + CellPaddingPx) / MaxDigitWidthPx * 256) / 256) + _options.Padding;
+            return Math.Max(_options.MinWidth, Math.Min(_options.MaxWidth, measured));
+        }
+
+        private static string FormatValue(object? value, string? numberFormat) =>
+            value switch
+            {
+                null or DBNull => "",
+                IFormattable formattable when numberFormat is not null => formattable.ToString(numberFormat, CultureInfo.CurrentCulture),
+                _ => value.ToString() ?? ""
+            };
+    }
+}
