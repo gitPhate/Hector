@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="SpreadCheetah" Version="1.28.0" />
     <PackageReference Include="Sylvan.Data.Excel" Version="0.5.8" />
+    <PackageReference Include="System.Linq.Async" Version="7.0.1" />
     <PackageReference Include="PolySharp" Version="1.15.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

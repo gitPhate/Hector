@@ -7,6 +7,9 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Hector.Excel
 {
@@ -53,6 +56,33 @@ namespace Hector.Excel
             }
         }
 
+        public static ValueTask<T[]> GetExcelWorksheetAsync<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null, CancellationToken ct = default) =>
+            EnumerateExcelWorksheetAsync<T>(fileStream, headerMode, sheetIndex, sheetName, ct).ToArrayAsync(ct);
+
+        public static async IAsyncEnumerable<T> EnumerateExcelWorksheetAsync<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            (Stream seekableStream, bool ownsStream) = await EnsureSeekableAsync(fileStream, ct).ConfigureAwait(false);
+
+            try
+            {
+                ExcelWorkbookType workbookType = SniffWorkbookType(seekableStream);
+                using ExcelDataReader reader = ExcelDataReader.Create(seekableStream, workbookType, BuildOptions(headerMode));
+
+                foreach (T item in EnumerateRows<T>(reader, headerMode, sheetIndex, sheetName))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    yield return item;
+                }
+            }
+            finally
+            {
+                if (ownsStream)
+                {
+                    seekableStream.Dispose();
+                }
+            }
+        }
+
         public static string[] GetSheetNames(string filePath)
         {
             using ExcelDataReader reader = ExcelDataReader.Create(filePath, new ExcelDataReaderOptions { ReadHiddenWorksheets = true });
@@ -85,9 +115,10 @@ namespace Hector.Excel
                 ReadHiddenWorksheets = true
             };
 
-        // Core routine over an already-created ExcelDataReader: point 11's async overloads will copy the
-        // incoming stream to a seekable temp file, sniff/Create a reader the same way, then call straight
-        // into this - no separate mapping logic for the async path.
+        // Core routine over an already-created ExcelDataReader, shared by both the sync and the Stream-based
+        // async overloads - Sylvan's parser has no async members of its own (ReadAsync/GetFieldValueAsync fall
+        // through to DbDataReader's synchronous default implementation), so the mapping logic never changes
+        // shape between sync and async; only how the underlying seekable stream was obtained differs.
         private static IEnumerable<T> EnumerateRows<T>(ExcelDataReader reader, HeaderMode headerMode, int sheetIndex, string? sheetName)
         {
             OpenSheet(reader, sheetIndex, sheetName);
@@ -252,6 +283,22 @@ namespace Hector.Excel
             FileStream tempFileStream = new(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, bufferSize: 4096, FileOptions.DeleteOnClose);
 
             stream.CopyTo(tempFileStream);
+            tempFileStream.Position = 0;
+
+            return (tempFileStream, true);
+        }
+
+        private static async Task<(Stream Stream, bool OwnsStream)> EnsureSeekableAsync(Stream stream, CancellationToken ct)
+        {
+            if (stream.CanSeek)
+            {
+                return (stream, false);
+            }
+
+            string tempFilePath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            FileStream tempFileStream = new(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+
+            await stream.CopyToAsync(tempFileStream, 81920, ct).ConfigureAwait(false);
             tempFileStream.Position = 0;
 
             return (tempFileStream, true);

@@ -184,6 +184,73 @@ namespace Hector.Tests.Excel
             // Assert
             readingWithoutHeader.Should().Throw<NotSupportedException>();
         }
+
+        [Fact]
+        public async Task ReadAsynchronouslyFromASeekableStream()
+        {
+            // Arrange
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "name";
+                ws.Cells[1, 2].Value = "BIRTHDATE";
+                ws.Cells[1, 3].Value = "score";
+                ws.Cells[2, 1].Value = "Anna";
+                ws.Cells[2, 2].Value = new DateTime(2026, 1, 10);
+                ws.Cells[2, 3].Value = 12.5;
+            });
+
+            // Act
+            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
+
+            // Assert
+            people.Should().BeEquivalentTo(new Person[]
+            {
+                new() { Name = "Anna", BirthDate = new(2026, 1, 10), Score = 12.5m }
+            });
+        }
+
+        [Fact]
+        public async Task ReadAsynchronouslyFromANonSeekableStreamViaATempFileCopy()
+        {
+            // Arrange
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "name";
+                ws.Cells[1, 2].Value = "BIRTHDATE";
+                ws.Cells[1, 3].Value = "score";
+                ws.Cells[2, 1].Value = "Anna";
+                ws.Cells[2, 2].Value = new DateTime(2026, 1, 10);
+                ws.Cells[2, 3].Value = 12.5;
+            });
+            using NonSeekableStream nonSeekableWorkbook = new(workbook);
+
+            // Act
+            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(nonSeekableWorkbook);
+
+            // Assert
+            people.Should().BeEquivalentTo(new Person[]
+            {
+                new() { Name = "Anna", BirthDate = new(2026, 1, 10), Score = 12.5m }
+            });
+        }
+
+        /// <summary>
+        /// Wraps a seekable stream to simulate a genuinely forward-only source (e.g. a network stream), so
+        /// tests can exercise the async temp-file-copy path rather than the already-seekable shortcut.
+        /// </summary>
+        sealed class NonSeekableStream(Stream inner) : Stream
+        {
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() => inner.Flush();
+            public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
     }
 
 #nullable disable
