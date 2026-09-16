@@ -20,9 +20,6 @@ namespace Hector.Excel
         public static T[] GetExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null) =>
             EnumerateExcelWorksheet<T>(filePath, headerMode, sheetIndex, sheetName).ToArray();
 
-        public static T[] GetExcelWorksheet<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null) =>
-            EnumerateExcelWorksheet<T>(fileStream, headerMode, sheetIndex, sheetName).ToArray();
-
         public static IEnumerable<T> EnumerateExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null)
         {
             using ExcelDataReader reader = ExcelDataReader.Create(filePath, BuildOptions(headerMode));
@@ -30,29 +27,6 @@ namespace Hector.Excel
             foreach (T item in EnumerateRows<T>(reader, headerMode, sheetIndex, sheetName))
             {
                 yield return item;
-            }
-        }
-
-        public static IEnumerable<T> EnumerateExcelWorksheet<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null)
-        {
-            (Stream seekableStream, bool ownsStream) = EnsureSeekable(fileStream);
-
-            try
-            {
-                ExcelWorkbookType workbookType = SniffWorkbookType(seekableStream);
-                using ExcelDataReader reader = ExcelDataReader.Create(seekableStream, workbookType, BuildOptions(headerMode));
-
-                foreach (T item in EnumerateRows<T>(reader, headerMode, sheetIndex, sheetName))
-                {
-                    yield return item;
-                }
-            }
-            finally
-            {
-                if (ownsStream)
-                {
-                    seekableStream.Dispose();
-                }
             }
         }
 

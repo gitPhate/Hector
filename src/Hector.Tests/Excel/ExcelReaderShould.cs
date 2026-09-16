@@ -29,7 +29,7 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public void MapColumnsByHeaderNamesIgnoringCase()
+        public async Task MapColumnsByHeaderNamesIgnoringCase()
         {
             // Arrange
             using MemoryStream workbook = BuildWorkbook(ws =>
@@ -46,7 +46,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = ExcelReader.GetExcelWorksheet<Person>(workbook);
+            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
@@ -57,7 +57,7 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public void MapColumnsByPropertyDeclarationOrderWhenTheFileHasNoHeader()
+        public async Task MapColumnsByPropertyDeclarationOrderWhenTheFileHasNoHeader()
         {
             // Arrange: columns laid out in the declaration order of Person (Name, BirthDate, Score)
             using MemoryStream workbook = BuildWorkbook(ws =>
@@ -68,7 +68,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = ExcelReader.GetExcelWorksheet<Person>(workbook, HeaderMode.NoHeader);
+            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook, HeaderMode.NoHeader);
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
@@ -78,7 +78,7 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public void MapColumnsByPropertyDeclarationOrderSkippingTheHeaderRowWhenSkipHeaderIsUsed()
+        public async Task MapColumnsByPropertyDeclarationOrderSkippingTheHeaderRowWhenSkipHeaderIsUsed()
         {
             // Arrange: a real header row is present but must be skipped, not used for mapping
             using MemoryStream workbook = BuildWorkbook(ws =>
@@ -92,7 +92,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = ExcelReader.GetExcelWorksheet<Person>(workbook, HeaderMode.SkipHeader);
+            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook, HeaderMode.SkipHeader);
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
@@ -102,7 +102,7 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public void MapColumnsByAttributeOrderRegardlessOfDeclarationOrder()
+        public async Task MapColumnsByAttributeOrderRegardlessOfDeclarationOrder()
         {
             // Arrange: OrderedRow declares Name before Id, but the attributes put Id in the first column
             using MemoryStream workbook = BuildWorkbook(ws =>
@@ -114,7 +114,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            OrderedRow[] rows = ExcelReader.GetExcelWorksheet<OrderedRow>(workbook, HeaderMode.NoHeader);
+            OrderedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<OrderedRow>(workbook, HeaderMode.NoHeader);
 
             // Assert
             rows.Should().BeEquivalentTo(new OrderedRow[]
@@ -125,7 +125,7 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public void MapColumnsByAttributeNamesUsingTheFileHeader()
+        public async Task MapColumnsByAttributeNamesUsingTheFileHeader()
         {
             // Arrange: header uses the attribute column names, in an order different from the property declaration
             using MemoryStream workbook = BuildWorkbook(ws =>
@@ -137,7 +137,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            LocalizedRow[] rows = ExcelReader.GetExcelWorksheet<LocalizedRow>(workbook);
+            LocalizedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook);
 
             // Assert
             rows.Should().BeEquivalentTo(new LocalizedRow[]
@@ -147,7 +147,7 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public void UseTypeDefaultsForEmptyCells()
+        public async Task UseTypeDefaultsForEmptyCells()
         {
             // Arrange
             using MemoryStream workbook = BuildWorkbook(ws =>
@@ -159,7 +159,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = ExcelReader.GetExcelWorksheet<Person>(workbook);
+            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
 
             // Assert
             people.Should().ContainSingle();
@@ -169,7 +169,7 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public void ThrowWhenAttributedPropertiesHaveNoOrderAndTheFileHasNoHeader()
+        public async Task ThrowWhenAttributedPropertiesHaveNoOrderAndTheFileHasNoHeader()
         {
             // Arrange: LocalizedRow maps by column name only, which requires a header row
             using MemoryStream workbook = BuildWorkbook(ws =>
@@ -179,10 +179,10 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Action readingWithoutHeader = () => ExcelReader.GetExcelWorksheet<LocalizedRow>(workbook, HeaderMode.NoHeader);
+            Func<Task> readingWithoutHeader = () => ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook, HeaderMode.NoHeader).AsTask();
 
             // Assert
-            readingWithoutHeader.Should().Throw<NotSupportedException>();
+            await readingWithoutHeader.Should().ThrowAsync<NotSupportedException>();
         }
 
         [Fact]
