@@ -21,6 +21,8 @@ namespace Hector.Tests.Excel
 
         static ExcelPackage Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
 
+        static string Argb(string hex) => ExcelColor.FromHex(hex).ToArgb().ToString("X8");
+
         [Fact]
         public async Task WriteAHeaderRowWithPropertyNamesFollowedByDataRows()
         {
@@ -119,6 +121,120 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task ApplyHeaderStyleAndRowStyleBandingWithTheHeaderOnRowOne()
+        {
+            // Arrange: HeaderStyle marks the header bold with its own fill/font color; RowStyle bands every
+            // even data row (2, 4, ...) and leaves odd rows (3, 5, ...) untouched
+            ExcelStyle headerStyle = new(BackgroundColor: ExcelColor.FromHex("#FFCC00"), FontColor: ExcelColor.FromHex("#000080"), Bold: true);
+            ExcelStyle bandStyle = new(BackgroundColor: ExcelColor.FromHex("#E0E0E0"));
+            ExcelWriterOptions options = _options with
+            {
+                HeaderStyle = headerStyle,
+                RowStyle = row => row % 2 == 0 ? bandStyle : null
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+
+            sheet.Cells[1, 1].Style.Font.Bold.Should().BeTrue(because: "the header row carries HeaderStyle.Bold");
+            sheet.Cells[1, 1].Style.Fill.BackgroundColor.Rgb.Should().Be(Argb("#FFCC00"));
+            sheet.Cells[1, 1].Style.Font.Color.Rgb.Should().Be(Argb("#000080"));
+
+            sheet.Cells[2, 1].Style.Fill.BackgroundColor.Rgb.Should().Be(Argb("#E0E0E0"), because: "row 2 is even, so RowStyle bands it");
+            sheet.Cells[3, 1].Style.Fill.BackgroundColor.Rgb.Should().NotBe(Argb("#E0E0E0"), because: "row 3 is odd, so RowStyle returns null for it");
+        }
+
+        [Fact]
+        public async Task ApplyTheIntegerGroupingFormatWhenFormatIntegerValuesIsEnabled()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with { FormatIntegerValues = true };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            CountRow[] rows = [new() { Count = 1234567 }];
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            package.Workbook.Worksheets[0].Cells[2, 1].Style.Numberformat.Format.Should().Be("###,###,###,###");
+        }
+
+        [Fact]
+        public async Task MergeARowStyleAndACustomNumberFormatIntoTheSameCellStyle()
+        {
+            // Arrange: row 2 is banded by RowStyle *and* its Hours column carries a custom TypeFormatMap format -
+            // both effects must land on the same written cell, proving the two inputs merge into one cell style
+            ExcelStyle bandStyle = new(BackgroundColor: ExcelColor.FromHex("#CCFFCC"));
+            ExcelWriterOptions options = _options with
+            {
+                RowStyle = row => row == 2 ? bandStyle : null,
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(decimal), "0.0000" } }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelRange cell = package.Workbook.Worksheets[0].Cells[2, 3];
+            cell.Style.Numberformat.Format.Should().Be("0.0000");
+            cell.Style.Fill.BackgroundColor.Rgb.Should().Be(Argb("#CCFFCC"));
+        }
+
+        [Fact]
+        public async Task KeepColumnWidthsWithinConfiguredBoundsWhenAutoFitting()
+        {
+            // Arrange: one short column, one column whose longest value is far past MaxWidth
+            ColumnWidthOptions widthOptions = new(MinWidth: 8, MaxWidth: 60);
+            ExcelWriterOptions options = _options with { ColumnWidths = widthOptions };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            WidthRow[] rows = [new() { ShortColumn = "A", LongColumn = new string('x', 500) }];
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            double shortWidth = sheet.Column(1).Width;
+            double longWidth = sheet.Column(2).Width;
+
+            shortWidth.Should().BeInRange(widthOptions.MinWidth, widthOptions.MaxWidth);
+            longWidth.Should().Be(widthOptions.MaxWidth, because: "the 500-character value must clip to MaxWidth, not overflow it");
+            shortWidth.Should().BeLessThan(longWidth, because: "the short column's own content must not be inflated up to MaxWidth too");
+        }
+
+        [Fact]
+        public async Task LeaveUrlShapedTextAsPlainTextWhenHyperlinkDetectionIsDisabled()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with { DetectHyperlinks = false };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            LinkRow[] rows = [new() { Link = "https://www.remira.com/" }];
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelRange cell = package.Workbook.Worksheets[0].Cells[2, 1];
+            cell.Formula.Should().BeEmpty();
+            cell.Value.Should().Be("https://www.remira.com/");
+        }
+
+        [Fact]
         public async Task RoundTripDataThroughTheStreamingApiAndTheReader()
         {
             // Arrange
@@ -148,5 +264,16 @@ namespace Hector.Tests.Excel
     public class LinkRow
     {
         public string Link { get; set; }
+    }
+
+    public class CountRow
+    {
+        public int Count { get; set; }
+    }
+
+    public class WidthRow
+    {
+        public string ShortColumn { get; set; }
+        public string LongColumn { get; set; }
     }
 }

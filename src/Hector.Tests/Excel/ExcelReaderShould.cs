@@ -234,6 +234,24 @@ namespace Hector.Tests.Excel
             });
         }
 
+        [Fact]
+        public async Task StopReadingAtTheFirstBlankRowAndIgnoreAnyTrailingData()
+        {
+            // Arrange: row 2 has data, row 3 is left entirely empty, row 4 has data again after the gap
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Label";
+                ws.Cells[2, 1].Value = "First";
+                ws.Cells[4, 1].Value = "ShouldNeverBeRead";
+            });
+
+            // Act
+            SequenceRow[] rows = await ExcelReader.GetExcelWorksheetAsync<SequenceRow>(workbook);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new SequenceRow[] { new() { Label = "First" } });
+        }
+
         /// <summary>
         /// Wraps a seekable stream to simulate a genuinely forward-only source (e.g. a network stream), so
         /// tests can exercise the async temp-file-copy path rather than the already-seekable shortcut.
@@ -278,5 +296,10 @@ namespace Hector.Tests.Excel
 
         [ExcelField("Descrizione")]
         public string Description { get; set; }
+    }
+
+    public class SequenceRow
+    {
+        public string Label { get; set; }
     }
 }

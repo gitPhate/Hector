@@ -3,6 +3,7 @@ using Hector.Reflection;
 using Sylvan.Data.Excel;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -238,9 +239,35 @@ namespace Hector.Excel
                 }
 
                 object cellValue = reader.GetValue(ordinal);
+
+                // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell)
+                // but none of them are IConvertible.ToType targets, so Convert.ChangeType (inside ConvertTo)
+                // throws InvalidCastException for all four - parse them explicitly instead of losing the value.
+                Type underlyingType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+
+                if (underlyingType == typeof(Guid))
+                {
+                    return Guid.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
+                }
+
+                if (underlyingType == typeof(TimeSpan))
+                {
+                    return TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
+                }
+
+                if (underlyingType == typeof(DateTimeOffset))
+                {
+                    return DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
+                }
+
+                if (underlyingType.IsEnum)
+                {
+                    return Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
+                }
+
                 return cellValue.ConvertTo(propertyType);
             }
-            catch (InvalidCastException)
+            catch (Exception ex) when (ex is InvalidCastException or FormatException)
             {
                 return propertyType.GetDefaultValue();
             }
