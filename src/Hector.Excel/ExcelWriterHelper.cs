@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Hector.Excel
 {
-    public static class ExcelWriterHelper
+    internal static class ExcelWriterHelper
     {
         internal static readonly Dictionary<Type, string> TypeFormatMap =
             new()

@@ -5,8 +5,6 @@ using System.Globalization;
 
 namespace Hector.Excel
 {
-    public record ExcelCell(string ColumnName, object? Value);
-
     public sealed record ExcelWriterOptions(
         string Author,
         string Title,
