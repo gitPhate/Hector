@@ -29,7 +29,7 @@ namespace Hector.Excel
             await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(stream, BuildSpreadCheetahOptions(_options), ct).ConfigureAwait(false);
 
             ExcelStyleRegistry styleRegistry = new(spreadsheet);
-            WorksheetOptions worksheetOptions = BuildWorksheetOptions(columnNames, properties, data, accessor, numberFormats, columnWidthOptions);
+            WorksheetOptions worksheetOptions = BuildWorksheetOptions(columnNames, properties, data, accessor, numberFormats, columnWidthOptions, HasAutoFilter(columnNames, _options));
             ApplyAutoFilter(worksheetOptions, columnNames, _options);
 
             await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
@@ -136,13 +136,13 @@ namespace Hector.Excel
         {
             await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(tempFileStream, BuildSpreadCheetahOptions(_options), ct).ConfigureAwait(false);
             ExcelStyleRegistry styleRegistry = new(spreadsheet);
-            ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions);
+            ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions, HasAutoFilter(columnNames, _options));
 
             if (_options.CreateHeaderRow)
             {
                 for (int c = 0; c < columnNames.Length; ++c)
                 {
-                    accumulator.Observe(c, columnNames[c], numberFormat: null, bold: true);
+                    accumulator.ObserveHeader(c, columnNames[c]);
                 }
             }
 
@@ -219,7 +219,7 @@ namespace Hector.Excel
             ColumnWidthOptions columnWidthOptions,
             CancellationToken ct)
         {
-            ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions);
+            ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions, HasAutoFilter(columnNames, _options));
             List<Cell[]> pending = new(Math.Max(columnWidthOptions.SampleRows, 0));
             bool started = false;
 
@@ -227,7 +227,7 @@ namespace Hector.Excel
             {
                 for (int c = 0; c < columnNames.Length; ++c)
                 {
-                    accumulator.Observe(c, columnNames[c], numberFormat: null, bold: true);
+                    accumulator.ObserveHeader(c, columnNames[c]);
                 }
             }
 
@@ -352,7 +352,8 @@ namespace Hector.Excel
             IReadOnlyCollection<T> data,
             TypeAccessor accessor,
             string?[] numberFormats,
-            ColumnWidthOptions columnWidthOptions)
+            ColumnWidthOptions columnWidthOptions,
+            bool reserveAutoFilterButton)
         {
             if (columnWidthOptions.Mode == AutoFitMode.None)
             {
@@ -369,11 +370,11 @@ namespace Hector.Excel
             // Auto / Sample / Exact: a materialised IReadOnlyCollection<T> can always be measured in a
             // single upfront pass, which is already exact - there is no bounded-buffer sampling here and
             // no need for the temp-file + re-zip machinery (that only applies to the streaming overload).
-            ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions);
+            ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions, reserveAutoFilterButton);
 
             for (int c = 0; c < columnNames.Length; ++c)
             {
-                accumulator.Observe(c, columnNames[c], numberFormat: null, bold: true);
+                accumulator.ObserveHeader(c, columnNames[c]);
             }
 
             foreach (T item in data)
@@ -398,7 +399,8 @@ namespace Hector.Excel
             DataColumn[] columns,
             DataTable data,
             string?[] numberFormats,
-            ColumnWidthOptions columnWidthOptions)
+            ColumnWidthOptions columnWidthOptions,
+            bool reserveAutoFilterButton)
         {
             if (columnWidthOptions.Mode == AutoFitMode.None)
             {
@@ -414,11 +416,11 @@ namespace Hector.Excel
 
             // A DataTable is already fully materialised, exactly like IReadOnlyCollection<T> above: two-pass
             // measurement is exact and flat-memory, with no need for the streaming overload's sample buffer.
-            ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions);
+            ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions, reserveAutoFilterButton);
 
             for (int c = 0; c < columnNames.Length; ++c)
             {
-                accumulator.Observe(c, columnNames[c], numberFormat: null, bold: true);
+                accumulator.ObserveHeader(c, columnNames[c]);
             }
 
             foreach (DataRow row in data.Rows)
@@ -450,11 +452,14 @@ namespace Hector.Excel
 
         private static void ApplyAutoFilter(WorksheetOptions worksheetOptions, string[] columnNames, ExcelWriterOptions options)
         {
-            if (options.AutoFilterHeader && options.CreateHeaderRow && columnNames.Length > 0)
+            if (HasAutoFilter(columnNames, options))
             {
                 worksheetOptions.AutoFilter = new AutoFilterOptions($"A1:{ColumnLetter(columnNames.Length)}1");
             }
         }
+
+        private static bool HasAutoFilter(string[] columnNames, ExcelWriterOptions options) =>
+            options.AutoFilterHeader && options.CreateHeaderRow && columnNames.Length > 0;
 
         private static ExcelStyle? MergeHeaderAndRowStyle(ExcelStyle? headerStyle, ExcelStyle? rowStyle)
         {
@@ -523,7 +528,7 @@ namespace Hector.Excel
             await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(stream, BuildSpreadCheetahOptions(_options), ct).ConfigureAwait(false);
 
             ExcelStyleRegistry styleRegistry = new(spreadsheet);
-            WorksheetOptions worksheetOptions = BuildWorksheetOptions(columnNames, columns, data, numberFormats, columnWidthOptions);
+            WorksheetOptions worksheetOptions = BuildWorksheetOptions(columnNames, columns, data, numberFormats, columnWidthOptions, HasAutoFilter(columnNames, _options));
             ApplyAutoFilter(worksheetOptions, columnNames, _options);
 
             await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);

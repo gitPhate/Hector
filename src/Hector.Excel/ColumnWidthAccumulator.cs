@@ -12,19 +12,41 @@ namespace Hector.Excel
         private const double MaxDigitWidthPx = 7.0;
         private const double CellPaddingPx = 5.0;
 
+        // Excel draws the auto-filter drop-down button inside the header cell, overlapping the header text
+        // when the column is only as wide as that text. The button is ~16px at 96 dpi; reserve it (plus a
+        // small gap) on top of the measured header text so the caption stays fully readable.
+        private const float AutoFilterButtonPx = 18f;
+
         private readonly float[] _maxPx;
         private readonly ColumnWidthOptions _options;
+        private readonly bool _reserveAutoFilterButton;
 
-        public ColumnWidthAccumulator(int columnCount, ColumnWidthOptions options)
+        public ColumnWidthAccumulator(int columnCount, ColumnWidthOptions options, bool reserveAutoFilterButton = false)
         {
             _maxPx = new float[columnCount];
             _options = options;
+            _reserveAutoFilterButton = reserveAutoFilterButton;
         }
 
         public void Observe(int column, object? value, string? numberFormat, bool bold)
         {
             string text = FormatValue(value, numberFormat);
             float px = FontMetrics.MeasurePx(text, bold, fontSize: 11f);
+
+            if (px > _maxPx[column])
+            {
+                _maxPx[column] = px;
+            }
+        }
+
+        public void ObserveHeader(int column, string columnName)
+        {
+            float px = FontMetrics.MeasurePx(columnName, bold: true, fontSize: 11f);
+
+            if (_reserveAutoFilterButton)
+            {
+                px += AutoFilterButtonPx;
+            }
 
             if (px > _maxPx[column])
             {
