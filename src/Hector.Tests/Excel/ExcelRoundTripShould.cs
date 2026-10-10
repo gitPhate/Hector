@@ -64,36 +64,31 @@ namespace Hector.Tests.Excel
             await writing.Should().NotThrowAsync();
         }
 
-        [Fact]
-        public async Task KeepRetainedMemoryFlatWhenStreamingOneMillionRowsRegardlessOfAutoFitMode()
+        [Theory]
+        [InlineData(AutoFitMode.None)]
+        [InlineData(AutoFitMode.Sample)]
+        [InlineData(AutoFitMode.Exact)]
+        public async Task KeepPeakLiveMemoryFlatWhenStreamingOneMillionRows(AutoFitMode mode)
         {
             // Arrange
             const int RowCount = 1_000_000;
-            const long GenerousCapBytes = 150 * 1024 * 1024;
+            const long GenerousCapBytes = 32 * 1024 * 1024;
             string tempFilePath = Path.GetTempFileName();
 
             try
             {
-                ExcelWriter noneWriter = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.None) });
-                ExcelWriter sampleWriter = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Sample) });
+                ExcelWriter writer = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: mode) });
 
                 // Act
-                long noneRetainedBytes = await MeasureRetainedBytesAsync(async () =>
+                long peakRetainedBytes = await MeasurePeakRetainedBytesAsync(async () =>
                 {
                     using FileStream stream = new(tempFilePath, FileMode.Create, FileAccess.Write);
-                    await noneWriter.CreateExcelFileAsync("Report", GenerateMemoryRows(RowCount).ToAsyncEnumerable(), stream);
+                    await writer.CreateExcelFileAsync("Report", GenerateMemoryRows(RowCount).ToAsyncEnumerable(), stream);
                 });
 
-                long sampleRetainedBytes = await MeasureRetainedBytesAsync(async () =>
-                {
-                    using FileStream stream = new(tempFilePath, FileMode.Create, FileAccess.Write);
-                    await sampleWriter.CreateExcelFileAsync("Report", GenerateMemoryRows(RowCount).ToAsyncEnumerable(), stream);
-                });
-
-                // Assert: a fully-buffered 1,000,000-row write would retain hundreds of MB; a generous cap here
-                // still catches a real regression back to buffering the whole sequence, without chasing an exact number
-                noneRetainedBytes.Should().BeLessThan(GenerousCapBytes, because: "AutoFitMode.None must stream rows rather than buffering all 1,000,000 of them");
-                sampleRetainedBytes.Should().BeLessThan(GenerousCapBytes, because: "AutoFitMode.Sample's bounded sample buffer must not grow with the full row count");
+                // Assert: streaming peaks around 0.5 MB, while buffering the whole 1,000,000-row sequence peaks around
+                // 110 MB, so the 32 MB cap separates the two with room on both sides
+                peakRetainedBytes.Should().BeLessThan(GenerousCapBytes, because: $"AutoFitMode.{mode} must stream rows rather than buffering all 1,000,000 of them");
             }
             finally
             {
@@ -101,17 +96,39 @@ namespace Hector.Tests.Excel
             }
         }
 
-        static async Task<long> MeasureRetainedBytesAsync(Func<Task> action)
+        const int SampleIntervalMilliseconds = 20;
+
+        // Samples live heap (forced full collection) on a background thread for the whole action and returns the
+        // highest reading above the pre-action baseline. Retained-after-the-fact memory would miss a buffer that
+        // is garbage by the time the action ends.
+        static async Task<long> MeasurePeakRetainedBytesAsync(Func<Task> action)
         {
             Collect();
-            long before = GC.GetTotalMemory(forceFullCollection: true);
+            long baseline = GC.GetTotalMemory(forceFullCollection: true);
+            long peak = baseline;
+            bool sampling = true;
 
-            await action().ConfigureAwait(false);
+            Thread sampler = new(() =>
+            {
+                while (Volatile.Read(ref sampling))
+                {
+                    peak = Math.Max(peak, GC.GetTotalMemory(forceFullCollection: true));
+                    Thread.Sleep(SampleIntervalMilliseconds);
+                }
+            });
 
-            Collect();
-            long after = GC.GetTotalMemory(forceFullCollection: true);
+            sampler.Start();
+            try
+            {
+                await action().ConfigureAwait(false);
+            }
+            finally
+            {
+                Volatile.Write(ref sampling, false);
+                sampler.Join();
+            }
 
-            return after - before;
+            return peak - baseline;
 
             static void Collect()
             {
