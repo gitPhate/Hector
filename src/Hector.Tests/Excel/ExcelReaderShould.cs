@@ -167,6 +167,52 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task SkipColumnsWithABlankHeaderAndStillMapTheOthers()
+        {
+            // Arrange: column 2 is a spacer with no header but with data
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Name";
+                ws.Cells[1, 3].Value = "Score";
+                ws.Cells[2, 1].Value = "Anna";
+                ws.Cells[2, 2].Value = "ignored";
+                ws.Cells[2, 3].Value = 12.5;
+            });
+
+            // Act
+            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
+
+            // Assert
+            people.Should().BeEquivalentTo(new Person[]
+            {
+                new() { Name = "Anna", Score = 12.5m }
+            });
+        }
+
+        [Fact]
+        public async Task ReadWorksheetsWhoseTrailingEmptyCellsAreStyled()
+        {
+            // Arrange: formatted but empty cells to the right of the data must not count as columns
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Name";
+                ws.Cells[1, 2].Value = "Score";
+                ws.Cells[2, 1].Value = "Anna";
+                ws.Cells[2, 2].Value = 12.5;
+                ws.Cells[1, 3, 3, 4].Style.Fill.PatternType = OfficeOpenXml.Style.ExcelFillStyle.Solid;
+            });
+
+            // Act
+            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
+
+            // Assert
+            people.Should().BeEquivalentTo(new Person[]
+            {
+                new() { Name = "Anna", Score = 12.5m }
+            });
+        }
+
+        [Fact]
         public async Task MatchAttributeColumnNamesIgnoringCase()
         {
             // Arrange: LocalizedRow declares "Codice" and "Descrizione"

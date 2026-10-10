@@ -245,6 +245,13 @@ namespace Hector.Excel
                 for (int i = 0; i < fieldCount; ++i)
                 {
                     string columnName = reader.GetName(i);
+
+                    // A blank header (e.g. a spacer column) has no property to map to: skip it and its data
+                    if (columnName.IsNullOrBlankString())
+                    {
+                        continue;
+                    }
+
                     PropertyInfo property =
                         propertiesByName.GetValueOrDefault(columnName)
                         ?? throw new NotSupportedException($"No properties found by name {columnName}");
