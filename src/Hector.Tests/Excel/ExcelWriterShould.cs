@@ -211,6 +211,54 @@ namespace Hector.Tests.Excel
             sheet.Cells[3, 1].Style.Fill.BackgroundColor.Rgb.Should().NotBe(Argb("#E0E0E0"), because: "row 3 is odd, so RowStyle returns null for it");
         }
 
+        [Theory]
+        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Left, OfficeOpenXml.Style.ExcelHorizontalAlignment.Left)]
+        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Center, OfficeOpenXml.Style.ExcelHorizontalAlignment.Center)]
+        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Right, OfficeOpenXml.Style.ExcelHorizontalAlignment.Right)]
+        public async Task ApplyWrapTextAndHorizontalAlignmentFromTheRowStyle(
+            Hector.Excel.ExcelHorizontalAlignment alignment,
+            OfficeOpenXml.Style.ExcelHorizontalAlignment expected)
+        {
+            // Arrange: only row 2 carries the style, so row 3 proves the settings do not leak
+            ExcelStyle style = new(WrapText: true, HorizontalAlignment: alignment);
+            ExcelWriterOptions options = _options with { RowStyle = row => row == 2 ? style : null };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            sheet.Cells[2, 1].Style.WrapText.Should().BeTrue();
+            sheet.Cells[2, 1].Style.HorizontalAlignment.Should().Be(expected);
+            sheet.Cells[3, 1].Style.WrapText.Should().BeFalse();
+            sheet.Cells[3, 1].Style.HorizontalAlignment.Should().Be(OfficeOpenXml.Style.ExcelHorizontalAlignment.General);
+        }
+
+        [Fact]
+        public async Task MergeWrapTextAndAlignmentOfTheHeaderAndRowOneStyles()
+        {
+            // Arrange: the header wraps and centers; RowStyle(1) right-aligns, which wins, while wrapping is kept
+            ExcelWriterOptions options = _options with
+            {
+                HeaderStyle = new ExcelStyle(WrapText: true, HorizontalAlignment: Hector.Excel.ExcelHorizontalAlignment.Center),
+                RowStyle = row => row == 1 ? new ExcelStyle(HorizontalAlignment: Hector.Excel.ExcelHorizontalAlignment.Right) : null
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelRange header = package.Workbook.Worksheets[0].Cells[1, 1];
+            header.Style.WrapText.Should().BeTrue();
+            header.Style.HorizontalAlignment.Should().Be(OfficeOpenXml.Style.ExcelHorizontalAlignment.Right);
+        }
+
         [Fact]
         public async Task ApplyTheIntegerGroupingFormatWhenFormatIntegerValuesIsEnabled()
         {

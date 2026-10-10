@@ -505,7 +505,9 @@ namespace Hector.Excel
                 FontColor: rowStyle.FontColor ?? headerStyle.FontColor,
                 Bold: rowStyle.Bold || headerStyle.Bold,
                 Italic: rowStyle.Italic || headerStyle.Italic,
-                Underline: rowStyle.Underline || headerStyle.Underline);
+                Underline: rowStyle.Underline || headerStyle.Underline,
+                WrapText: rowStyle.WrapText || headerStyle.WrapText,
+                HorizontalAlignment: rowStyle.HorizontalAlignment ?? headerStyle.HorizontalAlignment);
         }
 
         private static Dictionary<Type, string> BuildTypeFormatMap(ExcelWriterOptions options)

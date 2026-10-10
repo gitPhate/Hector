@@ -23,7 +23,16 @@ namespace Hector.Excel
         Color? FontColor = null,
         bool Bold = false,
         bool Italic = false,
-        bool Underline = false);
+        bool Underline = false,
+        bool WrapText = false,
+        ExcelHorizontalAlignment? HorizontalAlignment = null);
+
+    public enum ExcelHorizontalAlignment
+    {
+        Left,
+        Center,
+        Right
+    }
 
     public static class ExcelColor
     {

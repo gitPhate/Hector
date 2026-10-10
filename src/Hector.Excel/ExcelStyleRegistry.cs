@@ -79,6 +79,19 @@ namespace Hector.Excel
                 }
             }
 
+            result.Alignment.WrapText = style?.WrapText ?? false;
+
+            if (style?.HorizontalAlignment is ExcelHorizontalAlignment horizontalAlignment)
+            {
+                result.Alignment.Horizontal = horizontalAlignment switch
+                {
+                    ExcelHorizontalAlignment.Left => HorizontalAlignment.Left,
+                    ExcelHorizontalAlignment.Center => HorizontalAlignment.Center,
+                    ExcelHorizontalAlignment.Right => HorizontalAlignment.Right,
+                    _ => throw new ArgumentOutOfRangeException(nameof(style), horizontalAlignment, null)
+                };
+            }
+
             if (numberFormat is not null)
             {
                 result.Format = NumberFormat.Custom(numberFormat);
