@@ -526,14 +526,25 @@ namespace Hector.Excel
                 HorizontalAlignment: rowStyle.HorizontalAlignment ?? headerStyle.HorizontalAlignment);
         }
 
+        private const string IntegerFormat = "#,##0";
+
+        private static readonly Type[] IntegerTypes =
+            [typeof(byte), typeof(sbyte), typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong)];
+
         private static Dictionary<Type, string> BuildTypeFormatMap(ExcelWriterOptions options)
         {
             Dictionary<Type, string> map = ExcelWriterHelper.TypeFormatMap.MergeRight(options.TypeFormatMap ?? []);
 
             if (options.FormatIntegerValues)
             {
-                map[typeof(int)] = "###,###,###,###";
-                map[typeof(short)] = "###,###,###,###";
+                // An explicit TypeFormatMap entry is more specific than the global flag, so it wins
+                foreach (Type integerType in IntegerTypes)
+                {
+                    if (options.TypeFormatMap?.ContainsKey(integerType) != true)
+                    {
+                        map[integerType] = IntegerFormat;
+                    }
+                }
             }
 
             return map;

@@ -369,11 +369,42 @@ namespace Hector.Tests.Excel
             header.Style.HorizontalAlignment.Should().Be(OfficeOpenXml.Style.ExcelHorizontalAlignment.Right);
         }
 
-        [Fact]
-        public async Task ApplyTheIntegerGroupingFormatWhenFormatIntegerValuesIsEnabled()
+        [Theory]
+        [InlineData(typeof(byte))]
+        [InlineData(typeof(sbyte))]
+        [InlineData(typeof(short))]
+        [InlineData(typeof(ushort))]
+        [InlineData(typeof(int))]
+        [InlineData(typeof(uint))]
+        [InlineData(typeof(long))]
+        [InlineData(typeof(ulong))]
+        public async Task ApplyTheIntegerGroupingFormatToEveryIntegralTypeWhenFormatIntegerValuesIsEnabled(Type integerType)
         {
             // Arrange
             ExcelWriterOptions options = _options with { FormatIntegerValues = true };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            DataTable table = new();
+            table.Columns.Add("Value", integerType);
+            table.Rows.Add(Convert.ChangeType(1, integerType));
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            package.Workbook.Worksheets[0].Cells[2, 1].Style.Numberformat.Format.Should().Be("#,##0");
+        }
+
+        [Fact]
+        public async Task LetAnExplicitTypeFormatOverrideTheIntegerGroupingFlag()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                FormatIntegerValues = true,
+                TypeFormatMap = new Dictionary<Type, string> { [typeof(int)] = "0000" }
+            };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
             CountRow[] rows = [new() { Count = 1234567 }];
@@ -383,7 +414,7 @@ namespace Hector.Tests.Excel
 
             // Assert
             using ExcelPackage package = Reopen(output);
-            package.Workbook.Worksheets[0].Cells[2, 1].Style.Numberformat.Format.Should().Be("###,###,###,###");
+            package.Workbook.Worksheets[0].Cells[2, 1].Style.Numberformat.Format.Should().Be("0000");
         }
 
         [Fact]
