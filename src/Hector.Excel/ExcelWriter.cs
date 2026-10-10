@@ -180,7 +180,7 @@ namespace Hector.Excel
             {
                 for (int c = 0; c < columnNames.Length; ++c)
                 {
-                    accumulator.ObserveHeader(c, columnNames[c]);
+                    accumulator.ObserveHeader(c, columnNames[c], HeaderBold);
                 }
             }
 
@@ -265,7 +265,7 @@ namespace Hector.Excel
             {
                 for (int c = 0; c < columnNames.Length; ++c)
                 {
-                    accumulator.ObserveHeader(c, columnNames[c]);
+                    accumulator.ObserveHeader(c, columnNames[c], HeaderBold);
                 }
             }
 
@@ -416,7 +416,7 @@ namespace Hector.Excel
 
             for (int c = 0; c < columnNames.Length; ++c)
             {
-                accumulator.ObserveHeader(c, columnNames[c]);
+                accumulator.ObserveHeader(c, columnNames[c], HeaderBold);
             }
 
             foreach (T item in data)
@@ -462,7 +462,7 @@ namespace Hector.Excel
 
             for (int c = 0; c < columnNames.Length; ++c)
             {
-                accumulator.ObserveHeader(c, columnNames[c]);
+                accumulator.ObserveHeader(c, columnNames[c], HeaderBold);
             }
 
             foreach (DataRow row in data.Rows)
@@ -503,6 +503,9 @@ namespace Hector.Excel
 
         private static bool HasAutoFilter(string[] columnNames, ExcelWriterOptions options) =>
             options.AutoFilterHeader && options.CreateHeaderRow && columnNames.Length > 0;
+
+        // The header cell is styled with the merged header/row style, so its measured weight must follow that too
+        private bool HeaderBold => MergeHeaderAndRowStyle(_options.HeaderStyle, _options.RowStyle?.Invoke(1))?.Bold ?? false;
 
         private static ExcelStyle? MergeHeaderAndRowStyle(ExcelStyle? headerStyle, ExcelStyle? rowStyle)
         {

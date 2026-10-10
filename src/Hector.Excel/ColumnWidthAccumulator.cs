@@ -39,9 +39,9 @@ namespace Hector.Excel
             }
         }
 
-        public void ObserveHeader(int column, string columnName)
+        public void ObserveHeader(int column, string columnName, bool bold)
         {
-            float px = FontMetrics.MeasurePx(columnName, bold: true, fontSize: 11f);
+            float px = FontMetrics.MeasurePx(columnName, bold, fontSize: 11f);
 
             if (_reserveAutoFilterButton)
             {
@@ -93,11 +93,16 @@ namespace Hector.Excel
             return Math.Max(_options.MinWidth, Math.Min(_options.MaxWidth, measured));
         }
 
+        // Without an explicit number format Excel shows General: about 11 significant characters for floating point
+        // and TRUE/FALSE for booleans, not the full-precision invariant strings ToString() would give
         private static string FormatValue(object? value, string? numberFormat) =>
             value switch
             {
                 null or DBNull => "",
                 IFormattable formattable when numberFormat is not null => formattable.ToString(numberFormat, CultureInfo.CurrentCulture),
+                double d => d.ToString("G10", CultureInfo.CurrentCulture),
+                float f => f.ToString("G7", CultureInfo.CurrentCulture),
+                bool b => b ? "TRUE" : "FALSE",
                 _ => value.ToString() ?? ""
             };
     }
