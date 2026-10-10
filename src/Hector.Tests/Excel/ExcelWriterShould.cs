@@ -181,6 +181,34 @@ namespace Hector.Tests.Excel
             }
         }
 
+        [Theory]
+        [InlineData(255, true)]
+        [InlineData(256, false)]
+        public async Task WriteUrlsLongerThanTheHyperlinkLimitAsPlainTextInsteadOfFailing(int urlLength, bool expectHyperlink)
+        {
+            // Arrange
+            string url = "https://www.remira.com/" + new string('a', urlLength - "https://www.remira.com/".Length);
+            LinkRow[] rows = [new() { Link = url }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelRange cell = package.Workbook.Worksheets[0].Cells[2, 1];
+            cell.Text.Should().Be(url);
+            if (expectHyperlink)
+            {
+                cell.Formula.Should().NotBeEmpty();
+            }
+            else
+            {
+                cell.Formula.Should().BeEmpty();
+            }
+        }
+
         [Fact]
         public async Task ApplyHeaderStyleAndRowStyleBandingWithTheHeaderOnRowOne()
         {

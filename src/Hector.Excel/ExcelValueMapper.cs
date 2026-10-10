@@ -21,9 +21,13 @@ namespace Hector.Excel
                 : null;
         }
 
+        // SpreadCheetah rejects hyperlink friendly names longer than this (the cell text is used as friendly name).
+        private const int MaxHyperlinkFriendlyNameLength = 255;
+
         public static bool TryGetHyperlink(object? value, out Uri? uri)
         {
             if (value is string text
+                && text.Length <= MaxHyperlinkFriendlyNameLength
                 && (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 && Uri.TryCreate(text, UriKind.Absolute, out Uri? parsed)
                 && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
