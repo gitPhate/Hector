@@ -11,7 +11,6 @@ using System.Data;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -20,6 +19,7 @@ namespace Hector.Excel
     public class ExcelWriter(ExcelWriterOptions options)
     {
         private readonly ExcelWriterOptions _options = options;
+        private readonly Dictionary<Type, string> _typeFormatMap = BuildTypeFormatMap(options);
 
         public async Task CreateExcelFileAsync<T>(string sheetName, IReadOnlyCollection<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
         {
@@ -77,6 +77,31 @@ namespace Hector.Excel
             await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
         }
 
+        public async Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        {
+            (DataColumn[] columns, string[] columnNames, string?[] numberFormats) = PrepareColumns(data, propertiesToExclude);
+            ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
+
+            await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(stream, BuildSpreadCheetahOptions(_options), ct).ConfigureAwait(false);
+
+            ExcelStyleRegistry styleRegistry = new(spreadsheet);
+            WorksheetOptions worksheetOptions = BuildWorksheetOptions(columnNames, columns, data, numberFormats, columnWidthOptions, HasAutoFilter(columnNames, _options));
+            ApplyAutoFilter(worksheetOptions, columnNames, _options);
+
+            await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
+
+            int rowNumber = await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, columnNames, ct).ConfigureAwait(false);
+
+            foreach (DataRow row in data.Rows)
+            {
+                rowNumber++;
+                Cell[] cells = BuildRow(columns.Length, c => row[columns[c]], numberFormats, styleRegistry, rowNumber, widthAccumulator: null);
+                await spreadsheet.AddRowAsync(cells, ct).ConfigureAwait(false);
+            }
+
+            await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
+        }
+
         private async Task WriteWithExactWidthsAsync<T>(
             string sheetName,
             IAsyncEnumerable<T> data,
@@ -101,10 +126,8 @@ namespace Hector.Excel
 
                 double[] widths = accumulator.ResolveWidths(columnNames);
 
-                using (FileStream tempReadStream = new(tempFilePath, FileMode.Open, FileAccess.Read, FileShare.None, bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose))
-                {
-                    await ExcelColsXmlRewriter.RezipWithColumnWidthsAsync(tempReadStream, destination, widths, ct).ConfigureAwait(false);
-                }
+                using FileStream tempReadStream = new(tempFilePath, FileMode.Open, FileAccess.Read, FileShare.None, bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+                await ExcelColsXmlRewriter.RezipWithColumnWidthsAsync(tempReadStream, destination, widths, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -284,26 +307,23 @@ namespace Hector.Excel
             PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList(propertiesToExclude);
             string[] columnNames = properties.Select(p => p.Name).ToArray();
             TypeAccessor accessor = TypeAccessor.Create(typeof(T));
-            Dictionary<Type, string> typeFormatMap = BuildTypeFormatMap(_options);
 
             // The number format only depends on each column's declared property type, not on any row's
             // value, so it is computed once per column here rather than once per cell in each write pass.
-            string?[] numberFormats = properties.Select(p => ExcelValueMapper.GetNumberFormat(p.PropertyType, typeFormatMap)).ToArray();
+            string?[] numberFormats = properties.Select(p => ExcelValueMapper.GetNumberFormat(p.PropertyType, _typeFormatMap)).ToArray();
 
             return (properties, columnNames, accessor, numberFormats);
         }
 
-        private (DataColumn[] Columns, string[] ColumnNames, string?[] NumberFormats) PrepareDataTableColumns(DataTable data, string[]? propertiesToExclude)
+        private (DataColumn[] Columns, string[] ColumnNames, string?[] NumberFormats) PrepareColumns(DataTable data, string[]? propertiesToExclude)
         {
             HashSet<string> excludeSet = new(propertiesToExclude.ToEmptyIfNull(), StringComparer.OrdinalIgnoreCase);
             DataColumn[] columns = data.Columns.Cast<DataColumn>().Where(c => !excludeSet.Contains(c.ColumnName)).ToArray();
             string[] columnNames = columns.Select(c => c.ColumnName).ToArray();
-            Dictionary<Type, string> typeFormatMap = BuildTypeFormatMap(_options);
-
             // DataColumn.DataType is never Nullable<T> itself - DataTable represents nullability via
             // AllowDBNull/DBNull.Value - so GetNumberFormat's Nullable<T>-unwrapping fallback is simply
             // never exercised on this path, which is fine: it is a no-op, not a conflict.
-            string?[] numberFormats = columns.Select(c => ExcelValueMapper.GetNumberFormat(c.DataType, typeFormatMap)).ToArray();
+            string?[] numberFormats = columns.Select(c => ExcelValueMapper.GetNumberFormat(c.DataType, _typeFormatMap)).ToArray();
 
             return (columns, columnNames, numberFormats);
         }
@@ -321,6 +341,11 @@ namespace Hector.Excel
             return 1;
         }
 
+        // Declared-type formats are precomputed per column. A column declared as object gets none, so its
+        // format comes from each value's runtime type, as it did before the precompute.
+        private static string? ResolveNumberFormat(string?[] numberFormats, int column, object? value, IReadOnlyDictionary<Type, string> typeFormatMap) =>
+            numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), typeFormatMap));
+
         private Cell[] BuildRow(int columnCount, Func<int, object?> getValue, string?[] numberFormats, ExcelStyleRegistry styleRegistry, int rowNumber, ColumnWidthAccumulator? widthAccumulator)
         {
             ExcelStyle? rowStyle = _options.RowStyle?.Invoke(rowNumber);
@@ -329,7 +354,8 @@ namespace Hector.Excel
             for (int c = 0; c < columnCount; ++c)
             {
                 object? value = getValue(c);
-                widthAccumulator?.Observe(c, value, numberFormats[c], bold: false);
+                string? numberFormat = ResolveNumberFormat(numberFormats, c, value, _typeFormatMap);
+                widthAccumulator?.Observe(c, value, numberFormat, bold: false);
 
                 if (_options.DetectHyperlinks && ExcelValueMapper.TryGetHyperlink(value, out Uri? uri))
                 {
@@ -338,7 +364,7 @@ namespace Hector.Excel
                 }
                 else
                 {
-                    StyleId? cellStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormats[c], isHyperlink: false);
+                    StyleId? cellStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormat, isHyperlink: false);
                     cells[c] = ExcelValueMapper.ToCell(value, cellStyleId);
                 }
             }
@@ -346,7 +372,7 @@ namespace Hector.Excel
             return cells;
         }
 
-        private static WorksheetOptions BuildWorksheetOptions<T>(
+        private WorksheetOptions BuildWorksheetOptions<T>(
             string[] columnNames,
             PropertyInfo[] properties,
             IReadOnlyCollection<T> data,
@@ -387,14 +413,14 @@ namespace Hector.Excel
                 for (int c = 0; c < properties.Length; ++c)
                 {
                     object? value = accessor[item, properties[c].Name];
-                    accumulator.Observe(c, value, numberFormats[c], bold: false);
+                    accumulator.Observe(c, value, ResolveNumberFormat(numberFormats, c, value, _typeFormatMap), bold: false);
                 }
             }
 
             return accumulator.Build(columnNames);
         }
 
-        private static WorksheetOptions BuildWorksheetOptions(
+        private WorksheetOptions BuildWorksheetOptions(
             string[] columnNames,
             DataColumn[] columns,
             DataTable data,
@@ -427,21 +453,22 @@ namespace Hector.Excel
             {
                 for (int c = 0; c < columns.Length; ++c)
                 {
-                    accumulator.Observe(c, row[columns[c]], numberFormats[c], bold: false);
+                    object? value = row[columns[c]];
+                    accumulator.Observe(c, value, ResolveNumberFormat(numberFormats, c, value, _typeFormatMap), bold: false);
                 }
             }
 
             return accumulator.Build(columnNames);
         }
 
-        private static void ApplyExplicitColumnWidths(WorksheetOptions worksheetOptions, IReadOnlyList<string> columnNames, IReadOnlyDictionary<string, double>? columnWidths)
+        private static void ApplyExplicitColumnWidths(WorksheetOptions worksheetOptions, string[] columnNames, IReadOnlyDictionary<string, double>? columnWidths)
         {
             if (columnWidths is null)
             {
                 return;
             }
 
-            for (int i = 0; i < columnNames.Count; ++i)
+            for (int i = 0; i < columnNames.Length; ++i)
             {
                 if (columnWidths.TryGetValue(columnNames[i], out double width))
                 {
@@ -518,31 +545,6 @@ namespace Hector.Excel
             }
 
             return letters;
-        }
-
-        public async Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
-        {
-            (DataColumn[] columns, string[] columnNames, string?[] numberFormats) = PrepareDataTableColumns(data, propertiesToExclude);
-            ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
-
-            await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(stream, BuildSpreadCheetahOptions(_options), ct).ConfigureAwait(false);
-
-            ExcelStyleRegistry styleRegistry = new(spreadsheet);
-            WorksheetOptions worksheetOptions = BuildWorksheetOptions(columnNames, columns, data, numberFormats, columnWidthOptions, HasAutoFilter(columnNames, _options));
-            ApplyAutoFilter(worksheetOptions, columnNames, _options);
-
-            await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
-
-            int rowNumber = await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, columnNames, ct).ConfigureAwait(false);
-
-            foreach (DataRow row in data.Rows)
-            {
-                rowNumber++;
-                Cell[] cells = BuildRow(columns.Length, c => row[columns[c]], numberFormats, styleRegistry, rowNumber, widthAccumulator: null);
-                await spreadsheet.AddRowAsync(cells, ct).ConfigureAwait(false);
-            }
-
-            await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
         }
     }
 }

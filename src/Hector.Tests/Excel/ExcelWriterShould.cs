@@ -72,6 +72,31 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task FormatObjectDeclaredDataTableColumnsByTheRuntimeTypeOfEachValue()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+            };
+            DataTable table = new();
+            table.Columns.Add("Amount", typeof(object));
+            table.Columns.Add("Day", typeof(object));
+            table.Rows.Add(7.5m, new DateTime(2026, 3, 15));
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            sheet.Cells[2, 1].Style.Numberformat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
+            sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
+        }
+
+        [Fact]
         public async Task StartDataAtTheFirstRowWhenTheHeaderRowIsDisabled()
         {
             // Arrange
