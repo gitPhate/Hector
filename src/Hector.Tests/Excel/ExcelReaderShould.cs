@@ -235,6 +235,32 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public void PropagateTheOriginalErrorWhenStagingANonSeekableStreamFails()
+        {
+            // Arrange
+            using FailingNonSeekableStream source = new();
+
+            // Act
+            Action reading = () => ExcelReader.GetSheetNames(source);
+
+            // Assert
+            reading.Should().Throw<IOException>().WithMessage("connection dropped");
+        }
+
+        [Fact]
+        public async Task PropagateTheOriginalErrorWhenStagingANonSeekableStreamFailsAsynchronously()
+        {
+            // Arrange
+            using FailingNonSeekableStream source = new();
+
+            // Act
+            Func<Task> reading = () => ExcelReader.GetExcelWorksheetAsync<Person>(source).AsTask();
+
+            // Assert
+            await reading.Should().ThrowAsync<IOException>().WithMessage("connection dropped");
+        }
+
+        [Fact]
         public async Task StopReadingAtTheFirstBlankRowAndIgnoreAnyTrailingData()
         {
             // Arrange: row 2 has data, row 3 is left entirely empty, row 4 has data again after the gap
@@ -250,6 +276,26 @@ namespace Hector.Tests.Excel
 
             // Assert
             rows.Should().BeEquivalentTo(new SequenceRow[] { new() { Label = "First" } });
+        }
+
+        /// <summary>
+        /// A forward-only source whose reads fail, to exercise the temp-file staging error path. Overriding the
+        /// byte[] reads is enough: the base Stream forwards the Span/Memory overloads to them on every target.
+        /// </summary>
+        sealed class FailingNonSeekableStream : Stream
+        {
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => throw new IOException("connection dropped");
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+                Task.FromException<int>(new IOException("connection dropped"));
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
 
         /// <summary>

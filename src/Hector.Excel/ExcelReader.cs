@@ -283,7 +283,16 @@ namespace Hector.Excel
             string tempFilePath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
             FileStream tempFileStream = new(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, bufferSize: 4096, FileOptions.DeleteOnClose);
 
-            stream.CopyTo(tempFileStream);
+            try
+            {
+                stream.CopyTo(tempFileStream);
+            }
+            catch
+            {
+                tempFileStream.Dispose();
+                throw;
+            }
+
             tempFileStream.Position = 0;
 
             return (tempFileStream, true);
@@ -299,7 +308,16 @@ namespace Hector.Excel
             string tempFilePath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
             FileStream tempFileStream = new(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
 
-            await stream.CopyToAsync(tempFileStream, 81920, ct).ConfigureAwait(false);
+            try
+            {
+                await stream.CopyToAsync(tempFileStream, 81920, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                tempFileStream.Dispose();
+                throw;
+            }
+
             tempFileStream.Position = 0;
 
             return (tempFileStream, true);
