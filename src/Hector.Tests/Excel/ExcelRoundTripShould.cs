@@ -47,6 +47,22 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task ReadBackAnAttributedTypeThatWasWritten()
+        {
+            // Arrange
+            AttributedRoundTripRow[] rows = [new() { Id = 7, Code = "R01", Note = "kept" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+            AttributedRoundTripRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<AttributedRoundTripRow>(new MemoryStream(output.ToArray()));
+
+            // Assert
+            readBack.Should().BeEquivalentTo(rows);
+        }
+
+        [Fact]
         public async Task EnumerateAnAsyncDataSourceExactlyOnceEvenUnderExactAutoFit()
         {
             // Arrange: AutoFitMode.Exact needs a temp-file write pass to measure widths before the re-zip pass -
@@ -205,6 +221,18 @@ namespace Hector.Tests.Excel
         public TimeSpan Duration { get; set; }
         public DateTimeOffset Offset { get; set; }
         public char Initial { get; set; }
+        public string Note { get; set; }
+    }
+
+    public class AttributedRoundTripRow
+    {
+        [ExcelField("Codice", Order = 2)]
+        public string Code { get; set; }
+
+        [ExcelField(1)]
+        public int Id { get; set; }
+
+        [ExcelField("Nota")]
         public string Note { get; set; }
     }
 }

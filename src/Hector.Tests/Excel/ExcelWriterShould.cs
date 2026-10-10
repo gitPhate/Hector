@@ -51,6 +51,63 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task WriteOnlyAttributedPropertiesSortedByOrderUnderTheirColumnNames()
+        {
+            // Arrange: Internal has no attribute, Name has no order, Id and Code are ordered 2 and 1
+            AttributedWriteRow[] rows = [new() { Id = 7, Code = "R01", Name = "Anna", Internal = "hidden" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+
+            string[] header = [.. Enumerable.Range(1, 3).Select(column => sheet.Cells[1, column].Text)];
+            header.Should().Equal("Codice", "Id", "Name");
+            sheet.Cells[2, 1].Value.Should().Be("R01");
+            sheet.Cells[2, 2].GetValue<int>().Should().Be(7);
+            sheet.Cells[2, 3].Value.Should().Be("Anna");
+            sheet.Dimension.End.Column.Should().Be(3);
+        }
+
+        [Fact]
+        public async Task ExcludeAttributedPropertiesByPropertyName()
+        {
+            // Arrange
+            AttributedWriteRow[] rows = [new() { Id = 7, Code = "R01", Name = "Anna" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output, propertiesToExclude: [nameof(AttributedWriteRow.Code)]);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+
+            string[] header = [.. Enumerable.Range(1, 2).Select(column => sheet.Cells[1, column].Text)];
+            header.Should().Equal("Id", "Name");
+        }
+
+        [Fact]
+        public async Task ThrowWhenTwoAttributedPropertiesDeclareTheSameOrder()
+        {
+            // Arrange
+            DuplicateOrderWriteRow[] rows = [new() { First = 1, Second = "x" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            (await writing.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'First'*'Second'*Order = 2*");
+        }
+
+        [Fact]
         public async Task ApplyTheConfiguredNumberFormatToTypedCells()
         {
             // Arrange
@@ -571,6 +628,29 @@ namespace Hector.Tests.Excel
         public DateTime Date { get; set; }
         public decimal Hours { get; set; }
         public string Note { get; set; }
+    }
+
+    public class AttributedWriteRow
+    {
+        [ExcelField(2)]
+        public int Id { get; set; }
+
+        [ExcelField("Codice", Order = 1)]
+        public string Code { get; set; }
+
+        [ExcelField("Name")]
+        public string Name { get; set; }
+
+        public string Internal { get; set; }
+    }
+
+    public class DuplicateOrderWriteRow
+    {
+        [ExcelField(2)]
+        public int First { get; set; }
+
+        [ExcelField(2)]
+        public string Second { get; set; }
     }
 
     public class LinkRow

@@ -481,20 +481,45 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public async Task ThrowWhenAttributedPropertiesHaveNoOrderAndTheFileHasNoHeader()
+        public async Task ReadNameOnlyAttributedPropertiesByRankWhenTheFileHasNoHeader()
         {
-            // Arrange: LocalizedRow maps by column name only, which requires a header row
+            // Arrange: LocalizedRow declares column names but no order, so it falls back to declaration order
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "Reso cliente";
-                ws.Cells[1, 2].Value = "R01";
+                ws.Cells[1, 1].Value = "R01";
+                ws.Cells[1, 2].Value = "Reso cliente";
             });
 
             // Act
-            Func<Task> readingWithoutHeader = () => new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader }).AsTask();
+            LocalizedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
 
             // Assert
-            await readingWithoutHeader.Should().ThrowAsync<NotSupportedException>();
+            rows.Should().BeEquivalentTo(new LocalizedRow[]
+            {
+                new() { Code = "R01", Description = "Reso cliente" }
+            });
+        }
+
+        [Fact]
+        public async Task MatchColumnNamesAgainstTheHeaderEvenWhenAnOrderIsDeclared()
+        {
+            // Arrange: NamedOrderedRow declares Order 1 for Code, but the header lists Description first
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Descrizione";
+                ws.Cells[1, 2].Value = "Codice";
+                ws.Cells[2, 1].Value = "Reso cliente";
+                ws.Cells[2, 2].Value = "R01";
+            });
+
+            // Act
+            NamedOrderedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<NamedOrderedRow>(workbook);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new NamedOrderedRow[]
+            {
+                new() { Code = "R01", Description = "Reso cliente" }
+            });
         }
 
         [Fact]
@@ -694,6 +719,15 @@ namespace Hector.Tests.Excel
         public string Code { get; set; }
 
         [ExcelField("Descrizione")]
+        public string Description { get; set; }
+    }
+
+    public class NamedOrderedRow
+    {
+        [ExcelField("Codice", Order = 1)]
+        public string Code { get; set; }
+
+        [ExcelField("Descrizione", Order = 2)]
         public string Description { get; set; }
     }
 

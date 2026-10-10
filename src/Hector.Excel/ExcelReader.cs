@@ -165,25 +165,18 @@ namespace Hector.Excel
         private static Dictionary<int, PropertyInfo> BuildPropertyByOrdinalMap<T>(ExcelDataReader reader, HeaderMode headerMode)
         {
             PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList();
-            bool hasAttributes = typeof(T).HasPropertyAttribute<ExcelFieldAttribute>();
             int fieldCount = reader.FieldCount;
 
             Dictionary<int, PropertyInfo> map = [];
 
-            if (hasAttributes)
+            if (typeof(T).HasPropertyAttribute<ExcelFieldAttribute>())
             {
-                (PropertyInfo Prop, ExcelFieldAttribute Attrib)[] attributesData =
-                    properties
-                        .Select(x => (Prop: x, Attrib: x.GetCustomAttribute<ExcelFieldAttribute>()))
-                        .Where(x => x.Attrib is not null)
-                        .Select(x => (x.Prop, Attrib: x.Attrib!))
-                        .OrderBy(x => x.Attrib.Order)
-                        .ToArray();
+                ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>();
 
-                Dictionary<string, int> ordinalByHeaderName = new(StringComparer.OrdinalIgnoreCase);
-                HashSet<string> duplicateHeaderNames = new(StringComparer.OrdinalIgnoreCase);
-                if (headerMode == HeaderMode.HasHeader && attributesData.Any(x => x.Attrib.Order < 0))
+                if (headerMode == HeaderMode.HasHeader)
                 {
+                    Dictionary<string, int> ordinalByHeaderName = new(StringComparer.OrdinalIgnoreCase);
+                    HashSet<string> duplicateHeaderNames = new(StringComparer.OrdinalIgnoreCase);
                     for (int i = 0; i < fieldCount; ++i)
                     {
                         string headerName = reader.GetName(i);
@@ -196,51 +189,34 @@ namespace Hector.Excel
                             duplicateHeaderNames.Add(headerName);
                         }
                     }
+
+                    foreach (ExcelColumn column in columns)
+                    {
+                        if (!ordinalByHeaderName.TryGetValue(column.ColumnName, out int ordinal))
+                        {
+                            throw new NotSupportedException($"Column '{column.ColumnName}' declared by property '{column.Property.Name}' was not found in the worksheet");
+                        }
+
+                        if (duplicateHeaderNames.Contains(column.ColumnName))
+                        {
+                            throw new NotSupportedException($"Column '{column.ColumnName}' declared by property '{column.Property.Name}' appears more than once in the worksheet header");
+                        }
+
+                        map.Add(ordinal, column.Property);
+                    }
+
+                    return map;
                 }
 
-                // Order is a sort key, not a column number: ordered properties are read positionally by rank
-                int rank = 0;
-                PropertyInfo? previousOrdered = null;
-
-                foreach ((PropertyInfo propertyInfo, ExcelFieldAttribute attribute) in attributesData)
+                // No header: columns are read positionally, by rank in the layout order
+                for (int rank = 0; rank < columns.Length; ++rank)
                 {
-                    string columnName = attribute.ColumnName.ToNullIfBlank() ?? propertyInfo.Name;
-                    int ordinal;
-
-                    if (attribute.Order >= 0)
+                    if (rank >= fieldCount)
                     {
-                        if (previousOrdered is not null && previousOrdered.GetCustomAttribute<ExcelFieldAttribute>()!.Order == attribute.Order)
-                        {
-                            throw new NotSupportedException($"Properties '{previousOrdered.Name}' and '{propertyInfo.Name}' both declare Order = {attribute.Order}");
-                        }
-
-                        ordinal = rank++;
-                        previousOrdered = propertyInfo;
-
-                        if (ordinal >= fieldCount)
-                        {
-                            throw new NotSupportedException($"Property '{propertyInfo.Name}' (Order = {attribute.Order}) has no worksheet column left to read: the worksheet has only {fieldCount} column(s)");
-                        }
-                    }
-                    else if (headerMode != HeaderMode.HasHeader)
-                    {
-                        throw new NotSupportedException("Unable to map the excel file, no order is given to the properties and no header is specified in the excel file");
-                    }
-                    else if (!ordinalByHeaderName.TryGetValue(columnName, out ordinal))
-                    {
-                        throw new NotSupportedException($"Column '{columnName}' declared by property '{propertyInfo.Name}' was not found in the worksheet");
-                    }
-                    else if (duplicateHeaderNames.Contains(columnName))
-                    {
-                        throw new NotSupportedException($"Column '{columnName}' declared by property '{propertyInfo.Name}' appears more than once in the worksheet header");
+                        throw new NotSupportedException($"Property '{columns[rank].Property.Name}'{(columns[rank].Order is ushort order ? $" (Order = {order})" : string.Empty)} has no worksheet column left to read: the worksheet has only {fieldCount} column(s)");
                     }
 
-                    if (map.TryGetValue(ordinal, out PropertyInfo? existing))
-                    {
-                        throw new NotSupportedException($"Properties '{existing.Name}' and '{propertyInfo.Name}' both map to worksheet column {ordinal + 1}");
-                    }
-
-                    map.Add(ordinal, propertyInfo);
+                    map.Add(rank, columns[rank].Property);
                 }
 
                 return map;

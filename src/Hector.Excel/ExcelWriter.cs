@@ -319,8 +319,9 @@ namespace Hector.Excel
 
         private (PropertyInfo[] Properties, string[] ColumnNames, TypeAccessor Accessor, string?[] NumberFormats) PrepareColumns<T>(string[]? propertiesToExclude)
         {
-            PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList(propertiesToExclude);
-            string[] columnNames = properties.Select(p => p.Name).ToArray();
+            ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>(propertiesToExclude);
+            PropertyInfo[] properties = columns.Select(c => c.Property).ToArray();
+            string[] columnNames = columns.Select(c => c.ColumnName).ToArray();
             TypeAccessor accessor = TypeAccessor.Create(typeof(T));
 
             // The number format only depends on each column's declared property type, not on any row's

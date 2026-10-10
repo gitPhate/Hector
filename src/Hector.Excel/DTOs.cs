@@ -82,26 +82,36 @@ namespace Hector.Excel
     [AttributeUsage(AttributeTargets.Property, Inherited = true, AllowMultiple = false)]
     public class ExcelFieldAttribute : Attribute
     {
-        public string ColumnName { get; set; }
-        public short Order { get; set; }
+        private ushort? _order;
 
-        public ExcelFieldAttribute(short order)
+        public string ColumnName { get; set; }
+
+        // Attribute named arguments cannot be nullable, so "no order" is exposed through HasOrder rather than a ushort? property.
+        public ushort Order
+        {
+            get => _order ?? 0;
+            set => _order = value;
+        }
+
+        public bool HasOrder => _order.HasValue;
+
+        public ExcelFieldAttribute(ushort order)
             : this(string.Empty, order)
         {
         }
 
         public ExcelFieldAttribute(string columnName)
-            : this(columnName, -1)
         {
-        }
-
-        public ExcelFieldAttribute(string columnName, short order)
-        {
-            if (columnName.IsNullOrBlankString() && order < 0)
+            if (columnName.IsNullOrBlankString())
             {
                 throw new NotSupportedException("Invalid values provided");
             }
 
+            ColumnName = columnName;
+        }
+
+        public ExcelFieldAttribute(string columnName, ushort order)
+        {
             ColumnName = columnName;
             Order = order;
         }
