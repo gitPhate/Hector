@@ -14,40 +14,46 @@ using System.Threading.Tasks;
 
 namespace Hector.Excel
 {
-    public static class ExcelReader
+    public class ExcelReader(ExcelReaderOptions? options = null)
     {
-        static readonly Type[] _dateTimeTypes = [typeof(DateTime), typeof(DateTime?)];
+        private readonly ExcelReaderOptions _options = options ?? new ExcelReaderOptions();
 
         // DateTime.FromOADate throws for values at or beyond either bound.
         const double OADateExclusiveMin = -657435.0;
         const double OADateExclusiveMax = 2958466.0;
 
-        public static T[] GetExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null) =>
-            EnumerateExcelWorksheet<T>(filePath, headerMode, sheetIndex, sheetName).ToArray();
+        /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
+        public T[] GetExcelWorksheet<T>(string filePath, ExcelWorksheetReadOptions? worksheet = null) =>
+            EnumerateExcelWorksheet<T>(filePath, worksheet).ToArray();
 
-        public static IEnumerable<T> EnumerateExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null)
+        /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
+        public IEnumerable<T> EnumerateExcelWorksheet<T>(string filePath, ExcelWorksheetReadOptions? worksheet = null)
         {
-            using ExcelDataReader reader = ExcelDataReader.Create(filePath, BuildOptions(headerMode));
+            worksheet ??= _options.Worksheet;
+            using ExcelDataReader reader = ExcelDataReader.Create(filePath, BuildOptions(worksheet.HeaderMode));
 
-            foreach (T item in EnumerateRows<T>(reader, headerMode, sheetIndex, sheetName))
+            foreach (T item in EnumerateRows<T>(reader, worksheet))
             {
                 yield return item;
             }
         }
 
-        public static ValueTask<T[]> GetExcelWorksheetAsync<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null, CancellationToken ct = default) =>
-            EnumerateExcelWorksheetAsync<T>(fileStream, headerMode, sheetIndex, sheetName, ct).ToArrayAsync(ct);
+        /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
+        public ValueTask<T[]> GetExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, CancellationToken ct = default) =>
+            EnumerateExcelWorksheetAsync<T>(fileStream, worksheet, ct).ToArrayAsync(ct);
 
-        public static async IAsyncEnumerable<T> EnumerateExcelWorksheetAsync<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null, [EnumeratorCancellation] CancellationToken ct = default)
+        /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
+        public async IAsyncEnumerable<T> EnumerateExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, [EnumeratorCancellation] CancellationToken ct = default)
         {
+            worksheet ??= _options.Worksheet;
             (Stream seekableStream, bool ownsStream) = await EnsureSeekableAsync(fileStream, ct).ConfigureAwait(false);
 
             try
             {
                 ExcelWorkbookType workbookType = SniffWorkbookType(seekableStream);
-                using ExcelDataReader reader = ExcelDataReader.Create(seekableStream, workbookType, BuildOptions(headerMode));
+                using ExcelDataReader reader = ExcelDataReader.Create(seekableStream, workbookType, BuildOptions(worksheet.HeaderMode));
 
-                foreach (T item in EnumerateRows<T>(reader, headerMode, sheetIndex, sheetName))
+                foreach (T item in EnumerateRows<T>(reader, worksheet))
                 {
                     ct.ThrowIfCancellationRequested();
                     yield return item;
@@ -98,11 +104,11 @@ namespace Hector.Excel
         // async overloads - Sylvan's parser has no async members of its own (ReadAsync/GetFieldValueAsync fall
         // through to DbDataReader's synchronous default implementation), so the mapping logic never changes
         // shape between sync and async; only how the underlying seekable stream was obtained differs.
-        private static IEnumerable<T> EnumerateRows<T>(ExcelDataReader reader, HeaderMode headerMode, int sheetIndex, string? sheetName)
+        private IEnumerable<T> EnumerateRows<T>(ExcelDataReader reader, ExcelWorksheetReadOptions worksheet)
         {
-            OpenSheet(reader, sheetIndex, sheetName);
+            OpenSheet(reader, worksheet.SheetIndex, worksheet.SheetName);
 
-            Dictionary<int, PropertyInfo> propertyByOrdinal = BuildPropertyByOrdinalMap<T>(reader, headerMode);
+            Dictionary<int, PropertyInfo> propertyByOrdinal = BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode);
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
             Func<object[], object> typeConstructorDelegate = ObjectActivator.CreateConstructorDelegate(typeof(T));
             object[] emptyConstructorArgs = [];
@@ -118,7 +124,7 @@ namespace Hector.Excel
 
                 foreach (KeyValuePair<int, PropertyInfo> entry in propertyByOrdinal)
                 {
-                    object? value = ReadValue(reader, entry.Key, entry.Value.PropertyType);
+                    object? value = ReadValue(reader, entry.Key, entry.Value);
                     typeAccessor[item!, entry.Value.Name] = value;
                 }
 
@@ -126,8 +132,10 @@ namespace Hector.Excel
             }
         }
 
-        private static void OpenSheet(ExcelDataReader reader, int sheetIndex, string? sheetName)
+        private static void OpenSheet(ExcelDataReader reader, int? requestedSheetIndex, string? sheetName)
         {
+            int sheetIndex = requestedSheetIndex ?? 0;
+
             if (reader.WorksheetCount < 1)
             {
                 throw new NotSupportedException("No excel sheets have been found");
@@ -270,8 +278,10 @@ namespace Hector.Excel
             return map;
         }
 
-        private static object? ReadValue(ExcelDataReader reader, int ordinal, Type propertyType)
+        private object? ReadValue(ExcelDataReader reader, int ordinal, PropertyInfo property)
         {
+            Type propertyType = property.PropertyType;
+
             try
             {
                 if (reader.IsDBNull(ordinal))
@@ -279,7 +289,9 @@ namespace Hector.Excel
                     return propertyType.GetDefaultValue();
                 }
 
-                if (_dateTimeTypes.Contains(propertyType) && reader.GetExcelDataType(ordinal) == ExcelDataType.Numeric)
+                bool isDateTimeProperty = _options.DateTimeTypes.Contains(propertyType);
+
+                if (isDateTimeProperty && reader.GetExcelDataType(ordinal) == ExcelDataType.Numeric)
                 {
                     return DateTime.FromOADate(reader.GetDouble(ordinal));
                 }
@@ -288,7 +300,7 @@ namespace Hector.Excel
 
                 // A date serial stored as text (e.g. "46096") converts like a numeric cell. Limited to the
                 // OLE Automation date range, since DateTime.FromOADate throws outside it.
-                if (_dateTimeTypes.Contains(propertyType)
+                if (isDateTimeProperty
                     && cellValue is string text
                     && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double oaDate)
                     && oaDate > OADateExclusiveMin && oaDate < OADateExclusiveMax)
@@ -323,9 +335,10 @@ namespace Hector.Excel
 
                 return cellValue.ConvertTo(propertyType);
             }
-            catch (Exception ex) when (ex is InvalidCastException or FormatException)
+            catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException)
             {
-                return propertyType.GetDefaultValue();
+                object? cellValue = reader.GetValue(ordinal);
+                return _options.ConversionErrorHandler(new ExcelConversionError(property, reader.RowNumber, ordinal + 1, cellValue), ex);
             }
         }
 

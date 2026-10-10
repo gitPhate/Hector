@@ -147,7 +147,7 @@ namespace Hector.Tests.Excel
             sheet.Cells[1, 1].Value.Should().Be("anna.rossi", because: "there must be no empty row above the data");
             sheet.Dimension.End.Row.Should().Be(2);
 
-            ReportRow[] readBack = await ExcelReader.GetExcelWorksheetAsync<ReportRow>(new MemoryStream(output.ToArray()), HeaderMode.NoHeader);
+            ReportRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<ReportRow>(new MemoryStream(output.ToArray()), new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
             readBack.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
         }
 
@@ -498,7 +498,7 @@ namespace Hector.Tests.Excel
 
             // Act
             await writer.CreateExcelFileAsync("Report", rows.ToAsyncEnumerable(), output);
-            ReportRow[] readBack = await ExcelReader.GetExcelWorksheetAsync<ReportRow>(new MemoryStream(output.ToArray()));
+            ReportRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<ReportRow>(new MemoryStream(output.ToArray()));
 
             // Assert
             readBack.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());

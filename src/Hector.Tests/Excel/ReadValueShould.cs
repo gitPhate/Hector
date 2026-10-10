@@ -40,7 +40,7 @@ namespace Hector.Tests.Excel
             }
 
             workbook.Position = 0;
-            ReadValueRow<T>[] rows = await ExcelReader.GetExcelWorksheetAsync<ReadValueRow<T>>(workbook);
+            ReadValueRow<T>[] rows = await new ExcelReader().GetExcelWorksheetAsync<ReadValueRow<T>>(workbook);
             return rows.Single().Value;
         }
 

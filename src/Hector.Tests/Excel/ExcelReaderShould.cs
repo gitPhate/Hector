@@ -46,7 +46,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
+            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
@@ -68,7 +68,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook, HeaderMode.NoHeader);
+            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
@@ -92,7 +92,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook, HeaderMode.SkipHeader);
+            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.SkipHeader });
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
@@ -114,7 +114,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            OrderedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<OrderedRow>(workbook, HeaderMode.NoHeader);
+            OrderedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<OrderedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
 
             // Assert
             rows.Should().BeEquivalentTo(new OrderedRow[]
@@ -137,7 +137,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            LocalizedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook);
+            LocalizedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook);
 
             // Assert
             rows.Should().BeEquivalentTo(new LocalizedRow[]
@@ -157,7 +157,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            PartiallyAttributedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<PartiallyAttributedRow>(workbook, HeaderMode.NoHeader);
+            PartiallyAttributedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<PartiallyAttributedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
 
             // Assert
             rows.Should().BeEquivalentTo(new PartiallyAttributedRow[]
@@ -180,7 +180,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
+            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
@@ -203,13 +203,141 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
+            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
             {
                 new() { Name = "Anna", Score = 12.5m }
             });
+        }
+
+        [Fact]
+        public async Task ReportTheCellToTheConversionErrorHandlerAndUseItsReturnValue()
+        {
+            // Arrange: "abc" cannot become a decimal
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Name";
+                ws.Cells[1, 2].Value = "BirthDate";
+                ws.Cells[1, 3].Value = "Score";
+                ws.Cells[2, 1].Value = "Anna";
+                ws.Cells[2, 3].Value = "abc";
+            });
+            List<(ExcelConversionError Error, Exception Exception)> reported = [];
+            ExcelReaderOptions options = new()
+            {
+                ConversionErrorHandler = (error, exception) =>
+                {
+                    reported.Add((error, exception));
+                    return -1m;
+                }
+            };
+
+            // Act
+            Person[] people = await new ExcelReader(options).GetExcelWorksheetAsync<Person>(workbook);
+
+            // Assert
+            people.Single().Score.Should().Be(-1m);
+            (ExcelConversionError error, Exception exception) = reported.Single();
+            error.Property.Name.Should().Be("Score");
+            error.Row.Should().Be(2);
+            error.Column.Should().Be(3);
+            error.CellValue.Should().Be("abc");
+            exception.Should().BeOfType<FormatException>();
+        }
+
+        [Fact]
+        public async Task LetTheConversionErrorHandlerAbortTheRead()
+        {
+            // Arrange
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Name";
+                ws.Cells[1, 2].Value = "BirthDate";
+                ws.Cells[1, 3].Value = "Score";
+                ws.Cells[2, 3].Value = "abc";
+            });
+            ExcelReaderOptions options = new()
+            {
+                ConversionErrorHandler = (error, exception) => throw new InvalidOperationException($"{error.Property.Name}@{error.Row}")
+            };
+
+            // Act
+            Func<Task> reading = () => new ExcelReader(options).GetExcelWorksheetAsync<Person>(workbook).AsTask();
+
+            // Assert
+            await reading.Should().ThrowAsync<InvalidOperationException>().WithMessage("Score@2");
+        }
+
+        [Fact]
+        public async Task DefaultValuesThatOverflowOrAreNotValidEnumNamesInsteadOfAbortingTheRead()
+        {
+            // Arrange: 3e10 overflows an int; "Purple" is not a Colour
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Count";
+                ws.Cells[1, 2].Value = "Colour";
+                ws.Cells[2, 1].Value = 3e10;
+                ws.Cells[2, 2].Value = "Purple";
+                ws.Cells[3, 1].Value = 7;
+                ws.Cells[3, 2].Value = "Green";
+            });
+
+            // Act
+            ColouredRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<ColouredRow>(workbook);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new ColouredRow[]
+            {
+                new() { Count = 0, Colour = ReadValueShould.Colour.Red },
+                new() { Count = 7, Colour = ReadValueShould.Colour.Green }
+            }, options => options.WithStrictOrdering());
+        }
+
+        [Fact]
+        public async Task UseTheReaderWorksheetOptionsUnlessTheCallOverridesThem()
+        {
+            // Arrange: the reader is configured for header-less sheets, one call overrides that
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Label";
+                ws.Cells[2, 1].Value = "data";
+            });
+            ExcelReader reader = new(new ExcelReaderOptions { Worksheet = new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader } });
+
+            // Act
+            SequenceRow[] globalNoHeader = await reader.GetExcelWorksheetAsync<SequenceRow>(new MemoryStream(workbook.ToArray()));
+            SequenceRow[] overridden = await reader.GetExcelWorksheetAsync<SequenceRow>(new MemoryStream(workbook.ToArray()), new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.SkipHeader });
+
+            // Assert
+            globalNoHeader.Select(x => x.Label).Should().Equal("Label", "data");
+            overridden.Select(x => x.Label).Should().Equal("data");
+        }
+
+        [Fact]
+        public async Task ReadTheSheetByNameEvenWhenAnIndexIsGivenAndTheFirstSheetWhenNeitherIs()
+        {
+            // Arrange
+            using MemoryStream workbook = new();
+            using (ExcelPackage package = new())
+            {
+                ExcelWorksheet first = package.Workbook.Worksheets.Add("First");
+                first.Cells[1, 1].Value = "Label";
+                first.Cells[2, 1].Value = "from first";
+                ExcelWorksheet second = package.Workbook.Worksheets.Add("Second");
+                second.Cells[1, 1].Value = "Label";
+                second.Cells[2, 1].Value = "from second";
+                package.SaveAs(workbook);
+            }
+
+            // Act
+            SequenceRow[] byDefault = await new ExcelReader().GetExcelWorksheetAsync<SequenceRow>(new MemoryStream(workbook.ToArray()));
+            SequenceRow[] byName = await new ExcelReader().GetExcelWorksheetAsync<SequenceRow>(new MemoryStream(workbook.ToArray()), new ExcelWorksheetReadOptions { SheetIndex = 0, SheetName = "Second" });
+
+            // Assert
+            byDefault.Single().Label.Should().Be("from first");
+            byName.Single().Label.Should().Be("from second");
         }
 
         [Fact]
@@ -225,7 +353,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            LocalizedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook);
+            LocalizedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook);
 
             // Assert
             rows.Should().BeEquivalentTo(new LocalizedRow[]
@@ -246,7 +374,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Func<Task> reading = () => ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook).AsTask();
+            Func<Task> reading = () => new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook).AsTask();
 
             // Assert
             (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'Codice'*'Code'*more than once*");
@@ -267,7 +395,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            LocalizedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook);
+            LocalizedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook);
 
             // Assert
             rows.Should().BeEquivalentTo(new LocalizedRow[]
@@ -289,7 +417,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
+            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
 
             // Assert
             people.Should().ContainSingle();
@@ -309,7 +437,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Func<Task> reading = () => ExcelReader.GetExcelWorksheetAsync<TrailingRow>(workbook, HeaderMode.NoHeader).AsTask();
+            Func<Task> reading = () => new ExcelReader().GetExcelWorksheetAsync<TrailingRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader }).AsTask();
 
             // Assert
             (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'Extra'*Order = 30*");
@@ -326,7 +454,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Func<Task> reading = () => ExcelReader.GetExcelWorksheetAsync<DuplicateOrderRow>(workbook, HeaderMode.NoHeader).AsTask();
+            Func<Task> reading = () => new ExcelReader().GetExcelWorksheetAsync<DuplicateOrderRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader }).AsTask();
 
             // Assert
             (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'First'*'Second'*");
@@ -343,7 +471,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            SparseOrderRow[] rows = await ExcelReader.GetExcelWorksheetAsync<SparseOrderRow>(workbook, HeaderMode.NoHeader);
+            SparseOrderRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<SparseOrderRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
 
             // Assert
             rows.Should().BeEquivalentTo(new SparseOrderRow[]
@@ -363,7 +491,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Func<Task> readingWithoutHeader = () => ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook, HeaderMode.NoHeader).AsTask();
+            Func<Task> readingWithoutHeader = () => new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader }).AsTask();
 
             // Assert
             await readingWithoutHeader.Should().ThrowAsync<NotSupportedException>();
@@ -384,7 +512,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(workbook);
+            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
@@ -409,7 +537,7 @@ namespace Hector.Tests.Excel
             using NonSeekableStream nonSeekableWorkbook = new(workbook);
 
             // Act
-            Person[] people = await ExcelReader.GetExcelWorksheetAsync<Person>(nonSeekableWorkbook);
+            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(nonSeekableWorkbook);
 
             // Assert
             people.Should().BeEquivalentTo(new Person[]
@@ -438,7 +566,7 @@ namespace Hector.Tests.Excel
             using FailingNonSeekableStream source = new();
 
             // Act
-            Func<Task> reading = () => ExcelReader.GetExcelWorksheetAsync<Person>(source).AsTask();
+            Func<Task> reading = () => new ExcelReader().GetExcelWorksheetAsync<Person>(source).AsTask();
 
             // Assert
             await reading.Should().ThrowAsync<IOException>().WithMessage("connection dropped");
@@ -456,7 +584,7 @@ namespace Hector.Tests.Excel
             });
 
             // Act
-            SequenceRow[] rows = await ExcelReader.GetExcelWorksheetAsync<SequenceRow>(workbook);
+            SequenceRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<SequenceRow>(workbook);
 
             // Assert
             rows.Should().BeEquivalentTo(new SequenceRow[] { new() { Label = "First" } });
@@ -567,6 +695,12 @@ namespace Hector.Tests.Excel
 
         [ExcelField("Descrizione")]
         public string Description { get; set; }
+    }
+
+    public class ColouredRow
+    {
+        public int Count { get; set; }
+        public ReadValueShould.Colour Colour { get; set; }
     }
 
     public class SequenceRow

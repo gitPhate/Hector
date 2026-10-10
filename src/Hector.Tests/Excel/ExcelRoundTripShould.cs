@@ -40,7 +40,7 @@ namespace Hector.Tests.Excel
 
             // Act
             await writer.CreateExcelFileAsync("Report", rows, output);
-            AllTypesRow[] readBack = await ExcelReader.GetExcelWorksheetAsync<AllTypesRow>(new MemoryStream(output.ToArray()));
+            AllTypesRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<AllTypesRow>(new MemoryStream(output.ToArray()));
 
             // Assert
             readBack.Should().BeEquivalentTo(rows);
