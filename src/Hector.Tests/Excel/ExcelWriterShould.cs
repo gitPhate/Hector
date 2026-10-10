@@ -96,6 +96,40 @@ namespace Hector.Tests.Excel
             sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
         }
 
+        public class ObjectRow
+        {
+            public object? Amount { get; set; }
+            public object? Day { get; set; }
+        }
+
+        [Fact]
+        public async Task FormatObjectDeclaredPropertiesByTheRuntimeTypeOfEachValueAndTolerateNulls()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+            };
+            ObjectRow[] rows =
+            [
+                new() { Amount = 7.5m, Day = new DateTime(2026, 3, 15) },
+                new() { Amount = null, Day = "n/a" }
+            ];
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            sheet.Cells[2, 1].Style.Numberformat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
+            sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
+            sheet.Cells[3, 1].Value.Should().BeNull(because: "a null value has no runtime type and stays an empty cell");
+            sheet.Cells[3, 2].Value.Should().Be("n/a");
+        }
+
         [Fact]
         public async Task StartDataAtTheFirstRowWhenTheHeaderRowIsDisabled()
         {
