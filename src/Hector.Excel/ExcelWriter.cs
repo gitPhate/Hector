@@ -21,7 +21,7 @@ namespace Hector.Excel
         private readonly ExcelWriterOptions _options = options;
         private readonly Dictionary<Type, string> _typeFormatMap = BuildTypeFormatMap(options);
 
-        public async Task CreateExcelFileAsync<T>(string sheetName, IReadOnlyCollection<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        public async Task CreateExcelFileAsync<T>(string sheetName, T[] data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
         {
             (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
             ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
@@ -375,7 +375,7 @@ namespace Hector.Excel
         private WorksheetOptions BuildWorksheetOptions<T>(
             string[] columnNames,
             PropertyInfo[] properties,
-            IReadOnlyCollection<T> data,
+            T[] data,
             TypeAccessor accessor,
             string?[] numberFormats,
             ColumnWidthOptions columnWidthOptions,
@@ -393,7 +393,7 @@ namespace Hector.Excel
                 return explicitOptions;
             }
 
-            // Auto / Sample / Exact: a materialised IReadOnlyCollection<T> can always be measured in a
+            // Auto / Sample / Exact: a materialised T[] can always be measured in a
             // single upfront pass, which is already exact - there is no bounded-buffer sampling here and
             // no need for the temp-file + re-zip machinery (that only applies to the streaming overload).
             ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions, reserveAutoFilterButton);
@@ -440,7 +440,7 @@ namespace Hector.Excel
                 return explicitOptions;
             }
 
-            // A DataTable is already fully materialised, exactly like IReadOnlyCollection<T> above: two-pass
+            // A DataTable is already fully materialised, exactly like the T[] above: two-pass
             // measurement is exact and flat-memory, with no need for the streaming overload's sample buffer.
             ColumnWidthAccumulator accumulator = new(columnNames.Length, columnWidthOptions, reserveAutoFilterButton);
 
