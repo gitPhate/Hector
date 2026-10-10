@@ -240,6 +240,16 @@ namespace Hector.Excel
 
                 object cellValue = reader.GetValue(ordinal);
 
+                // A date serial stored as text (e.g. "46096") converts like a numeric cell. Limited to the
+                // OLE Automation date range, since DateTime.FromOADate throws outside it.
+                if (_dateTimeTypes.Contains(propertyType)
+                    && cellValue is string text
+                    && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double oaDate)
+                    && oaDate >= -657435.0 && oaDate < 2958466.0)
+                {
+                    return DateTime.FromOADate(oaDate);
+                }
+
                 // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell)
                 // but none of them are IConvertible.ToType targets, so Convert.ChangeType (inside ConvertTo)
                 // throws InvalidCastException for all four - parse them explicitly instead of losing the value.
