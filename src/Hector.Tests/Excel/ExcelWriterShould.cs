@@ -210,6 +210,31 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task LeaveCellsUnstyledInsteadOfFailingWhenRowStyleExceedsTheStyleLimit()
+        {
+            // Arrange: every row asks for a different background color, far more than the 256 styles a sheet supports
+            const int rowCount = 300;
+            ExcelWriterOptions options = _options with
+            {
+                RowStyle = row => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
+            };
+            LinkRow[] rows = Enumerable.Range(0, rowCount).Select(i => new LinkRow { Link = $"row {i}" }).ToArray();
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            sheet.Dimension.End.Row.Should().Be(rowCount + 1, because: "the write must complete with every row");
+            sheet.Cells[rowCount + 1, 1].Value.Should().Be($"row {rowCount - 1}");
+            sheet.Cells[2, 1].Style.Fill.PatternType.Should().NotBe(OfficeOpenXml.Style.ExcelFillStyle.None, because: "styles registered before the cap stay applied");
+            sheet.Cells[rowCount + 1, 1].Style.Fill.PatternType.Should().Be(OfficeOpenXml.Style.ExcelFillStyle.None, because: "styles past the cap are dropped");
+        }
+
+        [Fact]
         public async Task ApplyHeaderStyleAndRowStyleBandingWithTheHeaderOnRowOne()
         {
             // Arrange: HeaderStyle marks the header bold with its own fill/font color; RowStyle bands every

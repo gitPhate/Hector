@@ -31,10 +31,10 @@ namespace Hector.Excel
 
             if (_cache.Count >= MaxDistinctStyles)
             {
-                throw new InvalidOperationException(
-                    $"More than {MaxDistinctStyles} distinct cell styles were requested while writing this sheet. " +
-                    "This is almost always caused by ExcelWriterOptions.RowStyle returning a unique ExcelStyle per row " +
-                    "instead of a small, bounded set of styles (e.g. two styles alternated for row banding).");
+                // Past the cap the cell is written unstyled: throwing here would happen mid-write, after rows
+                // were already flushed, leaving the caller with a truncated file. Almost always caused by
+                // ExcelWriterOptions.RowStyle returning a unique style per row.
+                return null;
             }
 
             Style? mergedStyle = BuildStyle(style, numberFormat, isHyperlink);

@@ -5,6 +5,11 @@ using System.Globalization;
 
 namespace Hector.Excel
 {
+    /// <param name="RowStyle">
+    /// Style for a given row number. Keep the set of distinct styles it returns small and bounded (e.g. two styles
+    /// alternated for banding): a sheet supports at most 256 distinct cell styles, and any further new style is
+    /// silently ignored (the cell is written without it).
+    /// </param>
     public sealed record ExcelWriterOptions(
         string Author,
         string Title,
