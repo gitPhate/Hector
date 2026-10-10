@@ -181,6 +181,10 @@ namespace Hector.Excel
                     }
                 }
 
+                // Order is a sort key, not a column number: ordered properties are read positionally by rank
+                int rank = 0;
+                PropertyInfo? previousOrdered = null;
+
                 foreach ((PropertyInfo propertyInfo, ExcelFieldAttribute attribute) in attributesData)
                 {
                     string columnName = attribute.ColumnName.ToNullIfBlank() ?? propertyInfo.Name;
@@ -188,7 +192,18 @@ namespace Hector.Excel
 
                     if (attribute.Order >= 0)
                     {
-                        ordinal = attribute.Order - 1;
+                        if (previousOrdered is not null && previousOrdered.GetCustomAttribute<ExcelFieldAttribute>()!.Order == attribute.Order)
+                        {
+                            throw new NotSupportedException($"Properties '{previousOrdered.Name}' and '{propertyInfo.Name}' both declare Order = {attribute.Order}");
+                        }
+
+                        ordinal = rank++;
+                        previousOrdered = propertyInfo;
+
+                        if (ordinal >= fieldCount)
+                        {
+                            throw new NotSupportedException($"Property '{propertyInfo.Name}' (Order = {attribute.Order}) has no worksheet column left to read: the worksheet has only {fieldCount} column(s)");
+                        }
                     }
                     else if (headerMode != HeaderMode.HasHeader)
                     {
@@ -197,6 +212,11 @@ namespace Hector.Excel
                     else if (!ordinalByHeaderName.TryGetValue(columnName, out ordinal))
                     {
                         throw new NotSupportedException($"Column '{columnName}' declared by property '{propertyInfo.Name}' was not found in the worksheet");
+                    }
+
+                    if (map.TryGetValue(ordinal, out PropertyInfo? existing))
+                    {
+                        throw new NotSupportedException($"Properties '{existing.Name}' and '{propertyInfo.Name}' both map to worksheet column {ordinal + 1}");
                     }
 
                     map.Add(ordinal, propertyInfo);

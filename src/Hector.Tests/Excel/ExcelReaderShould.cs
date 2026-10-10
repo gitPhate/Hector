@@ -189,6 +189,60 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task ThrowNamingThePropertyWhenThereAreMoreOrderedPropertiesThanColumns()
+        {
+            // Arrange: the sheet has two columns, TrailingRow has three ordered properties
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = 1;
+                ws.Cells[1, 2].Value = "Anna";
+            });
+
+            // Act
+            Func<Task> reading = () => ExcelReader.GetExcelWorksheetAsync<TrailingRow>(workbook, HeaderMode.NoHeader).AsTask();
+
+            // Assert
+            (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'Extra'*Order = 30*");
+        }
+
+        [Fact]
+        public async Task ThrowNamingBothPropertiesWhenTwoShareTheSameOrder()
+        {
+            // Arrange
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = 1;
+                ws.Cells[1, 2].Value = "Anna";
+            });
+
+            // Act
+            Func<Task> reading = () => ExcelReader.GetExcelWorksheetAsync<DuplicateOrderRow>(workbook, HeaderMode.NoHeader).AsTask();
+
+            // Assert
+            (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'First'*'Second'*");
+        }
+
+        [Fact]
+        public async Task ReadOrderedPropertiesPositionallyByRankWhateverTheOrderValues()
+        {
+            // Arrange: Order is a sort key, not a column number: Id (10) is read before Name (400)
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = 1;
+                ws.Cells[1, 2].Value = "Anna";
+            });
+
+            // Act
+            SparseOrderRow[] rows = await ExcelReader.GetExcelWorksheetAsync<SparseOrderRow>(workbook, HeaderMode.NoHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new SparseOrderRow[]
+            {
+                new() { Id = 1, Name = "Anna" }
+            });
+        }
+
+        [Fact]
         public async Task ThrowWhenAttributedPropertiesHaveNoOrderAndTheFileHasNoHeader()
         {
             // Arrange: LocalizedRow maps by column name only, which requires a header row
@@ -364,6 +418,36 @@ namespace Hector.Tests.Excel
 
         [ExcelField(1)]
         public int Id { get; set; }
+    }
+
+    public class TrailingRow
+    {
+        [ExcelField(10)]
+        public int Id { get; set; }
+
+        [ExcelField(20)]
+        public string Name { get; set; }
+
+        [ExcelField(30)]
+        public string Extra { get; set; }
+    }
+
+    public class SparseOrderRow
+    {
+        [ExcelField(400)]
+        public string Name { get; set; }
+
+        [ExcelField(10)]
+        public int Id { get; set; }
+    }
+
+    public class DuplicateOrderRow
+    {
+        [ExcelField(2)]
+        public int First { get; set; }
+
+        [ExcelField(2)]
+        public string Second { get; set; }
     }
 
     public class LocalizedRow
