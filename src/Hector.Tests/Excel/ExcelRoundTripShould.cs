@@ -62,6 +62,28 @@ namespace Hector.Tests.Excel
             readBack.Should().BeEquivalentTo(rows);
         }
 
+#if NET6_0_OR_GREATER
+        [Fact]
+        public async Task ReadBackDateOnlyAndTimeOnlyValues()
+        {
+            // Arrange
+            DateAndTimeRow[] rows =
+            [
+                new() { Day = new DateOnly(2026, 3, 15), Time = new TimeOnly(10, 30, 15), OptionalDay = new DateOnly(2026, 12, 31), OptionalTime = new TimeOnly(23, 59, 59) },
+                new() { Day = new DateOnly(1999, 1, 2), Time = new TimeOnly(0, 0, 0), OptionalDay = null, OptionalTime = null }
+            ];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+            DateAndTimeRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<DateAndTimeRow>(new MemoryStream(output.ToArray()));
+
+            // Assert
+            readBack.Should().BeEquivalentTo(rows);
+        }
+#endif
+
         [Fact]
         public async Task EnumerateAnAsyncDataSourceExactlyOnceEvenUnderExactAutoFit()
         {
@@ -223,6 +245,16 @@ namespace Hector.Tests.Excel
         public char Initial { get; set; }
         public string Note { get; set; }
     }
+
+#if NET6_0_OR_GREATER
+    public class DateAndTimeRow
+    {
+        public DateOnly Day { get; set; }
+        public TimeOnly Time { get; set; }
+        public DateOnly? OptionalDay { get; set; }
+        public TimeOnly? OptionalTime { get; set; }
+    }
+#endif
 
     public class AttributedRoundTripRow
     {

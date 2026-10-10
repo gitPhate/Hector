@@ -529,6 +529,18 @@ namespace Hector.Excel
                 HorizontalAlignment: rowStyle.HorizontalAlignment ?? headerStyle.HorizontalAlignment);
         }
 
+        private static readonly Dictionary<Type, string> DefaultTypeFormatMap =
+            new()
+            {
+                { typeof(decimal), "#,##0.00" },
+                { typeof(DateTime), "yyyy-MM-dd" },
+                { typeof(DateTime?), "yyyy-MM-dd" },
+#if NET6_0_OR_GREATER
+                { typeof(DateOnly), "yyyy-MM-dd" },
+                { typeof(TimeOnly), "HH:mm:ss" },
+#endif
+            };
+
         private const string IntegerFormat = "#,##0";
 
         private static readonly Type[] IntegerTypes =
@@ -536,7 +548,7 @@ namespace Hector.Excel
 
         private static Dictionary<Type, string> BuildTypeFormatMap(ExcelWriterOptions options)
         {
-            Dictionary<Type, string> map = ExcelWriterHelper.TypeFormatMap.MergeRight(options.TypeFormatMap ?? []);
+            Dictionary<Type, string> map = DefaultTypeFormatMap.MergeRight(options.TypeFormatMap ?? []);
 
             if (options.FormatIntegerValues)
             {

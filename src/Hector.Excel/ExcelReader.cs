@@ -304,6 +304,29 @@ namespace Hector.Excel
                     return DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
                 }
 
+#if NET6_0_OR_GREATER
+                if (underlyingType == typeof(DateOnly))
+                {
+                    return cellValue switch
+                    {
+                        DateTime dateTime => DateOnly.FromDateTime(dateTime),
+                        double serial => DateOnly.FromDateTime(DateTime.FromOADate(serial)),
+                        _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    };
+                }
+
+                if (underlyingType == typeof(TimeOnly))
+                {
+                    return cellValue switch
+                    {
+                        DateTime dateTime => TimeOnly.FromDateTime(dateTime),
+                        TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
+                        double fraction => TimeOnly.FromTimeSpan(TimeSpan.FromDays(fraction)),
+                        _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    };
+                }
+#endif
+
                 if (underlyingType.IsEnum)
                 {
                     return Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
