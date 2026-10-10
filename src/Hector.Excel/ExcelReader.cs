@@ -18,6 +18,10 @@ namespace Hector.Excel
     {
         static readonly Type[] _dateTimeTypes = [typeof(DateTime), typeof(DateTime?)];
 
+        // DateTime.FromOADate throws for values at or beyond either bound.
+        const double OADateExclusiveMin = -657435.0;
+        const double OADateExclusiveMax = 2958466.0;
+
         public static T[] GetExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader, int sheetIndex = 0, string? sheetName = null) =>
             EnumerateExcelWorksheet<T>(filePath, headerMode, sheetIndex, sheetName).ToArray();
 
@@ -245,7 +249,7 @@ namespace Hector.Excel
                 if (_dateTimeTypes.Contains(propertyType)
                     && cellValue is string text
                     && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double oaDate)
-                    && oaDate >= -657435.0 && oaDate < 2958466.0)
+                    && oaDate > OADateExclusiveMin && oaDate < OADateExclusiveMax)
                 {
                     return DateTime.FromOADate(oaDate);
                 }

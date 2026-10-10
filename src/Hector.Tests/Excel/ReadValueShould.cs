@@ -293,6 +293,8 @@ namespace Hector.Tests.Excel
         [Theory]
         [InlineData("not-a-date")]
         [InlineData("1e10")]
+        [InlineData("-657435")]
+        [InlineData("2958466")]
         public async Task ReadAnUnparseableDateTextAsDefaultForDateTimeAndNullForNullableDateTime(object cell)
         {
             // Arrange & Act
