@@ -147,6 +147,26 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task IgnorePropertiesWithoutExcelFieldWhenOnlySomeAreAttributed()
+        {
+            // Arrange: Note has no [ExcelField], so it is not part of the sheet and must keep its default
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = 1;
+                ws.Cells[1, 2].Value = "Anna";
+            });
+
+            // Act
+            PartiallyAttributedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<PartiallyAttributedRow>(workbook, HeaderMode.NoHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PartiallyAttributedRow[]
+            {
+                new() { Id = 1, Name = "Anna", Note = null }
+            });
+        }
+
+        [Fact]
         public async Task UseTypeDefaultsForEmptyCells()
         {
             // Arrange
@@ -328,6 +348,17 @@ namespace Hector.Tests.Excel
 
     public class OrderedRow
     {
+        [ExcelField(2)]
+        public string Name { get; set; }
+
+        [ExcelField(1)]
+        public int Id { get; set; }
+    }
+
+    public class PartiallyAttributedRow
+    {
+        public string Note { get; set; }
+
         [ExcelField(2)]
         public string Name { get; set; }
 

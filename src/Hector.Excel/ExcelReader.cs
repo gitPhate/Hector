@@ -166,7 +166,9 @@ namespace Hector.Excel
             {
                 (PropertyInfo Prop, ExcelFieldAttribute Attrib)[] attributesData =
                     properties
-                        .Select(x => (Prop: x, Attrib: x.GetCustomAttribute<ExcelFieldAttribute>()!))
+                        .Select(x => (Prop: x, Attrib: x.GetCustomAttribute<ExcelFieldAttribute>()))
+                        .Where(x => x.Attrib is not null)
+                        .Select(x => (x.Prop, Attrib: x.Attrib!))
                         .OrderBy(x => x.Attrib.Order)
                         .ToArray();
 
