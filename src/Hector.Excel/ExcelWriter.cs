@@ -343,8 +343,8 @@ namespace Hector.Excel
 
         // Declared-type formats are precomputed per column. A column declared as object gets none, so its
         // format comes from each value's runtime type, as it did before the precompute.
-        private static string? ResolveNumberFormat(string?[] numberFormats, int column, object? value, IReadOnlyDictionary<Type, string> typeFormatMap) =>
-            numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), typeFormatMap));
+        private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value) =>
+            numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _typeFormatMap));
 
         private Cell[] BuildRow(int columnCount, Func<int, object?> getValue, string?[] numberFormats, ExcelStyleRegistry styleRegistry, int rowNumber, ColumnWidthAccumulator? widthAccumulator)
         {
@@ -354,7 +354,7 @@ namespace Hector.Excel
             for (int c = 0; c < columnCount; ++c)
             {
                 object? value = getValue(c);
-                string? numberFormat = ResolveNumberFormat(numberFormats, c, value, _typeFormatMap);
+                string? numberFormat = ResolveNumberFormat(numberFormats, c, value);
                 widthAccumulator?.Observe(c, value, numberFormat, bold: false);
 
                 if (_options.DetectHyperlinks && ExcelValueMapper.TryGetHyperlink(value, out Uri? uri))
@@ -413,7 +413,7 @@ namespace Hector.Excel
                 for (int c = 0; c < properties.Length; ++c)
                 {
                     object? value = accessor[item, properties[c].Name];
-                    accumulator.Observe(c, value, ResolveNumberFormat(numberFormats, c, value, _typeFormatMap), bold: false);
+                    accumulator.Observe(c, value, ResolveNumberFormat(numberFormats, c, value), bold: false);
                 }
             }
 
@@ -454,7 +454,7 @@ namespace Hector.Excel
                 for (int c = 0; c < columns.Length; ++c)
                 {
                     object? value = row[columns[c]];
-                    accumulator.Observe(c, value, ResolveNumberFormat(numberFormats, c, value, _typeFormatMap), bold: false);
+                    accumulator.Observe(c, value, ResolveNumberFormat(numberFormats, c, value), bold: false);
                 }
             }
 
