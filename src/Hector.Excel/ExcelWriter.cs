@@ -21,6 +21,11 @@ namespace Hector.Excel
         private readonly ExcelWriterOptions _options = options;
         private readonly Dictionary<Type, string> _typeFormatMap = BuildTypeFormatMap(options);
 
+        /// <remarks>
+        /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
+        /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
+        /// and produce a truncated file; pass a buffering stream instead.
+        /// </remarks>
         public async Task CreateExcelFileAsync<T>(string sheetName, T[] data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
         {
             (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
@@ -51,6 +56,11 @@ namespace Hector.Excel
             await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
         }
 
+        /// <remarks>
+        /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
+        /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
+        /// and produce a truncated file; pass a buffering stream instead.
+        /// </remarks>
         public async Task CreateExcelFileAsync<T>(string sheetName, IAsyncEnumerable<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
         {
             (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
@@ -77,6 +87,11 @@ namespace Hector.Excel
             await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
         }
 
+        /// <remarks>
+        /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
+        /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
+        /// and produce a truncated file; pass a buffering stream instead.
+        /// </remarks>
         public async Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
         {
             (DataColumn[] columns, string[] columnNames, string?[] numberFormats) = PrepareColumns(data, propertiesToExclude);
