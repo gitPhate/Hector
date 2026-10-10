@@ -167,6 +167,70 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task MatchAttributeColumnNamesIgnoringCase()
+        {
+            // Arrange: LocalizedRow declares "Codice" and "Descrizione"
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "CODICE";
+                ws.Cells[1, 2].Value = "descrizione";
+                ws.Cells[2, 1].Value = "R01";
+                ws.Cells[2, 2].Value = "Reso cliente";
+            });
+
+            // Act
+            LocalizedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new LocalizedRow[]
+            {
+                new() { Code = "R01", Description = "Reso cliente" }
+            });
+        }
+
+        [Fact]
+        public async Task ThrowWhenAnAttributedColumnNameAppearsTwiceInTheHeader()
+        {
+            // Arrange: "Codice" is ambiguous, "Descrizione" is not
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Codice";
+                ws.Cells[1, 2].Value = "Descrizione";
+                ws.Cells[1, 3].Value = "codice";
+            });
+
+            // Act
+            Func<Task> reading = () => ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook).AsTask();
+
+            // Assert
+            (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'Codice'*'Code'*more than once*");
+        }
+
+        [Fact]
+        public async Task IgnoreDuplicateHeaderNamesNoAttributedPropertyAsksFor()
+        {
+            // Arrange: the duplicated "Note" column is not declared by LocalizedRow
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Codice";
+                ws.Cells[1, 2].Value = "Descrizione";
+                ws.Cells[1, 3].Value = "Note";
+                ws.Cells[1, 4].Value = "Note";
+                ws.Cells[2, 1].Value = "R01";
+                ws.Cells[2, 2].Value = "Reso cliente";
+            });
+
+            // Act
+            LocalizedRow[] rows = await ExcelReader.GetExcelWorksheetAsync<LocalizedRow>(workbook);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new LocalizedRow[]
+            {
+                new() { Code = "R01", Description = "Reso cliente" }
+            });
+        }
+
+        [Fact]
         public async Task UseTypeDefaultsForEmptyCells()
         {
             // Arrange

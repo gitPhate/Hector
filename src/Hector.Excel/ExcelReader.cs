@@ -172,12 +172,21 @@ namespace Hector.Excel
                         .OrderBy(x => x.Attrib.Order)
                         .ToArray();
 
-                Dictionary<string, int> ordinalByHeaderName = [];
+                Dictionary<string, int> ordinalByHeaderName = new(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> duplicateHeaderNames = new(StringComparer.OrdinalIgnoreCase);
                 if (headerMode == HeaderMode.HasHeader && attributesData.Any(x => x.Attrib.Order < 0))
                 {
                     for (int i = 0; i < fieldCount; ++i)
                     {
-                        ordinalByHeaderName[reader.GetName(i)] = i;
+                        string headerName = reader.GetName(i);
+                        if (!ordinalByHeaderName.ContainsKey(headerName))
+                        {
+                            ordinalByHeaderName.Add(headerName, i);
+                        }
+                        else
+                        {
+                            duplicateHeaderNames.Add(headerName);
+                        }
                     }
                 }
 
@@ -212,6 +221,10 @@ namespace Hector.Excel
                     else if (!ordinalByHeaderName.TryGetValue(columnName, out ordinal))
                     {
                         throw new NotSupportedException($"Column '{columnName}' declared by property '{propertyInfo.Name}' was not found in the worksheet");
+                    }
+                    else if (duplicateHeaderNames.Contains(columnName))
+                    {
+                        throw new NotSupportedException($"Column '{columnName}' declared by property '{propertyInfo.Name}' appears more than once in the worksheet header");
                     }
 
                     if (map.TryGetValue(ordinal, out PropertyInfo? existing))
