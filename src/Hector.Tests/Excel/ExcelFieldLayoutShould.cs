@@ -195,6 +195,16 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public void ExcludePropertiesIgnoringCase()
+        {
+            // Act
+            ExcelColumn[] columns = ExcelFieldLayout.Resolve<MixedRow>(["b"]);
+
+            // Assert
+            columns.Select(c => c.Property.Name).Should().Equal("A", "C", "D");
+        }
+
+        [Fact]
         public void KeepTheOrdersOfTheOtherPropertiesWhenOneIsExcluded()
         {
             // Act

@@ -21,7 +21,7 @@ namespace Hector.Excel
         /// and its declaration index among the columns. Names (ignoring case) and sort orders must be unique, and the columns are
         /// returned sorted by sort order.
         /// </summary>
-        /// <param name="propertiesToExclude">Property names (not column names) to leave out. Applied after the names and orders are
+        /// <param name="propertiesToExclude">Property names (not column names) to leave out, compared ignoring case. Applied after the names and orders are
         /// resolved and checked, so excluding a property never changes the others.</param>
         public static ExcelColumn[] Resolve<T>(string[]? propertiesToExclude = null)
         {
@@ -47,7 +47,7 @@ namespace Hector.Excel
 
             Validate(columns);
 
-            HashSet<string> excluded = new(propertiesToExclude ?? [], StringComparer.Ordinal);
+            HashSet<string> excluded = new(propertiesToExclude ?? [], StringComparer.OrdinalIgnoreCase);
 
             return columns
                 .Where(c => !excluded.Contains(c.Property.Name))
