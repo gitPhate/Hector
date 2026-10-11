@@ -281,6 +281,43 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task ReportFormulaErrorCellsToTheConversionErrorHandlerAndKeepReading()
+        {
+            // Arrange: row 2 holds a #N/A cell, row 3 is a regular row
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Name";
+                ws.Cells[1, 2].Value = "BirthDate";
+                ws.Cells[1, 3].Value = "Score";
+                ws.Cells[2, 1].Value = "Anna";
+                ws.Cells[2, 3].Value = ExcelErrorValue.Create(eErrorType.NA);
+                ws.Cells[3, 1].Value = "Bruno";
+                ws.Cells[3, 3].Value = 7;
+            });
+            List<(ExcelConversionError Error, Exception Exception)> reported = [];
+            ExcelReaderOptions options = new()
+            {
+                ConversionErrorHandler = (error, exception) =>
+                {
+                    reported.Add((error, exception));
+                    return -1m;
+                }
+            };
+
+            // Act
+            Person[] people = await new ExcelReader(options).GetExcelWorksheetAsync<Person>(workbook);
+
+            // Assert
+            people.Select(p => p.Score).Should().Equal(-1m, 7m);
+            (ExcelConversionError error, Exception exception) = reported.Single();
+            error.Property.Name.Should().Be("Score");
+            error.Row.Should().Be(2);
+            error.Column.Should().Be(3);
+            error.CellValue.Should().BeNull();
+            exception.Should().BeOfType<Sylvan.Data.Excel.ExcelFormulaException>();
+        }
+
+        [Fact]
         public async Task LetTheConversionErrorHandlerAbortTheRead()
         {
             // Arrange

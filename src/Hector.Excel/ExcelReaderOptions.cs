@@ -32,8 +32,9 @@ namespace Hector.Excel
 
         /// <summary>
         /// Called when a cell value cannot be converted (<see cref="InvalidCastException"/>, <see cref="FormatException"/>,
-        /// <see cref="OverflowException"/> or <see cref="ArgumentException"/>); returns the value to assign to the property.
-        /// The default assigns the default value of the property type. A handler may throw to abort the read.
+        /// <see cref="OverflowException"/> or <see cref="ArgumentException"/>) or when the cell holds a formula error such as
+        /// <c>#N/A</c> (<see cref="Sylvan.Data.Excel.ExcelFormulaException"/>, with a null <see cref="ExcelConversionError.CellValue"/>);
+        /// returns the value to assign to the property. The default assigns the default value of the property type. A handler may throw to abort the read.
         /// </summary>
         public Func<ExcelConversionError, Exception, object?> ConversionErrorHandler { get; init; } = DefaultConversionErrorHandler;
 

@@ -330,6 +330,10 @@ namespace Hector.Excel
             Type propertyType = property.PropertyType;
             Type underlyingType = column.UnderlyingType;
 
+            // Stays null when the failure comes from reading the cell itself (e.g. a formula error cell),
+            // so the catch never has to read the cell a second time.
+            object? rawCellValue = null;
+
             try
             {
                 if (reader.IsDBNull(ordinal))
@@ -345,6 +349,7 @@ namespace Hector.Excel
                 }
 
                 object cellValue = reader.GetValue(ordinal);
+                rawCellValue = cellValue;
 
                 // A date serial stored as text (e.g. "46096") converts like a numeric cell. Limited to the
                 // OLE Automation date range, since DateTime.FromOADate throws outside it.
@@ -390,10 +395,9 @@ namespace Hector.Excel
                         return cellValue.ConvertTo(propertyType, CultureInfo.InvariantCulture);
                 }
             }
-            catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException)
+            catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException or ExcelFormulaException)
             {
-                object? cellValue = reader.GetValue(ordinal);
-                return _options.ConversionErrorHandler(new ExcelConversionError(property, reader.RowNumber, ordinal + 1, cellValue), ex);
+                return _options.ConversionErrorHandler(new ExcelConversionError(property, reader.RowNumber, ordinal + 1, rawCellValue), ex);
             }
         }
 
