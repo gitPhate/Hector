@@ -1,0 +1,653 @@
+using FluentAssertions;
+using OfficeOpenXml;
+using Hector.Excel;
+
+namespace Hector.Tests.Excel
+{
+    /// <summary>
+    /// The rules that map worksheet columns to the properties of the class, per HeaderMode and per kind of class.
+    /// See docs/dev/Hector.Excel/excel-reader-column-mapping.md.
+    /// </summary>
+    public class ExcelReaderColumnMappingShould
+    {
+        static ExcelReaderColumnMappingShould()
+        {
+            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+        }
+
+        /// <summary>
+        /// Builds an in-memory workbook: the header (when given) on row 1, then one row per entry. A null cell is left empty.
+        /// </summary>
+        static MemoryStream Sheet(string?[]? header, params object?[][] rows)
+        {
+            MemoryStream stream = new();
+            using (ExcelPackage package = new())
+            {
+                ExcelWorksheet worksheet = package.Workbook.Worksheets.Add("Sheet1");
+                int rowNumber = 1;
+
+                if (header is not null)
+                {
+                    WriteRow(worksheet, rowNumber++, header);
+                }
+
+                foreach (object?[] row in rows)
+                {
+                    WriteRow(worksheet, rowNumber++, row);
+                }
+
+                package.SaveAs(stream);
+            }
+
+            stream.Position = 0;
+            return stream;
+        }
+
+        static void WriteRow(ExcelWorksheet worksheet, int rowNumber, object?[] values)
+        {
+            for (int column = 0; column < values.Length; ++column)
+            {
+                if (values[column] is not null)
+                {
+                    worksheet.Cells[rowNumber, column + 1].Value = values[column];
+                }
+            }
+        }
+
+        static Task<T[]> Read<T>(MemoryStream workbook, HeaderMode headerMode) =>
+            new ExcelReader().GetExcelWorksheetAsync<T>(workbook, new ExcelWorksheetReadOptions { HeaderMode = headerMode }).AsTask();
+
+        static async Task AssertReadFails<T>(MemoryStream workbook, HeaderMode headerMode, string messagePattern)
+        {
+            Func<Task> reading = () => Read<T>(workbook, headerMode);
+
+            (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage(messagePattern);
+        }
+
+        // =====================================================================================================
+        // HasHeader: the header must have each column's name at its position
+        // =====================================================================================================
+
+        [Fact]
+        public async Task MatchTheHeaderToAPlainClassByDeclarationOrderIgnoringCase()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["NAME", "age", "City"], ["Anna", 30, "Roma"], ["Bruno", 41, "Milano"]);
+
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PlainRow[]
+            {
+                new() { Name = "Anna", Age = 30, City = "Roma" },
+                new() { Name = "Bruno", Age = 41, City = "Milano" }
+            }, options => options.WithStrictOrdering());
+        }
+
+        [Fact]
+        public async Task IgnoreWorksheetColumnsAfterTheLastPropertyWhateverTheirHeader()
+        {
+            // Arrange: two extra columns, one with a duplicated header and one blank
+            using MemoryStream workbook = Sheet(["Name", "Age", "City", "Note", "Note", null], ["Anna", 30, "Roma", "x", "y", "z"]);
+
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PlainRow[] { new() { Name = "Anna", Age = 30, City = "Roma" } });
+        }
+
+        [Theory]
+        [InlineData("Name,Unknown,City", 2, "Age", "Unknown")]
+        [InlineData("Age,Name,City", 1, "Name", "Age")]
+        [InlineData("Name,Age,Town", 3, "City", "Town")]
+        [InlineData("Name,,City", 2, "Age", "")]
+        public async Task ThrowNamingTheColumnWhenThePlainClassHeaderDoesNotMatchByNameAndPosition(string header, int column, string expected, string actual)
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(header.Split(',').Select(h => h.Length == 0 ? null : h).ToArray(), ["Anna", 30, "Roma"]);
+
+            // Act and Assert
+            await AssertReadFails<PlainRow>(workbook, HeaderMode.HasHeader, $"*column {column} should be '{expected}'*but its header is '{actual}'*");
+        }
+
+        [Fact]
+        public async Task ThrowNamingThePropertyWhenTheHeaderHasFewerColumnsThanTheClass()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["Name", "Age"], ["Anna", 30]);
+
+            // Act and Assert
+            await AssertReadFails<PlainRow>(workbook, HeaderMode.HasHeader, "*'City'*has only 2 column(s)*");
+        }
+
+        [Fact]
+        public async Task ThrowWhenAHeaderlessSheetIsReadWithHasHeaderBecauseTheFirstDataRowIsCheckedAsAHeader()
+        {
+            // Arrange: no header row, so row 1 (data) is taken for the header
+            using MemoryStream workbook = Sheet(null, ["Anna", 30, "Roma"]);
+
+            // Act and Assert
+            await AssertReadFails<PlainRow>(workbook, HeaderMode.HasHeader, "*column 1 should be 'Name'*but its header is 'Anna'*");
+        }
+
+        [Fact]
+        public async Task MapBaseClassPropertiesBeforeTheDerivedClassOnes()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["BaseId", "DerivedName"], [7, "Anna"]);
+
+            // Act
+            DerivedPlainRow[] rows = await Read<DerivedPlainRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new DerivedPlainRow[] { new() { BaseId = 7, DerivedName = "Anna" } });
+        }
+
+        [Fact]
+        public async Task MatchTheHeaderToDeclaredColumnNamesAndLeaveUnattributedPropertiesUntouched()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["CODICE", "descrizione"], ["R01", "Reso cliente"]);
+
+            // Act
+            NameOnlyRow[] rows = await Read<NameOnlyRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new NameOnlyRow[] { new() { Code = "R01", Description = "Reso cliente", Ignored = null } });
+        }
+
+        [Fact]
+        public async Task RequirePropertyNamesInTheHeaderWhenAnAttributedClassDeclaresNoName()
+        {
+            // Arrange: OrderOnlyRow has no declared name, the columns are named after the properties, sorted by order
+            using MemoryStream workbook = Sheet(["First", "Second"], ["a", "b"]);
+
+            // Act
+            OrderOnlyRow[] rows = await Read<OrderOnlyRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new OrderOnlyRow[] { new() { First = "a", Second = "b" } });
+        }
+
+        [Fact]
+        public async Task ThrowWhenTheHeaderFollowsTheDeclarationOrderInsteadOfTheDeclaredOrder()
+        {
+            // Arrange: Second is declared before First but sorts after it
+            using MemoryStream workbook = Sheet(["Second", "First"], ["b", "a"]);
+
+            // Act and Assert
+            await AssertReadFails<OrderOnlyRow>(workbook, HeaderMode.HasHeader, "*column 1 should be 'First'*but its header is 'Second'*");
+        }
+
+        [Fact]
+        public async Task ReadAClassWhoseNamesAndOrdersAreBothDeclaredInTheDeclaredOrder()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["Prima", "Seconda"], ["a", "b"]);
+
+            // Act
+            NameAndOrderRow[] rows = await Read<NameAndOrderRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new NameAndOrderRow[] { new() { First = "a", Second = "b" } });
+        }
+
+        [Fact]
+        public async Task ThrowWhenTheHeaderFollowsTheDeclarationOrderOfAClassThatDeclaresNamesAndOrders()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["Seconda", "Prima"], ["b", "a"]);
+
+            // Act and Assert
+            await AssertReadFails<NameAndOrderRow>(workbook, HeaderMode.HasHeader, "*column 1 should be 'Prima' (property 'First')*but its header is 'Seconda'*");
+        }
+
+        [Fact]
+        public async Task ResolveMissingNamesAndOrdersPerValueWhenAClassMixesDeclaredAndFallbackOnes()
+        {
+            // Arrange: sorted A (index 0), C (order 2), D (index 3), B (order 5)
+            using MemoryStream workbook = Sheet(["Alpha", "Gamma", "Delta", "B"], ["a", "c", "d", "b"]);
+
+            // Act
+            MixedRow[] rows = await Read<MixedRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new MixedRow[] { new() { A = "a", B = "b", C = "c", D = "d" } });
+        }
+
+        [Fact]
+        public async Task NameTheDeclaredOrderInTheErrorWhenAnAttributedPropertyHasNoColumnLeft()
+        {
+            // Arrange: only the first of the two columns is there
+            using MemoryStream workbook = Sheet(["Prima"], ["a"]);
+
+            // Act and Assert
+            await AssertReadFails<NameAndOrderRow>(workbook, HeaderMode.HasHeader, "*'Second' (Order = 2)*has only 1 column(s)*");
+        }
+
+        [Fact]
+        public async Task NotCheckTheHeaderOfAGetOnlyPropertyOfAPlainClassButKeepItsPosition()
+        {
+            // Arrange: whatever sits at the position of Doubled, Label is still read from the third column
+            using MemoryStream workbook = Sheet(["Amount", "anything", "Label"], [5, 99, "five"]);
+
+            // Act
+            PlainComputedRow[] rows = await Read<PlainComputedRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Amount = 5, Doubled = 10, Label = "five" });
+        }
+
+        [Fact]
+        public async Task NotRequireAColumnForATrailingGetOnlyPropertyOfAPlainClass()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["Amount", "Label"], [5, "five"]);
+
+            // Act
+            PlainTrailingComputedRow[] rows = await Read<PlainTrailingComputedRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Amount = 5, Label = "five", Doubled = 10 });
+        }
+
+        [Fact]
+        public async Task CheckTheHeaderOfAGetOnlyPropertyOfAnAttributedClass()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["Amount", "anything"], [5, 99]);
+
+            // Act and Assert
+            await AssertReadFails<AttributedComputedRow>(workbook, HeaderMode.HasHeader, "*column 2 should be 'Doubled'*but its header is 'anything'*");
+        }
+
+        [Fact]
+        public async Task RequireAColumnForAGetOnlyPropertyOfAnAttributedClass()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["Amount"], [5]);
+
+            // Act and Assert
+            await AssertReadFails<AttributedComputedRow>(workbook, HeaderMode.HasHeader, "*'Doubled'*has only 1 column(s)*");
+        }
+
+        [Fact]
+        public async Task ReadAGetOnlyAttributedPropertyColumnWithoutAssigningIt()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["Amount", "Doubled"], [5, 999]);
+
+            // Act
+            AttributedComputedRow[] rows = await Read<AttributedComputedRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().ContainSingle().Which.Doubled.Should().Be(10, because: "the class computes it, the cell is ignored");
+        }
+
+        // =====================================================================================================
+        // SkipHeader / NoHeader: the layout is trusted, columns are read by position
+        // =====================================================================================================
+
+        /// <summary>
+        /// A sheet laid out for the positional modes: SkipHeader gets a header row whose text must be ignored, NoHeader gets none.
+        /// </summary>
+        static MemoryStream PositionalSheet(HeaderMode headerMode, params object?[][] rows) =>
+            headerMode == HeaderMode.SkipHeader
+                ? Sheet(["ignored", "ignored", "ignored", "ignored"], rows)
+                : Sheet(null, rows);
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ReadAPlainClassByDeclarationOrder(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = PositionalSheet(headerMode, ["Anna", 30, "Roma"]);
+
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PlainRow[] { new() { Name = "Anna", Age = 30, City = "Roma" } });
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ReadDeclaredNamesByDeclarationOrderAndLeaveUnattributedPropertiesUntouched(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = PositionalSheet(headerMode, ["R01", "Reso cliente"]);
+
+            // Act
+            NameOnlyRow[] rows = await Read<NameOnlyRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new NameOnlyRow[] { new() { Code = "R01", Description = "Reso cliente", Ignored = null } });
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ReadAnOrderOnlyClassSortedByTheDeclaredOrder(HeaderMode headerMode)
+        {
+            // Arrange: First sorts before Second although it is declared after it
+            using MemoryStream workbook = PositionalSheet(headerMode, ["a", "b"]);
+
+            // Act
+            OrderOnlyRow[] rows = await Read<OrderOnlyRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new OrderOnlyRow[] { new() { First = "a", Second = "b" } });
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ReadAClassThatDeclaresNamesAndOrdersSortedByTheDeclaredOrder(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = PositionalSheet(headerMode, ["a", "b"]);
+
+            // Act
+            NameAndOrderRow[] rows = await Read<NameAndOrderRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new NameAndOrderRow[] { new() { First = "a", Second = "b" } });
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ReadAMixedClassSortedByTheResolvedOrders(HeaderMode headerMode)
+        {
+            // Arrange: sorted A, C, D, B
+            using MemoryStream workbook = PositionalSheet(headerMode, ["a", "c", "d", "b"]);
+
+            // Act
+            MixedRow[] rows = await Read<MixedRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new MixedRow[] { new() { A = "a", B = "b", C = "c", D = "d" } });
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task IgnoreWorksheetColumnsAfterTheLastProperty(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = PositionalSheet(headerMode, ["Anna", 30, "Roma", "extra", "more"]);
+
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PlainRow[] { new() { Name = "Anna", Age = 30, City = "Roma" } });
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ThrowNamingThePropertyWhenThePlainClassHasMorePropertiesThanTheSheetHasColumns(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = headerMode == HeaderMode.SkipHeader
+                ? Sheet(["x", "y"], ["Anna", 30])
+                : Sheet(null, ["Anna", 30]);
+
+            // Act and Assert
+            await AssertReadFails<PlainRow>(workbook, headerMode, "*'City'*has only 2 column(s)*");
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ThrowNamingThePropertyAndItsDeclaredOrderWhenTheSheetIsNarrowerThanTheAttributedClass(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = headerMode == HeaderMode.SkipHeader
+                ? Sheet(["x"], ["a"])
+                : Sheet(null, ["a"]);
+
+            // Act and Assert
+            await AssertReadFails<NameAndOrderRow>(workbook, headerMode, "*'Second' (Order = 2)*has only 1 column(s)*");
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task LeaveTheColumnOfAMiddleGetOnlyPropertyUnreadWithoutShiftingTheOthers(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = PositionalSheet(headerMode, [5, 99, "five"]);
+
+            // Act
+            PlainComputedRow[] rows = await Read<PlainComputedRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Amount = 5, Doubled = 10, Label = "five" });
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task NotRequireAColumnForATrailingGetOnlyProperty(HeaderMode headerMode)
+        {
+            // Arrange: both classes have a get-only property last and the sheet stops before it
+            using MemoryStream plainSheet = PositionalSheet(headerMode, [5, "five"]);
+            using MemoryStream attributedSheet = headerMode == HeaderMode.SkipHeader ? Sheet(["x"], [5]) : Sheet(null, [5]);
+
+            // Act
+            PlainTrailingComputedRow[] plain = await Read<PlainTrailingComputedRow>(plainSheet, headerMode);
+            AttributedComputedRow[] attributed = await Read<AttributedComputedRow>(attributedSheet, headerMode);
+
+            // Assert
+            plain.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Amount = 5, Label = "five", Doubled = 10 });
+            attributed.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Amount = 5, Doubled = 10 });
+        }
+
+        [Fact]
+        public async Task DropTheFirstRowWithSkipHeaderEvenWhenItIsData()
+        {
+            // Arrange: a headerless sheet, the caller chose SkipHeader anyway
+            using MemoryStream workbook = Sheet(null, ["Anna", 30, "Roma"], ["Bruno", 41, "Milano"]);
+
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, HeaderMode.SkipHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PlainRow[] { new() { Name = "Bruno", Age = 41, City = "Milano" } });
+        }
+
+        [Fact]
+        public async Task ReadTheFirstRowAsDataWithNoHeader()
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(null, ["Anna", 30, "Roma"], ["Bruno", 41, "Milano"]);
+
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, HeaderMode.NoHeader);
+
+            // Assert
+            rows.Select(r => r.Name).Should().Equal("Anna", "Bruno");
+        }
+
+        [Fact]
+        public async Task ReturnTheHeaderRowAsDataWhenNoHeaderIsUsedOnASheetThatHasOne()
+        {
+            // Arrange: the caller's mistake is not detected, unconvertible cells fall back to the type default
+            using MemoryStream workbook = Sheet(["Name", "Age", "City"], ["Anna", 30, "Roma"]);
+
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, HeaderMode.NoHeader);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PlainRow[]
+            {
+                new() { Name = "Name", Age = 0, City = "City" },
+                new() { Name = "Anna", Age = 30, City = "Roma" }
+            }, options => options.WithStrictOrdering());
+        }
+
+        // =====================================================================================================
+        // An invalid layout fails the read whatever the HeaderMode
+        // =====================================================================================================
+
+        [Theory]
+        [InlineData(HeaderMode.HasHeader)]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ThrowWhenTwoPropertiesDeclareTheSameOrder(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["a", "b"], ["x", "y"]);
+
+            // Act and Assert
+            await AssertReadFails<DuplicateOrderRow>(workbook, headerMode, "*'A'*'B'*Order = 1*");
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.HasHeader)]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ThrowWhenADeclaredOrderCollidesWithADeclarationIndex(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["a", "b"], ["x", "y"]);
+
+            // Act and Assert
+            await AssertReadFails<OrderCollidingWithIndexRow>(workbook, headerMode, "*'A'*'B'*Order = 0*");
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.HasHeader)]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task ThrowWhenTwoPropertiesMapToTheSameColumnName(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet(["a", "b"], ["x", "y"]);
+
+            // Act and Assert
+            await AssertReadFails<DuplicateNameRow>(workbook, headerMode, "*'A'*'B'*column 'same'*");
+        }
+
+        // ---- fixtures ----
+
+#nullable disable
+
+        class PlainRow
+        {
+            public string Name { get; set; }
+            public int Age { get; set; }
+            public string City { get; set; }
+        }
+
+        class BasePlainRow
+        {
+            public int BaseId { get; set; }
+        }
+
+        class DerivedPlainRow : BasePlainRow
+        {
+            public string DerivedName { get; set; }
+        }
+
+        class PlainComputedRow
+        {
+            public int Amount { get; set; }
+            public int Doubled => Amount * 2;
+            public string Label { get; set; }
+        }
+
+        class PlainTrailingComputedRow
+        {
+            public int Amount { get; set; }
+            public string Label { get; set; }
+            public int Doubled => Amount * 2;
+        }
+
+        class NameOnlyRow
+        {
+            [ExcelField("Codice")]
+            public string Code { get; set; }
+
+            [ExcelField("Descrizione")]
+            public string Description { get; set; }
+
+            public string Ignored { get; set; }
+        }
+
+        class OrderOnlyRow
+        {
+            [ExcelField(20)]
+            public string Second { get; set; }
+
+            [ExcelField(10)]
+            public string First { get; set; }
+        }
+
+        class NameAndOrderRow
+        {
+            [ExcelField("Seconda", Order = 2)]
+            public string Second { get; set; }
+
+            [ExcelField("Prima", Order = 1)]
+            public string First { get; set; }
+        }
+
+        class MixedRow
+        {
+            [ExcelField("Alpha")]
+            public string A { get; set; }
+
+            [ExcelField(5)]
+            public string B { get; set; }
+
+            [ExcelField("Gamma", Order = 2)]
+            public string C { get; set; }
+
+            [ExcelField("Delta")]
+            public string D { get; set; }
+        }
+
+        class AttributedComputedRow
+        {
+            [ExcelField("Amount")]
+            public int Amount { get; set; }
+
+            [ExcelField("Doubled")]
+            public int Doubled => Amount * 2;
+        }
+
+        class DuplicateOrderRow
+        {
+            [ExcelField(1)]
+            public string A { get; set; }
+
+            [ExcelField(1)]
+            public string B { get; set; }
+        }
+
+        class OrderCollidingWithIndexRow
+        {
+            [ExcelField("A")]
+            public string A { get; set; }
+
+            [ExcelField("B", Order = 0)]
+            public string B { get; set; }
+        }
+
+        class DuplicateNameRow
+        {
+            [ExcelField("Same")]
+            public string A { get; set; }
+
+            [ExcelField("same")]
+            public string B { get; set; }
+        }
+    }
+}

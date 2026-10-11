@@ -179,89 +179,42 @@ namespace Hector.Excel
             }
         }
 
+        // The layout gives every column a name and a position (see ExcelFieldLayout). With a header the worksheet header
+        // must have each column's name at its position; without one (or when the header row is skipped) the layout is trusted.
         private static Dictionary<int, PropertyInfo> BuildPropertyByOrdinalMap<T>(ExcelDataReader reader, HeaderMode headerMode)
         {
-            PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList();
+            ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>();
+            bool attributed = typeof(T).HasPropertyAttribute<ExcelFieldAttribute>();
             int fieldCount = reader.FieldCount;
 
             Dictionary<int, PropertyInfo> map = [];
 
-            if (typeof(T).HasPropertyAttribute<ExcelFieldAttribute>())
+            for (int position = 0; position < columns.Length; ++position)
             {
-                ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>();
+                ExcelColumn column = columns[position];
 
-                if (headerMode == HeaderMode.HasHeader)
+                // A get-only property is never read. In a class without [ExcelField] its column is not required, in one with
+                // [ExcelField] the attribute makes it part of the contract.
+                bool isRequired = column.Property.SetMethod?.IsPublic == true || (attributed && headerMode == HeaderMode.HasHeader);
+
+                if (isRequired)
                 {
-                    Dictionary<string, int> ordinalByHeaderName = new(StringComparer.OrdinalIgnoreCase);
-                    HashSet<string> duplicateHeaderNames = new(StringComparer.OrdinalIgnoreCase);
-                    for (int i = 0; i < fieldCount; ++i)
+                    if (position >= fieldCount)
                     {
-                        string headerName = reader.GetName(i);
-                        if (!ordinalByHeaderName.TryAdd(headerName, i))
+                        throw new NotSupportedException($"Property '{column.Property.Name}'{(column.Order is ushort order ? $" (Order = {order})" : string.Empty)} has no worksheet column left to read: the worksheet has only {fieldCount} column(s)");
+                    }
+
+                    if (headerMode == HeaderMode.HasHeader)
+                    {
+                        string headerName = reader.GetName(position) ?? string.Empty;
+                        if (!string.Equals(headerName, column.ColumnName, StringComparison.OrdinalIgnoreCase))
                         {
-                            duplicateHeaderNames.Add(headerName);
+                            throw new NotSupportedException($"Worksheet column {position + 1} should be '{column.ColumnName}' (property '{column.Property.Name}') but its header is '{headerName}'");
                         }
                     }
-
-                    foreach (ExcelColumn column in columns)
-                    {
-                        if (!ordinalByHeaderName.TryGetValue(column.ColumnName, out int ordinal))
-                        {
-                            throw new NotSupportedException($"Column '{column.ColumnName}' declared by property '{column.Property.Name}' was not found in the worksheet");
-                        }
-
-                        if (duplicateHeaderNames.Contains(column.ColumnName))
-                        {
-                            throw new NotSupportedException($"Column '{column.ColumnName}' declared by property '{column.Property.Name}' appears more than once in the worksheet header");
-                        }
-
-                        map.Add(ordinal, column.Property);
-                    }
-
-                    return map;
                 }
 
-                // No header: columns are read positionally, by rank in the layout order
-                for (int rank = 0; rank < columns.Length; ++rank)
-                {
-                    if (rank >= fieldCount)
-                    {
-                        throw new NotSupportedException($"Property '{columns[rank].Property.Name}'{(columns[rank].Order is ushort order ? $" (Order = {order})" : string.Empty)} has no worksheet column left to read: the worksheet has only {fieldCount} column(s)");
-                    }
-
-                    map.Add(rank, columns[rank].Property);
-                }
-
-                return map;
-            }
-
-            if (headerMode == HeaderMode.HasHeader)
-            {
-                Dictionary<string, PropertyInfo> propertiesByName = properties.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
-
-                for (int i = 0; i < fieldCount; ++i)
-                {
-                    string columnName = reader.GetName(i);
-
-                    // A blank header (e.g. a spacer column) has no property to map to: skip it and its data
-                    if (columnName.IsNullOrBlankString())
-                    {
-                        continue;
-                    }
-
-                    PropertyInfo property =
-                        propertiesByName.GetValueOrDefault(columnName)
-                        ?? throw new NotSupportedException($"No properties found by name {columnName}");
-
-                    map[i] = property;
-                }
-
-                return map;
-            }
-
-            for (int i = 0; i < properties.Length; ++i)
-            {
-                map[i] = properties[i];
+                map.Add(position, column.Property);
             }
 
             return map;

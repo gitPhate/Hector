@@ -41,9 +41,10 @@ namespace Hector.Tests.Excel
                 using MemoryStream workbook = BuildWorkbook(ws =>
                 {
                     ws.Cells[1, 1].Value = "Name";
-                    ws.Cells[1, 2].Value = "Score";
+                    ws.Cells[1, 2].Value = "BirthDate";
+                    ws.Cells[1, 3].Value = "Score";
                     ws.Cells[2, 1].Value = 1.5;
-                    ws.Cells[2, 2].Value = "1.5";
+                    ws.Cells[2, 3].Value = "1.5";
                 });
 
                 // Act
@@ -62,177 +63,17 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public async Task MapColumnsByHeaderNamesIgnoringCase()
-        {
-            // Arrange
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "name";
-                ws.Cells[1, 2].Value = "BIRTHDATE";
-                ws.Cells[1, 3].Value = "score";
-                ws.Cells[2, 1].Value = "Anna";
-                ws.Cells[2, 2].Value = new DateTime(2026, 1, 10);
-                ws.Cells[2, 3].Value = 12.5;
-                ws.Cells[3, 1].Value = "Bruno";
-                ws.Cells[3, 2].Value = new DateTime(2026, 2, 20);
-                ws.Cells[3, 3].Value = 7;
-            });
-
-            // Act
-            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
-
-            // Assert
-            people.Should().BeEquivalentTo(new Person[]
-            {
-                new() { Name = "Anna", BirthDate = new(2026, 1, 10), Score = 12.5m },
-                new() { Name = "Bruno", BirthDate = new(2026, 2, 20), Score = 7m }
-            }, options => options.WithStrictOrdering());
-        }
-
-        [Fact]
-        public async Task MapColumnsByPropertyDeclarationOrderWhenTheFileHasNoHeader()
-        {
-            // Arrange: columns laid out in the declaration order of Person (Name, BirthDate, Score)
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "Anna";
-                ws.Cells[1, 2].Value = new DateTime(2026, 1, 10);
-                ws.Cells[1, 3].Value = 12.5;
-            });
-
-            // Act
-            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
-
-            // Assert
-            people.Should().BeEquivalentTo(new Person[]
-            {
-                new() { Name = "Anna", BirthDate = new(2026, 1, 10), Score = 12.5m }
-            });
-        }
-
-        [Fact]
-        public async Task MapColumnsByPropertyDeclarationOrderSkippingTheHeaderRowWhenSkipHeaderIsUsed()
-        {
-            // Arrange: a real header row is present but must be skipped, not used for mapping
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "Name";
-                ws.Cells[1, 2].Value = "BirthDate";
-                ws.Cells[1, 3].Value = "Score";
-                ws.Cells[2, 1].Value = "Anna";
-                ws.Cells[2, 2].Value = new DateTime(2026, 1, 10);
-                ws.Cells[2, 3].Value = 12.5;
-            });
-
-            // Act
-            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.SkipHeader });
-
-            // Assert
-            people.Should().BeEquivalentTo(new Person[]
-            {
-                new() { Name = "Anna", BirthDate = new(2026, 1, 10), Score = 12.5m }
-            });
-        }
-
-        [Fact]
-        public async Task MapColumnsByAttributeOrderRegardlessOfDeclarationOrder()
-        {
-            // Arrange: OrderedRow declares Name before Id, but the attributes put Id in the first column
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = 1;
-                ws.Cells[1, 2].Value = "Anna";
-                ws.Cells[2, 1].Value = 2;
-                ws.Cells[2, 2].Value = "Bruno";
-            });
-
-            // Act
-            OrderedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<OrderedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
-
-            // Assert
-            rows.Should().BeEquivalentTo(new OrderedRow[]
-            {
-                new() { Id = 1, Name = "Anna" },
-                new() { Id = 2, Name = "Bruno" }
-            }, options => options.WithStrictOrdering());
-        }
-
-        [Fact]
-        public async Task MapColumnsByAttributeNamesUsingTheFileHeader()
-        {
-            // Arrange: header uses the attribute column names, in an order different from the property declaration
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "Descrizione";
-                ws.Cells[1, 2].Value = "Codice";
-                ws.Cells[2, 1].Value = "Reso cliente";
-                ws.Cells[2, 2].Value = "R01";
-            });
-
-            // Act
-            LocalizedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook);
-
-            // Assert
-            rows.Should().BeEquivalentTo(new LocalizedRow[]
-            {
-                new() { Code = "R01", Description = "Reso cliente" }
-            });
-        }
-
-        [Fact]
-        public async Task IgnorePropertiesWithoutExcelFieldWhenOnlySomeAreAttributed()
-        {
-            // Arrange: Note has no [ExcelField], so it is not part of the sheet and must keep its default
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = 1;
-                ws.Cells[1, 2].Value = "Anna";
-            });
-
-            // Act
-            PartiallyAttributedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<PartiallyAttributedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
-
-            // Assert
-            rows.Should().BeEquivalentTo(new PartiallyAttributedRow[]
-            {
-                new() { Id = 1, Name = "Anna", Note = null }
-            });
-        }
-
-        [Fact]
-        public async Task SkipColumnsWithABlankHeaderAndStillMapTheOthers()
-        {
-            // Arrange: column 2 is a spacer with no header but with data
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "Name";
-                ws.Cells[1, 3].Value = "Score";
-                ws.Cells[2, 1].Value = "Anna";
-                ws.Cells[2, 2].Value = "ignored";
-                ws.Cells[2, 3].Value = 12.5;
-            });
-
-            // Act
-            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
-
-            // Assert
-            people.Should().BeEquivalentTo(new Person[]
-            {
-                new() { Name = "Anna", Score = 12.5m }
-            });
-        }
-
-        [Fact]
         public async Task ReadWorksheetsWhoseTrailingEmptyCellsAreStyled()
         {
             // Arrange: formatted but empty cells to the right of the data must not count as columns
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
                 ws.Cells[1, 1].Value = "Name";
-                ws.Cells[1, 2].Value = "Score";
+                ws.Cells[1, 2].Value = "BirthDate";
+                ws.Cells[1, 3].Value = "Score";
                 ws.Cells[2, 1].Value = "Anna";
-                ws.Cells[2, 2].Value = 12.5;
-                ws.Cells[1, 3, 3, 4].Style.Fill.PatternType = OfficeOpenXml.Style.ExcelFillStyle.Solid;
+                ws.Cells[2, 3].Value = 12.5;
+                ws.Cells[1, 4, 3, 5].Style.Fill.PatternType = OfficeOpenXml.Style.ExcelFillStyle.Solid;
             });
 
             // Act
@@ -280,39 +121,6 @@ namespace Hector.Tests.Excel
             exception.Should().BeOfType<FormatException>();
         }
 
-        [Theory]
-        [InlineData(HeaderMode.HasHeader)]
-        [InlineData(HeaderMode.SkipHeader)]
-        [InlineData(HeaderMode.NoHeader)]
-        public async Task LeaveGetOnlyPropertyColumnsUnreadWithoutShiftingTheOtherColumns(HeaderMode headerMode)
-        {
-            // Arrange: the writer exports Doubled between Amount and Label; its cell holds a stale value
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                int firstDataRow = 1;
-                if (headerMode != HeaderMode.NoHeader)
-                {
-                    ws.Cells[1, 1].Value = "Amount";
-                    ws.Cells[1, 2].Value = "Doubled";
-                    ws.Cells[1, 3].Value = "Label";
-                    firstDataRow = 2;
-                }
-
-                ws.Cells[firstDataRow, 1].Value = 5;
-                ws.Cells[firstDataRow, 2].Value = 999;
-                ws.Cells[firstDataRow, 3].Value = "five";
-            });
-
-            // Act
-            ComputedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<ComputedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = headerMode });
-
-            // Assert
-            ComputedRow row = rows.Single();
-            row.Amount.Should().Be(5);
-            row.Doubled.Should().Be(10, because: "the class computes it, the cell is ignored");
-            row.Label.Should().Be("five");
-        }
-
         [Fact]
         public async Task SkipBlankRowsAndKeepReadingTheRowsAfterThem()
         {
@@ -320,6 +128,8 @@ namespace Hector.Tests.Excel
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
                 ws.Cells[1, 1].Value = "Name";
+                ws.Cells[1, 2].Value = "BirthDate";
+                ws.Cells[1, 3].Value = "Score";
                 ws.Cells[2, 1].Value = "x";
                 ws.Cells[4, 1].Value = "after";
             });
@@ -462,70 +272,6 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public async Task MatchAttributeColumnNamesIgnoringCase()
-        {
-            // Arrange: LocalizedRow declares "Codice" and "Descrizione"
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "CODICE";
-                ws.Cells[1, 2].Value = "descrizione";
-                ws.Cells[2, 1].Value = "R01";
-                ws.Cells[2, 2].Value = "Reso cliente";
-            });
-
-            // Act
-            LocalizedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook);
-
-            // Assert
-            rows.Should().BeEquivalentTo(new LocalizedRow[]
-            {
-                new() { Code = "R01", Description = "Reso cliente" }
-            });
-        }
-
-        [Fact]
-        public async Task ThrowWhenAnAttributedColumnNameAppearsTwiceInTheHeader()
-        {
-            // Arrange: "Codice" is ambiguous, "Descrizione" is not
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "Codice";
-                ws.Cells[1, 2].Value = "Descrizione";
-                ws.Cells[1, 3].Value = "codice";
-            });
-
-            // Act
-            Func<Task> reading = () => new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook).AsTask();
-
-            // Assert
-            (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'Codice'*'Code'*more than once*");
-        }
-
-        [Fact]
-        public async Task IgnoreDuplicateHeaderNamesNoAttributedPropertyAsksFor()
-        {
-            // Arrange: the duplicated "Note" column is not declared by LocalizedRow
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "Codice";
-                ws.Cells[1, 2].Value = "Descrizione";
-                ws.Cells[1, 3].Value = "Note";
-                ws.Cells[1, 4].Value = "Note";
-                ws.Cells[2, 1].Value = "R01";
-                ws.Cells[2, 2].Value = "Reso cliente";
-            });
-
-            // Act
-            LocalizedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook);
-
-            // Assert
-            rows.Should().BeEquivalentTo(new LocalizedRow[]
-            {
-                new() { Code = "R01", Description = "Reso cliente" }
-            });
-        }
-
-        [Fact]
         public async Task UseTypeDefaultsForEmptyCells()
         {
             // Arrange
@@ -545,102 +291,6 @@ namespace Hector.Tests.Excel
             people[0].Name.Should().Be("Anna");
             people[0].BirthDate.Should().Be(default);
             people[0].Score.Should().Be(0m);
-        }
-
-        [Fact]
-        public async Task ThrowNamingThePropertyWhenThereAreMoreOrderedPropertiesThanColumns()
-        {
-            // Arrange: the sheet has two columns, TrailingRow has three ordered properties
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = 1;
-                ws.Cells[1, 2].Value = "Anna";
-            });
-
-            // Act
-            Func<Task> reading = () => new ExcelReader().GetExcelWorksheetAsync<TrailingRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader }).AsTask();
-
-            // Assert
-            (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'Extra'*Order = 30*");
-        }
-
-        [Fact]
-        public async Task ThrowNamingBothPropertiesWhenTwoShareTheSameOrder()
-        {
-            // Arrange
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = 1;
-                ws.Cells[1, 2].Value = "Anna";
-            });
-
-            // Act
-            Func<Task> reading = () => new ExcelReader().GetExcelWorksheetAsync<DuplicateOrderRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader }).AsTask();
-
-            // Assert
-            (await reading.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'First'*'Second'*");
-        }
-
-        [Fact]
-        public async Task ReadOrderedPropertiesPositionallyByRankWhateverTheOrderValues()
-        {
-            // Arrange: Order is a sort key, not a column number: Id (10) is read before Name (400)
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = 1;
-                ws.Cells[1, 2].Value = "Anna";
-            });
-
-            // Act
-            SparseOrderRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<SparseOrderRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
-
-            // Assert
-            rows.Should().BeEquivalentTo(new SparseOrderRow[]
-            {
-                new() { Id = 1, Name = "Anna" }
-            });
-        }
-
-        [Fact]
-        public async Task ReadNameOnlyAttributedPropertiesByRankWhenTheFileHasNoHeader()
-        {
-            // Arrange: LocalizedRow declares column names but no order, so it falls back to declaration order
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "R01";
-                ws.Cells[1, 2].Value = "Reso cliente";
-            });
-
-            // Act
-            LocalizedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<LocalizedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
-
-            // Assert
-            rows.Should().BeEquivalentTo(new LocalizedRow[]
-            {
-                new() { Code = "R01", Description = "Reso cliente" }
-            });
-        }
-
-        [Fact]
-        public async Task MatchColumnNamesAgainstTheHeaderEvenWhenAnOrderIsDeclared()
-        {
-            // Arrange: NamedOrderedRow declares Order 1 for Code, but the header lists Description first
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "Descrizione";
-                ws.Cells[1, 2].Value = "Codice";
-                ws.Cells[2, 1].Value = "Reso cliente";
-                ws.Cells[2, 2].Value = "R01";
-            });
-
-            // Act
-            NamedOrderedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<NamedOrderedRow>(workbook);
-
-            // Assert
-            rows.Should().BeEquivalentTo(new NamedOrderedRow[]
-            {
-                new() { Code = "R01", Description = "Reso cliente" }
-            });
         }
 
         [Fact]
@@ -766,85 +416,10 @@ namespace Hector.Tests.Excel
         public decimal Score { get; set; }
     }
 
-    public class OrderedRow
-    {
-        [ExcelField(2)]
-        public string Name { get; set; }
-
-        [ExcelField(1)]
-        public int Id { get; set; }
-    }
-
-    public class PartiallyAttributedRow
-    {
-        public string Note { get; set; }
-
-        [ExcelField(2)]
-        public string Name { get; set; }
-
-        [ExcelField(1)]
-        public int Id { get; set; }
-    }
-
-    public class TrailingRow
-    {
-        [ExcelField(10)]
-        public int Id { get; set; }
-
-        [ExcelField(20)]
-        public string Name { get; set; }
-
-        [ExcelField(30)]
-        public string Extra { get; set; }
-    }
-
-    public class SparseOrderRow
-    {
-        [ExcelField(400)]
-        public string Name { get; set; }
-
-        [ExcelField(10)]
-        public int Id { get; set; }
-    }
-
-    public class DuplicateOrderRow
-    {
-        [ExcelField(2)]
-        public int First { get; set; }
-
-        [ExcelField(2)]
-        public string Second { get; set; }
-    }
-
-    public class LocalizedRow
-    {
-        [ExcelField("Codice")]
-        public string Code { get; set; }
-
-        [ExcelField("Descrizione")]
-        public string Description { get; set; }
-    }
-
-    public class NamedOrderedRow
-    {
-        [ExcelField("Codice", Order = 1)]
-        public string Code { get; set; }
-
-        [ExcelField("Descrizione", Order = 2)]
-        public string Description { get; set; }
-    }
-
     public class ColouredRow
     {
         public int Count { get; set; }
         public ReadValueShould.Colour Colour { get; set; }
-    }
-
-    public class ComputedRow
-    {
-        public int Amount { get; set; }
-        public int Doubled => Amount * 2;
-        public string Label { get; set; }
     }
 
     public class SequenceRow

@@ -258,7 +258,7 @@ namespace Hector.Tests.Excel
 
     public class AttributedRoundTripRow
     {
-        [ExcelField("Codice", Order = 2)]
+        [ExcelField("Codice", Order = 5)]
         public string Code { get; set; }
 
         [ExcelField(1)]
