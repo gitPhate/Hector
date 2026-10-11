@@ -39,6 +39,10 @@ namespace Hector.Excel
         }
 
         /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
+        /// <remarks>
+        /// Only copying a non-seekable <paramref name="fileStream"/> to a temp file is asynchronous: the parser has no async
+        /// members, so reading the worksheet itself is synchronous.
+        /// </remarks>
         public async ValueTask<T[]> GetExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, CancellationToken ct = default)
         {
             List<T> items = [];
@@ -52,6 +56,10 @@ namespace Hector.Excel
         }
 
         /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
+        /// <remarks>
+        /// Only copying a non-seekable <paramref name="fileStream"/> to a temp file is asynchronous: the parser has no async
+        /// members, so reading the worksheet itself is synchronous.
+        /// </remarks>
         public async IAsyncEnumerable<T> EnumerateExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, [EnumeratorCancellation] CancellationToken ct = default)
         {
             worksheet ??= _options.Worksheet;
@@ -422,7 +430,7 @@ namespace Hector.Excel
             }
 
             string tempFilePath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-            FileStream tempFileStream = new(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+            FileStream tempFileStream = new(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, ExcelColsXmlRewriter.DefaultBufferSize, FileOptions.DeleteOnClose);
 
             try
             {
