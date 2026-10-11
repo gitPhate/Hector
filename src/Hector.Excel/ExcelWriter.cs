@@ -98,14 +98,14 @@ namespace Hector.Excel
             {
                 ColumnWidthAccumulator accumulator;
 
-                using (FileStream tempWriteStream = new(tempFilePath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 4096, FileOptions.Asynchronous))
+                using (FileStream tempWriteStream = new(tempFilePath, FileMode.Create, FileAccess.Write, FileShare.None, ExcelColsXmlRewriter.DefaultBufferSize, FileOptions.Asynchronous))
                 {
                     accumulator = await WriteToTempFileAsync(tempWriteStream, sheetName, source, columnWidthOptions, ct).ConfigureAwait(false);
                 }
 
                 double[] widths = accumulator.ResolveWidths(source.ColumnNames);
 
-                using FileStream tempReadStream = new(tempFilePath, FileMode.Open, FileAccess.Read, FileShare.None, bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+                using FileStream tempReadStream = new(tempFilePath, FileMode.Open, FileAccess.Read, FileShare.None, ExcelColsXmlRewriter.DefaultBufferSize, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
                 await ExcelColsXmlRewriter.RezipWithColumnWidthsAsync(tempReadStream, destination, widths, ct).ConfigureAwait(false);
             }
             finally
@@ -132,7 +132,7 @@ namespace Hector.Excel
             ColumnWidthOptions columnWidthOptions,
             CancellationToken ct)
         {
-            await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(tempFileStream, BuildSpreadCheetahOptions(_options), ct).ConfigureAwait(false);
+            await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(tempFileStream, BuildSpreadCheetahOptions(_options, isScratchFile: true), ct).ConfigureAwait(false);
             ExcelStyleRegistry styleRegistry = new(spreadsheet);
             ColumnWidthAccumulator accumulator = CreateAccumulator(source, columnWidthOptions);
 
@@ -425,7 +425,7 @@ namespace Hector.Excel
             return map;
         }
 
-        private static SpreadCheetahOptions BuildSpreadCheetahOptions(ExcelWriterOptions options) =>
+        private static SpreadCheetahOptions BuildSpreadCheetahOptions(ExcelWriterOptions options, bool isScratchFile = false) =>
             new()
             {
                 DocumentProperties = new DocumentProperties
@@ -433,7 +433,9 @@ namespace Hector.Excel
                     Author = options.Author,
                     Title = options.Title,
                     Subject = options.Subject
-                }
+                },
+                // The Exact-mode temp file is decompressed and rezipped right away, so spend no effort compressing it.
+                CompressionLevel = isScratchFile ? SpreadCheetahCompressionLevel.Fastest : SpreadCheetahCompressionLevel.Optimal
             };
 
         private static string ColumnLetter(int oneBasedColumn)

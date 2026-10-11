@@ -21,7 +21,7 @@ namespace Hector.Excel
         // &lt;sheetData /&gt;, and the <cols> fragment goes before the element in both forms.
         private static readonly byte[] SheetDataMarker = Encoding.ASCII.GetBytes("<sheetData");
 
-        private const int DefaultBufferSize = 81920;
+        internal const int DefaultBufferSize = 81920;
 
         public static Task RezipWithColumnWidthsAsync(Stream source, Stream destination, double[] widths, CancellationToken ct) =>
             RezipWithColumnWidthsAsync(source, destination, widths, DefaultBufferSize, ct);
