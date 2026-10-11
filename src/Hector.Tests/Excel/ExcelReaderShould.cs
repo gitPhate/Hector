@@ -281,6 +281,24 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task SkipBlankRowsAndKeepReadingTheRowsAfterThem()
+        {
+            // Arrange: row 3 is blank, row 4 comes after it
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cells[1, 1].Value = "Name";
+                ws.Cells[2, 1].Value = "x";
+                ws.Cells[4, 1].Value = "after";
+            });
+
+            // Act
+            Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
+
+            // Assert
+            people.Select(p => p.Name).Should().Equal("x", "after");
+        }
+
+        [Fact]
         public async Task ReportFormulaErrorCellsToTheConversionErrorHandlerAndKeepReading()
         {
             // Arrange: row 2 holds a #N/A cell, row 3 is a regular row
@@ -665,24 +683,6 @@ namespace Hector.Tests.Excel
 
             // Assert
             await reading.Should().ThrowAsync<IOException>().WithMessage("connection dropped");
-        }
-
-        [Fact]
-        public async Task StopReadingAtTheFirstBlankRowAndIgnoreAnyTrailingData()
-        {
-            // Arrange: row 2 has data, row 3 is left entirely empty, row 4 has data again after the gap
-            using MemoryStream workbook = BuildWorkbook(ws =>
-            {
-                ws.Cells[1, 1].Value = "Label";
-                ws.Cells[2, 1].Value = "First";
-                ws.Cells[4, 1].Value = "ShouldNeverBeRead";
-            });
-
-            // Act
-            SequenceRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<SequenceRow>(workbook);
-
-            // Assert
-            rows.Should().BeEquivalentTo(new SequenceRow[] { new() { Label = "First" } });
         }
 
         /// <summary>

@@ -134,7 +134,7 @@ namespace Hector.Excel
             {
                 if (reader.RowFieldCount == 0)
                 {
-                    break;
+                    continue;
                 }
 
                 T item = (T)typeConstructorDelegate(emptyConstructorArgs);
