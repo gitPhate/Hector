@@ -128,6 +128,30 @@ namespace Hector.Tests.Excel
             sheet.Cells[2, 2].GetValue<double>().Should().BeApproximately(0.5, 1e-9, because: "Excel stores noon as half a day");
             sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be("HH:mm:ss");
         }
+
+        [Theory]
+        [InlineData("dd/mm/yyyy", "h:mm AM/PM")]
+        [InlineData("dd/MM/yyyy", "HH:mm")]
+        public async Task FinishTheWriteWhenAnExcelNumberFormatIsNotAValidDotNetFormat(string dayFormat, string timeFormat)
+        {
+            // Arrange: "dd/mm/yyyy" is rejected by DateOnly.ToString and "h:mm AM/PM" by TimeOnly.ToString
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateOnly), dayFormat }, { typeof(TimeOnly), timeFormat } }
+            };
+            DateAndTimeRow[] rows = [new() { Day = new DateOnly(2026, 3, 15), Time = new TimeOnly(12, 0, 0) }];
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            sheet.Cells[2, 1].Style.Numberformat.Format.Should().Be(dayFormat);
+            sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be(timeFormat);
+        }
 #endif
 
         [Fact]

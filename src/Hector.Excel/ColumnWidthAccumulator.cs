@@ -95,15 +95,32 @@ namespace Hector.Excel
 
         // Without an explicit number format Excel shows General: about 11 significant characters for floating point
         // and TRUE/FALSE for booleans, not the full-precision invariant strings ToString() would give
-        private static string FormatValue(object? value, string? numberFormat) =>
-            value switch
+        private static string FormatValue(object? value, string? numberFormat)
+        {
+            switch (value)
             {
-                null or DBNull => "",
-                IFormattable formattable when numberFormat is not null => formattable.ToString(numberFormat, CultureInfo.CurrentCulture),
-                double d => d.ToString("G10", CultureInfo.CurrentCulture),
-                float f => f.ToString("G7", CultureInfo.CurrentCulture),
-                bool b => b ? "TRUE" : "FALSE",
-                _ => value.ToString() ?? ""
-            };
+                case null or DBNull:
+                    return "";
+                case IFormattable formattable when numberFormat is not null:
+                    try
+                    {
+                        return formattable.ToString(numberFormat, CultureInfo.CurrentCulture);
+                    }
+                    catch (FormatException)
+                    {
+                        // Excel format codes are not .NET ones (e.g. "dd/mm/yyyy" on a DateOnly): the width
+                        // is only an estimate, so measure the plain text instead of aborting the write
+                        return value.ToString() ?? "";
+                    }
+                case double d:
+                    return d.ToString("G10", CultureInfo.CurrentCulture);
+                case float f:
+                    return f.ToString("G7", CultureInfo.CurrentCulture);
+                case bool b:
+                    return b ? "TRUE" : "FALSE";
+                default:
+                    return value.ToString() ?? "";
+            }
+        }
     }
 }
