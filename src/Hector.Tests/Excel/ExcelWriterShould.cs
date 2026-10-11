@@ -561,14 +561,33 @@ namespace Hector.Tests.Excel
             filtered.Should().Be(12);
         }
 
-        static async Task<double> MeasureFirstColumnWidthAsync(WritePath path, bool autoFilterHeader, string value = "a", double maxWidth = 60)
+        [Theory]
+        [InlineData(WritePath.Collection)]
+        [InlineData(WritePath.AsyncStream)]
+        [InlineData(WritePath.AsyncStreamExact)]
+        [InlineData(WritePath.DataTable)]
+        public async Task MeasureBoldRowsWiderThanRegularOnes(WritePath path)
+        {
+            // Arrange: the values drive the width, so only their weight can make the difference
+            string value = new('x', 40);
+
+            // Act
+            double regular = await MeasureFirstColumnWidthAsync(path, autoFilterHeader: false, value: value);
+            double bold = await MeasureFirstColumnWidthAsync(path, autoFilterHeader: false, value: value, rowStyle: _ => new ExcelStyle(Bold: true));
+
+            // Assert
+            bold.Should().BeGreaterThan(regular, because: "bold text is wider, so the RowStyle weight must be measured");
+        }
+
+        static async Task<double> MeasureFirstColumnWidthAsync(WritePath path, bool autoFilterHeader, string value = "a", double maxWidth = 60, Func<int, ExcelStyle?>? rowStyle = null)
         {
             AutoFilterWidthRow[] rows = [new() { LongHeaderNameForFiltering = value }];
             AutoFitMode mode = path == WritePath.AsyncStreamExact ? AutoFitMode.Exact : AutoFitMode.Auto;
             ExcelWriterOptions options = _options with
             {
                 AutoFilterHeader = autoFilterHeader,
-                ColumnWidths = new ColumnWidthOptions(Mode: mode, MaxWidth: maxWidth)
+                ColumnWidths = new ColumnWidthOptions(Mode: mode, MaxWidth: maxWidth),
+                RowStyle = rowStyle
             };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();

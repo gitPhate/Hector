@@ -275,7 +275,7 @@ namespace Hector.Excel
             {
                 object? value = values[c];
                 string? numberFormat = ResolveNumberFormat(numberFormats, c, value);
-                widthAccumulator?.Observe(c, value, numberFormat, bold: false);
+                widthAccumulator?.Observe(c, value, numberFormat, rowStyle?.Bold ?? false);
 
                 if (_options.DetectHyperlinks && ExcelValueMapper.TryGetHyperlink(value, out Uri? uri))
                 {
@@ -326,11 +326,16 @@ namespace Hector.Excel
             // no need for the temp-file + re-zip machinery (that only applies to streaming sources).
             ColumnWidthAccumulator accumulator = CreateAccumulator(source, columnWidthOptions);
 
+            int rowNumber = _options.CreateHeaderRow ? 1 : 0;
+
             await foreach (object?[] values in source.ReadRowsAsync(ct).ConfigureAwait(false))
             {
+                rowNumber++;
+                bool bold = _options.RowStyle?.Invoke(rowNumber)?.Bold ?? false;
+
                 for (int c = 0; c < values.Length; ++c)
                 {
-                    accumulator.Observe(c, values[c], ResolveNumberFormat(source.NumberFormats, c, values[c]), bold: false);
+                    accumulator.Observe(c, values[c], ResolveNumberFormat(source.NumberFormats, c, values[c]), bold);
                 }
             }
 
