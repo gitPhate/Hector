@@ -280,6 +280,39 @@ namespace Hector.Tests.Excel
             exception.Should().BeOfType<FormatException>();
         }
 
+        [Theory]
+        [InlineData(HeaderMode.HasHeader)]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task LeaveGetOnlyPropertyColumnsUnreadWithoutShiftingTheOtherColumns(HeaderMode headerMode)
+        {
+            // Arrange: the writer exports Doubled between Amount and Label; its cell holds a stale value
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                int firstDataRow = 1;
+                if (headerMode != HeaderMode.NoHeader)
+                {
+                    ws.Cells[1, 1].Value = "Amount";
+                    ws.Cells[1, 2].Value = "Doubled";
+                    ws.Cells[1, 3].Value = "Label";
+                    firstDataRow = 2;
+                }
+
+                ws.Cells[firstDataRow, 1].Value = 5;
+                ws.Cells[firstDataRow, 2].Value = 999;
+                ws.Cells[firstDataRow, 3].Value = "five";
+            });
+
+            // Act
+            ComputedRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<ComputedRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = headerMode });
+
+            // Assert
+            ComputedRow row = rows.Single();
+            row.Amount.Should().Be(5);
+            row.Doubled.Should().Be(10, because: "the class computes it, the cell is ignored");
+            row.Label.Should().Be("five");
+        }
+
         [Fact]
         public async Task SkipBlankRowsAndKeepReadingTheRowsAfterThem()
         {
@@ -805,6 +838,13 @@ namespace Hector.Tests.Excel
     {
         public int Count { get; set; }
         public ReadValueShould.Colour Colour { get; set; }
+    }
+
+    public class ComputedRow
+    {
+        public int Amount { get; set; }
+        public int Doubled => Amount * 2;
+        public string Label { get; set; }
     }
 
     public class SequenceRow

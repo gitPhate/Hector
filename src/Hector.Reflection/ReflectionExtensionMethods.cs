@@ -60,6 +60,12 @@ namespace Hector.Reflection
 
             foreach (PropertyInfo prop in type.GetPropertyInfoList(propertiesToExclude.ToEmptyArrayIfNull()))
             {
+                // An indexer has no value without arguments, so it can't be a column
+                if (prop.GetIndexParameters().Length > 0)
+                {
+                    continue;
+                }
+
                 bool isBaseTypeProperty = prop.DeclaringType != prop.ReflectedType;
                 if (isBaseTypeProperty)
                 {

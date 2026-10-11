@@ -85,6 +85,20 @@ namespace Hector.Tests.Reflection
         }
 
         [Fact]
+        public void TestGetHierarchicalOrderedPropertyListLeavesIndexersOut()
+        {
+            PropertyInfo[] result = typeof(ClassWithIndexer).GetHierarchicalOrderedPropertyList();
+
+            result.Select(p => p.Name).Should().Equal(nameof(ClassWithIndexer.Name));
+        }
+
+        private class ClassWithIndexer
+        {
+            public string? Name { get; set; }
+            public int this[int index] => index;
+        }
+
+        [Fact]
         public void TestGetMemberValues()
         {
             TypeAccessor acc = TypeAccessor.Create(typeof(Entity));

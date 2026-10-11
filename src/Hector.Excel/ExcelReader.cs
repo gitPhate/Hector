@@ -281,8 +281,12 @@ namespace Hector.Excel
             public object? DefaultValue { get; } = property.PropertyType.GetDefaultValue();
         }
 
+        // A get-only property (e.g. a computed one) is written like any other, but there is nothing to assign on read:
+        // its column is left unread. It is dropped here, after the ordinals are fixed, so the other columns keep their
+        // positions.
         private ColumnReader[] BuildColumnReaders(Dictionary<int, PropertyInfo> propertyByOrdinal) =>
             propertyByOrdinal
+                .Where(entry => entry.Value.SetMethod?.IsPublic == true)
                 .Select(entry =>
                 {
                     Type propertyType = entry.Value.PropertyType;
