@@ -80,7 +80,7 @@ namespace Hector.Excel
         public static string[] GetSheetNames(string filePath)
         {
             using ExcelDataReader reader = ExcelDataReader.Create(filePath, new ExcelDataReaderOptions { ReadHiddenWorksheets = true });
-            return [.. reader.WorksheetNames];
+            return reader.WorksheetNames.ToArray();
         }
 
         public static string[] GetSheetNames(Stream fileStream)
@@ -91,7 +91,7 @@ namespace Hector.Excel
             {
                 ExcelWorkbookType workbookType = SniffWorkbookType(seekableStream);
                 using ExcelDataReader reader = ExcelDataReader.Create(seekableStream, workbookType, new ExcelDataReaderOptions { ReadHiddenWorksheets = true });
-                return [.. reader.WorksheetNames];
+                return reader.WorksheetNames.ToArray();
             }
             finally
             {
@@ -189,11 +189,7 @@ namespace Hector.Excel
                     for (int i = 0; i < fieldCount; ++i)
                     {
                         string headerName = reader.GetName(i);
-                        if (!ordinalByHeaderName.ContainsKey(headerName))
-                        {
-                            ordinalByHeaderName.Add(headerName, i);
-                        }
-                        else
+                        if (!ordinalByHeaderName.TryAdd(headerName, i))
                         {
                             duplicateHeaderNames.Add(headerName);
                         }
