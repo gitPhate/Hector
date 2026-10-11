@@ -269,7 +269,6 @@ namespace Hector.Excel
         {
             ExcelStyle? rowStyle = _options.RowStyle?.Invoke(rowNumber);
             Cell[] cells = new Cell[values.Length];
-            styleRegistry.BeginRow(rowStyle);
 
             for (int c = 0; c < values.Length; ++c)
             {
@@ -279,12 +278,12 @@ namespace Hector.Excel
 
                 if (_options.DetectHyperlinks && ExcelValueMapper.TryGetHyperlink(value, out Uri? uri))
                 {
-                    StyleId? linkStyleId = styleRegistry.GetOrAdd(c, numberFormat: null, isHyperlink: true);
+                    StyleId? linkStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormat: null, isHyperlink: true);
                     cells[c] = ExcelValueMapper.ToHyperlinkCell((string)value!, uri!, linkStyleId);
                 }
                 else
                 {
-                    StyleId? cellStyleId = styleRegistry.GetOrAdd(c, numberFormat, isHyperlink: false);
+                    StyleId? cellStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormat, isHyperlink: false);
                     cells[c] = ExcelValueMapper.ToCell(value, cellStyleId);
                 }
             }

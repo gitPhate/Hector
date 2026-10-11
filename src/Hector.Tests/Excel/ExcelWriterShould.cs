@@ -339,6 +339,49 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
+        public async Task KeepEachRowStyleOnEveryCellWhenRowStylesAlternate()
+        {
+            // Arrange: three row styles cycle (two fills and no style), so each style's cached cell styles are revisited
+            ExcelStyle styleA = new(BackgroundColor: ExcelColor.FromHex("#E0E0E0"));
+            ExcelStyle styleB = new(BackgroundColor: ExcelColor.FromHex("#DCE6F1"));
+            ExcelWriterOptions options = _options with
+            {
+                RowStyle = row => (row % 3) switch { 0 => styleA, 1 => styleB, _ => null }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            ReportRow[] rows = Enumerable.Range(0, 9).Select(i => new ReportRow { Member = $"member {i}", Date = new DateTime(2026, 3, 1), Hours = i, Note = $"note {i}" }).ToArray();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using ExcelPackage package = Reopen(output);
+            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+
+            for (int row = 2; row <= rows.Length + 1; ++row)
+            {
+                for (int column = 1; column <= 4; ++column)
+                {
+                    OfficeOpenXml.Style.ExcelFill fill = sheet.Cells[row, column].Style.Fill;
+
+                    switch (row % 3)
+                    {
+                        case 0:
+                            fill.BackgroundColor.Rgb.Should().Be(Argb("#E0E0E0"), because: $"row {row} uses style A");
+                            break;
+                        case 1:
+                            fill.BackgroundColor.Rgb.Should().Be(Argb("#DCE6F1"), because: $"row {row} uses style B");
+                            break;
+                        default:
+                            fill.PatternType.Should().Be(OfficeOpenXml.Style.ExcelFillStyle.None, because: $"row {row} has no RowStyle");
+                            break;
+                    }
+                }
+            }
+        }
+
+        [Fact]
         public async Task ApplyHeaderStyleAndRowStyleBandingWithTheHeaderOnRowOne()
         {
             // Arrange: HeaderStyle marks the header bold with its own fill/font color; RowStyle bands every
