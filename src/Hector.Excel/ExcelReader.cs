@@ -117,7 +117,7 @@ namespace Hector.Excel
         {
             OpenSheet(reader, worksheet.SheetIndex, worksheet.SheetName);
 
-            Dictionary<int, PropertyInfo> propertyByOrdinal = BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode);
+            ColumnReader[] columnReaders = BuildColumnReaders(BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode));
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
             Func<object[], object> typeConstructorDelegate = ObjectActivator.CreateConstructorDelegate(typeof(T));
             object[] emptyConstructorArgs = [];
@@ -131,10 +131,10 @@ namespace Hector.Excel
 
                 T item = (T)typeConstructorDelegate(emptyConstructorArgs);
 
-                foreach (KeyValuePair<int, PropertyInfo> entry in propertyByOrdinal)
+                foreach (ColumnReader column in columnReaders)
                 {
-                    object? value = ReadValue(reader, entry.Key, entry.Value);
-                    typeAccessor[item!, entry.Value.Name] = value;
+                    object? value = ReadValue(reader, column);
+                    typeAccessor[item!, column.Property.Name] = value;
                 }
 
                 yield return item;
@@ -259,18 +259,77 @@ namespace Hector.Excel
             return map;
         }
 
-        private object? ReadValue(ExcelDataReader reader, int ordinal, PropertyInfo property)
+        private enum ValueKind { Convert, Guid, TimeSpan, DateTimeOffset, DateOnly, TimeOnly, Enum }
+
+        // Everything about a column that only depends on its property type, resolved once per read
+        // instead of once per cell.
+        private sealed class ColumnReader(int ordinal, PropertyInfo property, bool isDateTime, ValueKind kind, Type underlyingType)
         {
+            public int Ordinal { get; } = ordinal;
+            public PropertyInfo Property { get; } = property;
+            public bool IsDateTime { get; } = isDateTime;
+            public ValueKind Kind { get; } = kind;
+            public Type UnderlyingType { get; } = underlyingType;
+            public object? DefaultValue { get; } = property.PropertyType.GetDefaultValue();
+        }
+
+        private ColumnReader[] BuildColumnReaders(Dictionary<int, PropertyInfo> propertyByOrdinal) =>
+            propertyByOrdinal
+                .Select(entry =>
+                {
+                    Type propertyType = entry.Value.PropertyType;
+                    Type underlyingType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+                    return new ColumnReader(entry.Key, entry.Value, _options.DateTimeTypes.Contains(propertyType), ClassifyKind(underlyingType), underlyingType);
+                })
+                .ToArray();
+
+        private static ValueKind ClassifyKind(Type underlyingType)
+        {
+            if (underlyingType == typeof(Guid))
+            {
+                return ValueKind.Guid;
+            }
+
+            if (underlyingType == typeof(TimeSpan))
+            {
+                return ValueKind.TimeSpan;
+            }
+
+            if (underlyingType == typeof(DateTimeOffset))
+            {
+                return ValueKind.DateTimeOffset;
+            }
+
+#if NET6_0_OR_GREATER
+            if (underlyingType == typeof(DateOnly))
+            {
+                return ValueKind.DateOnly;
+            }
+
+            if (underlyingType == typeof(TimeOnly))
+            {
+                return ValueKind.TimeOnly;
+            }
+#endif
+
+            return underlyingType.IsEnum ? ValueKind.Enum : ValueKind.Convert;
+        }
+
+        private object? ReadValue(ExcelDataReader reader, ColumnReader column)
+        {
+            int ordinal = column.Ordinal;
+            PropertyInfo property = column.Property;
             Type propertyType = property.PropertyType;
+            Type underlyingType = column.UnderlyingType;
 
             try
             {
                 if (reader.IsDBNull(ordinal))
                 {
-                    return propertyType.GetDefaultValue();
+                    return column.DefaultValue;
                 }
 
-                bool isDateTimeProperty = _options.DateTimeTypes.Contains(propertyType);
+                bool isDateTimeProperty = column.IsDateTime;
 
                 if (isDateTimeProperty && reader.GetExcelDataType(ordinal) == ExcelDataType.Numeric)
                 {
@@ -292,52 +351,36 @@ namespace Hector.Excel
                 // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell)
                 // but none of them are IConvertible.ToType targets, so Convert.ChangeType (inside ConvertTo)
                 // throws InvalidCastException for all four - parse them explicitly instead of losing the value.
-                Type underlyingType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
-
-                if (underlyingType == typeof(Guid))
+                switch (column.Kind)
                 {
-                    return Guid.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
-                }
-
-                if (underlyingType == typeof(TimeSpan))
-                {
-                    return TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
-                }
-
-                if (underlyingType == typeof(DateTimeOffset))
-                {
-                    return DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
-                }
-
+                    case ValueKind.Guid:
+                        return Guid.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
+                    case ValueKind.TimeSpan:
+                        return TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
+                    case ValueKind.DateTimeOffset:
+                        return DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
 #if NET6_0_OR_GREATER
-                if (underlyingType == typeof(DateOnly))
-                {
-                    return cellValue switch
-                    {
-                        DateTime dateTime => DateOnly.FromDateTime(dateTime),
-                        double serial => DateOnly.FromDateTime(DateTime.FromOADate(serial)),
-                        _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
-                    };
-                }
-
-                if (underlyingType == typeof(TimeOnly))
-                {
-                    return cellValue switch
-                    {
-                        DateTime dateTime => TimeOnly.FromDateTime(dateTime),
-                        TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
-                        double fraction => TimeOnly.FromTimeSpan(TimeSpan.FromDays(fraction)),
-                        _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
-                    };
-                }
+                    case ValueKind.DateOnly:
+                        return cellValue switch
+                        {
+                            DateTime dateTime => DateOnly.FromDateTime(dateTime),
+                            double serial => DateOnly.FromDateTime(DateTime.FromOADate(serial)),
+                            _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                        };
+                    case ValueKind.TimeOnly:
+                        return cellValue switch
+                        {
+                            DateTime dateTime => TimeOnly.FromDateTime(dateTime),
+                            TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
+                            double fraction => TimeOnly.FromTimeSpan(TimeSpan.FromDays(fraction)),
+                            _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                        };
 #endif
-
-                if (underlyingType.IsEnum)
-                {
-                    return Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
+                    case ValueKind.Enum:
+                        return Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
+                    default:
+                        return cellValue.ConvertTo(propertyType);
                 }
-
-                return cellValue.ConvertTo(propertyType);
             }
             catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException)
             {
