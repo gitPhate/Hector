@@ -36,7 +36,7 @@ namespace Hector.Excel
 
             foreach (ZipArchiveEntry sourceEntry in sourceArchive.Entries)
             {
-                ZipArchiveEntry destinationEntry = destinationArchive.CreateEntry(sourceEntry.FullName, CompressionLevel.Fastest);
+                ZipArchiveEntry destinationEntry = destinationArchive.CreateEntry(sourceEntry.FullName, CompressionLevel.Optimal);
 
                 if (sourceEntry.FullName == worksheetEntryName)
                 {
