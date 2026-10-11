@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using OfficeOpenXml;
 using Hector.Excel;
@@ -26,6 +27,38 @@ namespace Hector.Tests.Excel
 
             stream.Position = 0;
             return stream;
+        }
+
+        [Fact]
+        public async Task ConvertCellsWithTheInvariantCultureRegardlessOfTheCurrentCulture()
+        {
+            // Arrange
+            CultureInfo previousCulture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+
+            try
+            {
+                using MemoryStream workbook = BuildWorkbook(ws =>
+                {
+                    ws.Cells[1, 1].Value = "Name";
+                    ws.Cells[1, 2].Value = "Score";
+                    ws.Cells[2, 1].Value = 1.5;
+                    ws.Cells[2, 2].Value = "1.5";
+                });
+
+                // Act
+                Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
+
+                // Assert
+                people.Should().BeEquivalentTo(new Person[]
+                {
+                    new() { Name = "1.5", Score = 1.5m }
+                });
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previousCulture;
+            }
         }
 
         [Fact]

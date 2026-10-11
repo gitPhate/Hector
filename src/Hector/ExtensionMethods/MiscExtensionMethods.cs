@@ -7,7 +7,7 @@ namespace Hector
         public static T ConvertTo<T>(this object value) =>
             (T)value.ConvertTo(typeof(T));
 
-        public static object ConvertTo(this object value, Type typeTo)
+        public static object ConvertTo(this object value, Type typeTo, IFormatProvider? provider = null)
         {
             typeTo = Nullable.GetUnderlyingType(typeTo) ?? typeTo;
 
@@ -21,7 +21,7 @@ namespace Hector
                 return value;
             }
 
-            object retValue = Convert.ChangeType(value, typeTo);
+            object retValue = Convert.ChangeType(value, typeTo, provider);
             return retValue;
         }
 

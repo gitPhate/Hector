@@ -387,7 +387,7 @@ namespace Hector.Excel
                     case ValueKind.Enum:
                         return Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
                     default:
-                        return cellValue.ConvertTo(propertyType);
+                        return cellValue.ConvertTo(propertyType, CultureInfo.InvariantCulture);
                 }
             }
             catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException)
