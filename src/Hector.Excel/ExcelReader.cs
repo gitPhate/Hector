@@ -39,8 +39,17 @@ namespace Hector.Excel
         }
 
         /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
-        public ValueTask<T[]> GetExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, CancellationToken ct = default) =>
-            EnumerateExcelWorksheetAsync<T>(fileStream, worksheet, ct).ToArrayAsync(ct);
+        public async ValueTask<T[]> GetExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, CancellationToken ct = default)
+        {
+            List<T> items = [];
+
+            await foreach (T item in EnumerateExcelWorksheetAsync<T>(fileStream, worksheet, ct).ConfigureAwait(false))
+            {
+                items.Add(item);
+            }
+
+            return items.ToArray();
+        }
 
         /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
         public async IAsyncEnumerable<T> EnumerateExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, [EnumeratorCancellation] CancellationToken ct = default)
