@@ -321,15 +321,21 @@ namespace Hector.Excel
                 return explicitOptions;
             }
 
-            // Auto / Sample / Exact on a source that can be read twice: measuring upfront in a
-            // single pass is already exact - there is no bounded-buffer sampling here and
-            // no need for the temp-file + re-zip machinery (that only applies to streaming sources).
+            // Sample / Exact on a source that can be read twice: measure upfront in a separate pass, over
+            // the first SampleRows rows (Sample) or all of them (Exact). No need for the temp-file + re-zip
+            // machinery (that only applies to streaming sources).
             ColumnWidthAccumulator accumulator = CreateAccumulator(source, columnWidthOptions);
 
             int rowNumber = _options.CreateHeaderRow ? 1 : 0;
+            int firstRowNumber = rowNumber;
 
             await foreach (object?[] values in source.ReadRowsAsync(ct).ConfigureAwait(false))
             {
+                if (columnWidthOptions.Mode == AutoFitMode.Sample && rowNumber - firstRowNumber >= columnWidthOptions.SampleRows)
+                {
+                    break;
+                }
+
                 rowNumber++;
                 bool bold = _options.RowStyle?.Invoke(rowNumber)?.Bold ?? false;
 

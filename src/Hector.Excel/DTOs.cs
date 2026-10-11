@@ -64,15 +64,18 @@ namespace Hector.Excel
 
     public enum AutoFitMode
     {
+        /// <summary>No measuring: Excel's default column width.</summary>
         None,
-        Auto,
+        /// <summary>Widths come from the header and the first <see cref="ColumnWidthOptions.SampleRows"/> rows. Later rows can be wider than the column.</summary>
         Sample,
+        /// <summary>Widths come from every row. A streamed source is written to a temp file first, so memory stays flat.</summary>
         Exact,
+        /// <summary>Widths come only from <see cref="ColumnWidthOptions.ColumnWidths"/>, by column name.</summary>
         Explicit
     }
 
     public sealed record ColumnWidthOptions(
-        AutoFitMode Mode = AutoFitMode.Auto,
+        AutoFitMode Mode = AutoFitMode.None,
         double MinWidth = 8,
         double MaxWidth = 60,
         double Padding = 0.75,

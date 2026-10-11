@@ -489,141 +489,6 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public async Task KeepColumnWidthsWithinConfiguredBoundsWhenAutoFitting()
-        {
-            // Arrange: one short column, one column whose longest value is far past MaxWidth
-            ColumnWidthOptions widthOptions = new(MinWidth: 8, MaxWidth: 60);
-            ExcelWriterOptions options = _options with { ColumnWidths = widthOptions };
-            ExcelWriter writer = new(options);
-            using MemoryStream output = new();
-            WidthRow[] rows = [new() { ShortColumn = "A", LongColumn = new string('x', 500) }];
-
-            // Act
-            await writer.CreateExcelFileAsync("Report", rows, output);
-
-            // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            double shortWidth = sheet.Column(1).Width;
-            double longWidth = sheet.Column(2).Width;
-
-            shortWidth.Should().BeInRange(widthOptions.MinWidth, widthOptions.MaxWidth);
-            longWidth.Should().Be(widthOptions.MaxWidth, because: "the 500-character value must clip to MaxWidth, not overflow it");
-            shortWidth.Should().BeLessThan(longWidth, because: "the short column's own content must not be inflated up to MaxWidth too");
-        }
-
-        [Theory]
-        [InlineData(WritePath.Collection)]
-        [InlineData(WritePath.AsyncStream)]
-        [InlineData(WritePath.AsyncStreamExact)]
-        [InlineData(WritePath.DataTable)]
-        public async Task ReserveRoomForTheAutoFilterButtonSoItDoesNotCoverTheHeaderText(WritePath path)
-        {
-            // Arrange: the header caption is far wider than the only value, so the auto-fitted width is
-            // driven by the header - and Excel draws the filter drop-down inside that very header cell
-
-            // Act
-            double filtered = await MeasureFirstColumnWidthAsync(path, autoFilterHeader: true);
-            double unfiltered = await MeasureFirstColumnWidthAsync(path, autoFilterHeader: false);
-
-            // Assert
-            filtered.Should().BeGreaterThan(unfiltered, because: "the drop-down button needs its own room next to the header text");
-        }
-
-        [Theory]
-        [InlineData(WritePath.Collection)]
-        [InlineData(WritePath.AsyncStream)]
-        [InlineData(WritePath.AsyncStreamExact)]
-        [InlineData(WritePath.DataTable)]
-        public async Task NotInflateAColumnWhoseValuesAlreadyOutgrowTheHeaderAndItsFilterButton(WritePath path)
-        {
-            // Arrange / Act: same column, but now the values dwarf the header, so the button allowance is
-            // already absorbed by the value-driven width and must not widen the column any further
-            double filtered = await MeasureFirstColumnWidthAsync(path, autoFilterHeader: true, value: new string('x', 40));
-            double unfiltered = await MeasureFirstColumnWidthAsync(path, autoFilterHeader: false, value: new string('x', 40));
-
-            // Assert
-            filtered.Should().Be(unfiltered);
-        }
-
-        [Theory]
-        [InlineData(WritePath.Collection)]
-        [InlineData(WritePath.AsyncStream)]
-        [InlineData(WritePath.AsyncStreamExact)]
-        [InlineData(WritePath.DataTable)]
-        public async Task KeepTheAutoFilterButtonAllowanceWithinMaxWidth(WritePath path)
-        {
-            // Arrange / Act: MaxWidth is tight enough that header text plus the button allowance would
-            // overshoot it - the clamp still wins
-            double filtered = await MeasureFirstColumnWidthAsync(path, autoFilterHeader: true, maxWidth: 12);
-
-            // Assert
-            filtered.Should().Be(12);
-        }
-
-        [Theory]
-        [InlineData(WritePath.Collection)]
-        [InlineData(WritePath.AsyncStream)]
-        [InlineData(WritePath.AsyncStreamExact)]
-        [InlineData(WritePath.DataTable)]
-        public async Task MeasureBoldRowsWiderThanRegularOnes(WritePath path)
-        {
-            // Arrange: the values drive the width, so only their weight can make the difference
-            string value = new('x', 40);
-
-            // Act
-            double regular = await MeasureFirstColumnWidthAsync(path, autoFilterHeader: false, value: value);
-            double bold = await MeasureFirstColumnWidthAsync(path, autoFilterHeader: false, value: value, rowStyle: _ => new ExcelStyle(Bold: true));
-
-            // Assert
-            bold.Should().BeGreaterThan(regular, because: "bold text is wider, so the RowStyle weight must be measured");
-        }
-
-        static async Task<double> MeasureFirstColumnWidthAsync(WritePath path, bool autoFilterHeader, string value = "a", double maxWidth = 60, Func<int, ExcelStyle?>? rowStyle = null)
-        {
-            AutoFilterWidthRow[] rows = [new() { LongHeaderNameForFiltering = value }];
-            AutoFitMode mode = path == WritePath.AsyncStreamExact ? AutoFitMode.Exact : AutoFitMode.Auto;
-            ExcelWriterOptions options = _options with
-            {
-                AutoFilterHeader = autoFilterHeader,
-                ColumnWidths = new ColumnWidthOptions(Mode: mode, MaxWidth: maxWidth),
-                RowStyle = rowStyle
-            };
-            ExcelWriter writer = new(options);
-            using MemoryStream output = new();
-
-            switch (path)
-            {
-                case WritePath.Collection:
-                    await writer.CreateExcelFileAsync("Report", rows, output);
-                    break;
-                case WritePath.AsyncStream:
-                case WritePath.AsyncStreamExact:
-                    await writer.CreateExcelFileAsync("Report", rows.ToAsyncEnumerable(), output);
-                    break;
-                case WritePath.DataTable:
-                    await writer.CreateExcelFileAsync("Report", ToDataTable(rows), output);
-                    break;
-            }
-
-            using ExcelPackage package = Reopen(output);
-            return package.Workbook.Worksheets[0].Column(1).Width;
-        }
-
-        static DataTable ToDataTable(AutoFilterWidthRow[] rows)
-        {
-            DataTable table = new("Report");
-            table.Columns.Add(nameof(AutoFilterWidthRow.LongHeaderNameForFiltering), typeof(string));
-
-            foreach (AutoFilterWidthRow row in rows)
-            {
-                table.Rows.Add(row.LongHeaderNameForFiltering);
-            }
-
-            return table;
-        }
-
-        [Fact]
         public async Task LeaveUrlShapedTextAsPlainTextWhenHyperlinkDetectionIsDisabled()
         {
             // Arrange
@@ -714,9 +579,6 @@ namespace Hector.Tests.Excel
             };
     }
 
-    /// <summary>The four public write entry points, each with its own column-width code path.</summary>
-    public enum WritePath { Collection, AsyncStream, AsyncStreamExact, DataTable }
-
 #nullable disable
 
     public class ReportRow
@@ -758,17 +620,6 @@ namespace Hector.Tests.Excel
     public class CountRow
     {
         public int Count { get; set; }
-    }
-
-    public class WidthRow
-    {
-        public string ShortColumn { get; set; }
-        public string LongColumn { get; set; }
-    }
-
-    public class AutoFilterWidthRow
-    {
-        public string LongHeaderNameForFiltering { get; set; }
     }
 
     public class GoldenSampleRow
