@@ -1,18 +1,13 @@
 using System.Data;
 using System.IO.Compression;
 using FluentAssertions;
-using OfficeOpenXml;
+using ClosedXML.Excel;
 using Hector.Excel;
 
 namespace Hector.Tests.Excel
 {
     public class ExcelColumnWidthModesShould
     {
-        static ExcelColumnWidthModesShould()
-        {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-        }
-
         static readonly ExcelWriterOptions _options = new("REMIRA Italia SRL", "Excel report");
 
         const string Narrow = "a";
@@ -52,10 +47,10 @@ namespace Hector.Tests.Excel
             // Assert
             new ColumnWidthOptions().Mode.Should().Be(AutoFitMode.None);
             HasColsElement(output).Should().BeFalse(because: "None writes no explicit column widths");
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Column(1).Width.Should().Be(sheet.DefaultColWidth);
-            sheet.Column(2).Width.Should().Be(sheet.DefaultColWidth);
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Column(1).Width.Should().Be(sheet.ColumnWidth);
+            sheet.Column(2).Width.Should().Be(sheet.ColumnWidth);
         }
 
         [Theory]
@@ -95,10 +90,10 @@ namespace Hector.Tests.Excel
             using MemoryStream output = await WriteAsync(source, rows, options);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Column(1).Width.Should().BeApproximately(15, 0.01);
-            sheet.Column(2).Width.Should().BeApproximately(42.5, 0.01);
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            XmlWidth(sheet.Column(1)).Should().BeApproximately(15, 0.01);
+            XmlWidth(sheet.Column(2)).Should().BeApproximately(42.5, 0.01);
         }
 
         [Theory]
@@ -116,8 +111,8 @@ namespace Hector.Tests.Excel
             using MemoryStream output = await WriteAsync(source, rows, options);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            package.Workbook.Worksheets[0].Column(1).Width.Should().BeApproximately(10, 0.01, because: "the explicit width wins over the content");
+            using XLWorkbook package = Reopen(output);
+            XmlWidth(package.Worksheet(1).Column(1)).Should().BeApproximately(10, 0.01, because: "the explicit width wins over the content");
         }
 
         [Theory]
@@ -135,9 +130,9 @@ namespace Hector.Tests.Excel
             using MemoryStream output = await WriteAsync(source, rows, options);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Column(2).Width.Should().Be(sheet.DefaultColWidth, because: "LongColumn is not in the dictionary and Explicit does not measure");
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Column(2).Width.Should().Be(sheet.ColumnWidth, because: "LongColumn is not in the dictionary and Explicit does not measure");
         }
 
         [Theory]
@@ -174,10 +169,10 @@ namespace Hector.Tests.Excel
             using MemoryStream output = await WriteAsync(source, rows, options);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Column(1).Width.Should().BeApproximately(3, 0.01);
-            sheet.Column(2).Width.Should().BeApproximately(90, 0.01);
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            XmlWidth(sheet.Column(1)).Should().BeApproximately(3, 0.01);
+            XmlWidth(sheet.Column(2)).Should().BeApproximately(90, 0.01);
         }
 
         // ------------------------------------------------ Sample and Exact
@@ -213,10 +208,10 @@ namespace Hector.Tests.Excel
             using MemoryStream output = await WriteAsync(source, rows, options);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Column(1).Width.Should().BeApproximately(11, 0.01);
-            sheet.Column(2).Width.Should().BeGreaterThan(20, because: "the other column is still measured");
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            XmlWidth(sheet.Column(1)).Should().BeApproximately(11, 0.01);
+            XmlWidth(sheet.Column(2)).Should().BeGreaterThan(20, because: "the other column is still measured");
         }
 
         [Theory]
@@ -245,10 +240,10 @@ namespace Hector.Tests.Excel
             using MemoryStream output = await WriteAsync(source, rows, _options with { ColumnWidths = widthOptions });
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            double shortWidth = sheet.Column(1).Width;
-            double longWidth = sheet.Column(2).Width;
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            double shortWidth = XmlWidth(sheet.Column(1));
+            double longWidth = XmlWidth(sheet.Column(2));
 
             shortWidth.Should().BeInRange(widthOptions.MinWidth, widthOptions.MaxWidth);
             longWidth.Should().BeApproximately(widthOptions.MaxWidth, 0.01, because: "the 500-character value must clip to MaxWidth, not overflow it");
@@ -316,10 +311,10 @@ namespace Hector.Tests.Excel
             using MemoryStream output = await WriteAsync(source, rows, options);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Dimension.End.Row.Should().Be(5);
-            sheet.Cells[wideRowIndex + 2, 1].Value.Should().Be(Wide);
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(5);
+            sheet.Cell(wideRowIndex + 2, 1).GetText().Should().Be(Wide);
         }
 
         [Theory]
@@ -375,12 +370,12 @@ namespace Hector.Tests.Excel
             using MemoryStream output = await WriteAsync(source, rows, options);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Dimension.End.Row.Should().Be(5);
-            sheet.Cells[1, 1].Text.Should().Be("ShortColumn");
-            sheet.Cells[wideRowIndex + 2, 1].Value.Should().Be(Wide);
-            sheet.Column(1).Width.Should().BeGreaterThan(sheet.DefaultColWidth);
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(5);
+            sheet.Cell(1, 1).GetFormattedString().Should().Be("ShortColumn");
+            sheet.Cell(wideRowIndex + 2, 1).GetText().Should().Be(Wide);
+            sheet.Column(1).Width.Should().BeGreaterThan(sheet.ColumnWidth);
         }
 
         // ------------------------------------------------ Header and style
@@ -441,7 +436,12 @@ namespace Hector.Tests.Excel
 
         // ---------------------------------------------------------- Helpers
 
-        static ExcelPackage Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
+        static XLWorkbook Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
+
+        // ClosedXML reports a column width minus the 0.7106 padding Excel adds in the file; the writer asserts on the file value.
+        const double XmlWidthPadding = 0.710625;
+
+        static double XmlWidth(IXLColumn column) => column.Width + XmlWidthPadding;
 
         static bool HasColsElement(MemoryStream written)
         {
@@ -470,8 +470,8 @@ namespace Hector.Tests.Excel
             };
 
             using MemoryStream output = await WriteAsync(source, rows, options);
-            using ExcelPackage package = Reopen(output);
-            return package.Workbook.Worksheets[0].Column(column).Width;
+            using XLWorkbook package = Reopen(output);
+            return XmlWidth(package.Worksheet(1).Column(column));
         }
 
         static async Task<double> MeasureFirstColumnWidthAsync(RowSource source, AutoFitMode mode, bool autoFilterHeader, string value = "a", double maxWidth = 60, Func<int, ExcelStyle?>? rowStyle = null)
@@ -485,8 +485,8 @@ namespace Hector.Tests.Excel
             };
 
             using MemoryStream output = await WriteAsync(source, rows, options);
-            using ExcelPackage package = Reopen(output);
-            return package.Workbook.Worksheets[0].Column(1).Width;
+            using XLWorkbook package = Reopen(output);
+            return XmlWidth(package.Worksheet(1).Column(1));
         }
 
         static async Task<MemoryStream> WriteAsync(RowSource source, WidthRow[] rows, ExcelWriterOptions options)

@@ -1,18 +1,13 @@
 using System.IO.Compression;
 using System.Text;
 using FluentAssertions;
-using OfficeOpenXml;
+using ClosedXML.Excel;
 using Hector.Excel;
 
 namespace Hector.Tests.Excel
 {
     public class ExcelColsXmlRewriterShould
     {
-        static ExcelColsXmlRewriterShould()
-        {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-        }
-
         const string WorksheetEntryName = "xl/worksheets/sheet1.xml";
 
         public static IEnumerable<object[]> MarkerAtEveryOffsetAroundTheWindowBoundary()
@@ -65,8 +60,8 @@ namespace Hector.Tests.Excel
 
             // Assert
             await write.Should().NotThrowAsync(because: "an empty dataset is a valid export in every mode");
-            using ExcelPackage package = new(new MemoryStream(output.ToArray()));
-            package.Workbook.Worksheets.Should().ContainSingle();
+            using XLWorkbook package = new(new MemoryStream(output.ToArray()));
+            package.Worksheets.Should().ContainSingle();
         }
 
         static MemoryStream BuildWorkbook(byte[] worksheet)

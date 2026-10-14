@@ -1,26 +1,21 @@
 using System.Globalization;
 using FluentAssertions;
-using OfficeOpenXml;
+using ClosedXML.Excel;
 using Hector.Excel;
 
 namespace Hector.Tests.Excel
 {
     public class ExcelReaderShould
     {
-        static ExcelReaderShould()
-        {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-        }
-
         /// <summary>
         /// Builds an in-memory xlsx workbook with a single sheet, so tests never depend on files on disk.
         /// </summary>
-        static MemoryStream BuildWorkbook(Action<ExcelWorksheet> fillCells)
+        static MemoryStream BuildWorkbook(Action<IXLWorksheet> fillCells)
         {
             MemoryStream stream = new();
-            using (ExcelPackage package = new())
+            using (XLWorkbook package = new())
             {
-                ExcelWorksheet worksheet = package.Workbook.Worksheets.Add("Sheet1");
+                IXLWorksheet worksheet = package.Worksheets.Add("Sheet1");
                 fillCells(worksheet);
                 package.SaveAs(stream);
             }
@@ -40,11 +35,11 @@ namespace Hector.Tests.Excel
             {
                 using MemoryStream workbook = BuildWorkbook(ws =>
                 {
-                    ws.Cells[1, 1].Value = "Name";
-                    ws.Cells[1, 2].Value = "BirthDate";
-                    ws.Cells[1, 3].Value = "Score";
-                    ws.Cells[2, 1].Value = 1.5;
-                    ws.Cells[2, 3].Value = "1.5";
+                    ws.Cell(1, 1).Value = "Name";
+                    ws.Cell(1, 2).Value = "BirthDate";
+                    ws.Cell(1, 3).Value = "Score";
+                    ws.Cell(2, 1).Value = 1.5;
+                    ws.Cell(2, 3).Value = "1.5";
                 });
 
                 // Act
@@ -68,12 +63,12 @@ namespace Hector.Tests.Excel
             // Arrange: formatted but empty cells to the right of the data must not count as columns
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "Name";
-                ws.Cells[1, 2].Value = "BirthDate";
-                ws.Cells[1, 3].Value = "Score";
-                ws.Cells[2, 1].Value = "Anna";
-                ws.Cells[2, 3].Value = 12.5;
-                ws.Cells[1, 4, 3, 5].Style.Fill.PatternType = OfficeOpenXml.Style.ExcelFillStyle.Solid;
+                ws.Cell(1, 1).Value = "Name";
+                ws.Cell(1, 2).Value = "BirthDate";
+                ws.Cell(1, 3).Value = "Score";
+                ws.Cell(2, 1).Value = "Anna";
+                ws.Cell(2, 3).Value = 12.5;
+                ws.Range(1, 4, 3, 5).Style.Fill.PatternType = XLFillPatternValues.Solid;
             });
 
             // Act
@@ -92,11 +87,11 @@ namespace Hector.Tests.Excel
             // Arrange: "abc" cannot become a decimal
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "Name";
-                ws.Cells[1, 2].Value = "BirthDate";
-                ws.Cells[1, 3].Value = "Score";
-                ws.Cells[2, 1].Value = "Anna";
-                ws.Cells[2, 3].Value = "abc";
+                ws.Cell(1, 1).Value = "Name";
+                ws.Cell(1, 2).Value = "BirthDate";
+                ws.Cell(1, 3).Value = "Score";
+                ws.Cell(2, 1).Value = "Anna";
+                ws.Cell(2, 3).Value = "abc";
             });
             List<(ExcelConversionError Error, Exception Exception)> reported = [];
             ExcelReaderOptions options = new()
@@ -127,11 +122,11 @@ namespace Hector.Tests.Excel
             // Arrange: row 3 is blank, row 4 comes after it
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "Name";
-                ws.Cells[1, 2].Value = "BirthDate";
-                ws.Cells[1, 3].Value = "Score";
-                ws.Cells[2, 1].Value = "x";
-                ws.Cells[4, 1].Value = "after";
+                ws.Cell(1, 1).Value = "Name";
+                ws.Cell(1, 2).Value = "BirthDate";
+                ws.Cell(1, 3).Value = "Score";
+                ws.Cell(2, 1).Value = "x";
+                ws.Cell(4, 1).Value = "after";
             });
 
             // Act
@@ -147,13 +142,13 @@ namespace Hector.Tests.Excel
             // Arrange: row 2 holds a #N/A cell, row 3 is a regular row
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "Name";
-                ws.Cells[1, 2].Value = "BirthDate";
-                ws.Cells[1, 3].Value = "Score";
-                ws.Cells[2, 1].Value = "Anna";
-                ws.Cells[2, 3].Value = ExcelErrorValue.Create(eErrorType.NA);
-                ws.Cells[3, 1].Value = "Bruno";
-                ws.Cells[3, 3].Value = 7;
+                ws.Cell(1, 1).Value = "Name";
+                ws.Cell(1, 2).Value = "BirthDate";
+                ws.Cell(1, 3).Value = "Score";
+                ws.Cell(2, 1).Value = "Anna";
+                ws.Cell(2, 3).Value = XLError.NoValueAvailable;
+                ws.Cell(3, 1).Value = "Bruno";
+                ws.Cell(3, 3).Value = 7;
             });
             List<(ExcelConversionError Error, Exception Exception)> reported = [];
             ExcelReaderOptions options = new()
@@ -184,10 +179,10 @@ namespace Hector.Tests.Excel
             // Arrange
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "Name";
-                ws.Cells[1, 2].Value = "BirthDate";
-                ws.Cells[1, 3].Value = "Score";
-                ws.Cells[2, 3].Value = "abc";
+                ws.Cell(1, 1).Value = "Name";
+                ws.Cell(1, 2).Value = "BirthDate";
+                ws.Cell(1, 3).Value = "Score";
+                ws.Cell(2, 3).Value = "abc";
             });
             ExcelReaderOptions options = new()
             {
@@ -207,12 +202,12 @@ namespace Hector.Tests.Excel
             // Arrange: 3e10 overflows an int; "Purple" is not a Colour
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "Count";
-                ws.Cells[1, 2].Value = "Colour";
-                ws.Cells[2, 1].Value = 3e10;
-                ws.Cells[2, 2].Value = "Purple";
-                ws.Cells[3, 1].Value = 7;
-                ws.Cells[3, 2].Value = "Green";
+                ws.Cell(1, 1).Value = "Count";
+                ws.Cell(1, 2).Value = "Colour";
+                ws.Cell(2, 1).Value = 3e10;
+                ws.Cell(2, 2).Value = "Purple";
+                ws.Cell(3, 1).Value = 7;
+                ws.Cell(3, 2).Value = "Green";
             });
 
             // Act
@@ -232,8 +227,8 @@ namespace Hector.Tests.Excel
             // Arrange: the reader is configured for header-less sheets, one call overrides that
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "Label";
-                ws.Cells[2, 1].Value = "data";
+                ws.Cell(1, 1).Value = "Label";
+                ws.Cell(2, 1).Value = "data";
             });
             ExcelReader reader = new(new ExcelReaderOptions { Worksheet = new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader } });
 
@@ -251,14 +246,14 @@ namespace Hector.Tests.Excel
         {
             // Arrange
             using MemoryStream workbook = new();
-            using (ExcelPackage package = new())
+            using (XLWorkbook package = new())
             {
-                ExcelWorksheet first = package.Workbook.Worksheets.Add("First");
-                first.Cells[1, 1].Value = "Label";
-                first.Cells[2, 1].Value = "from first";
-                ExcelWorksheet second = package.Workbook.Worksheets.Add("Second");
-                second.Cells[1, 1].Value = "Label";
-                second.Cells[2, 1].Value = "from second";
+                IXLWorksheet first = package.Worksheets.Add("First");
+                first.Cell(1, 1).Value = "Label";
+                first.Cell(2, 1).Value = "from first";
+                IXLWorksheet second = package.Worksheets.Add("Second");
+                second.Cell(1, 1).Value = "Label";
+                second.Cell(2, 1).Value = "from second";
                 package.SaveAs(workbook);
             }
 
@@ -277,10 +272,10 @@ namespace Hector.Tests.Excel
             // Arrange
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "Name";
-                ws.Cells[1, 2].Value = "BirthDate";
-                ws.Cells[1, 3].Value = "Score";
-                ws.Cells[2, 1].Value = "Anna"; // BirthDate and Score left empty
+                ws.Cell(1, 1).Value = "Name";
+                ws.Cell(1, 2).Value = "BirthDate";
+                ws.Cell(1, 3).Value = "Score";
+                ws.Cell(2, 1).Value = "Anna"; // BirthDate and Score left empty
             });
 
             // Act
@@ -299,12 +294,12 @@ namespace Hector.Tests.Excel
             // Arrange
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "name";
-                ws.Cells[1, 2].Value = "BIRTHDATE";
-                ws.Cells[1, 3].Value = "score";
-                ws.Cells[2, 1].Value = "Anna";
-                ws.Cells[2, 2].Value = new DateTime(2026, 1, 10);
-                ws.Cells[2, 3].Value = 12.5;
+                ws.Cell(1, 1).Value = "name";
+                ws.Cell(1, 2).Value = "BIRTHDATE";
+                ws.Cell(1, 3).Value = "score";
+                ws.Cell(2, 1).Value = "Anna";
+                ws.Cell(2, 2).Value = new DateTime(2026, 1, 10);
+                ws.Cell(2, 3).Value = 12.5;
             });
 
             // Act
@@ -323,12 +318,12 @@ namespace Hector.Tests.Excel
             // Arrange
             using MemoryStream workbook = BuildWorkbook(ws =>
             {
-                ws.Cells[1, 1].Value = "name";
-                ws.Cells[1, 2].Value = "BIRTHDATE";
-                ws.Cells[1, 3].Value = "score";
-                ws.Cells[2, 1].Value = "Anna";
-                ws.Cells[2, 2].Value = new DateTime(2026, 1, 10);
-                ws.Cells[2, 3].Value = 12.5;
+                ws.Cell(1, 1).Value = "name";
+                ws.Cell(1, 2).Value = "BIRTHDATE";
+                ws.Cell(1, 3).Value = "score";
+                ws.Cell(2, 1).Value = "Anna";
+                ws.Cell(2, 2).Value = new DateTime(2026, 1, 10);
+                ws.Cell(2, 3).Value = 12.5;
             });
             using NonSeekableStream nonSeekableWorkbook = new(workbook);
 

@@ -1,18 +1,13 @@
 using System.Data;
 using System.Drawing;
 using FluentAssertions;
-using OfficeOpenXml;
+using ClosedXML.Excel;
 using Hector.Excel;
 
 namespace Hector.Tests.Excel
 {
     public class ExcelWriterShould
     {
-        static ExcelWriterShould()
-        {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-        }
-
         static readonly ExcelWriterOptions _options = new("REMIRA Italia SRL", "Excel report");
 
         static ReportRow[] SampleRows() =>
@@ -21,9 +16,9 @@ namespace Hector.Tests.Excel
             new() { Member = "bruno.bianchi", Date = new DateTime(2026, 3, 16), Hours = 4m, Note = null }
         ];
 
-        static ExcelPackage Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
+        static XLWorkbook Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
 
-        static string Argb(string hex) => ExcelColor.FromHex(hex).ToArgb().ToString("X8");
+        static int Argb(string hex) => ExcelColor.FromHex(hex).ToArgb();
 
         [Fact]
         public async Task WriteAHeaderRowWithPropertyNamesFollowedByDataRows()
@@ -37,17 +32,17 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
 
-            string[] header = [.. Enumerable.Range(1, 4).Select(column => sheet.Cells[1, column].Text)];
+            string[] header = [.. Enumerable.Range(1, 4).Select(column => sheet.Cell(1, column).GetFormattedString())];
             header.Should().Equal("Member", "Date", "Hours", "Note");
 
-            sheet.Cells[2, 1].Value.Should().Be("anna.rossi");
-            sheet.Cells[2, 2].GetValue<DateTime>().Should().Be(new DateTime(2026, 3, 15));
-            sheet.Cells[2, 3].GetValue<decimal>().Should().Be(7.5m);
-            sheet.Cells[3, 1].Value.Should().Be("bruno.bianchi");
-            sheet.Dimension.End.Row.Should().Be(3, because: "a header row plus one row per item is expected");
+            sheet.Cell(2, 1).GetText().Should().Be("anna.rossi");
+            sheet.Cell(2, 2).GetValue<DateTime>().Should().Be(new DateTime(2026, 3, 15));
+            sheet.Cell(2, 3).GetValue<decimal>().Should().Be(7.5m);
+            sheet.Cell(3, 1).GetText().Should().Be("bruno.bianchi");
+            sheet.LastRowUsed()!.RowNumber().Should().Be(3, because: "a header row plus one row per item is expected");
         }
 
         [Fact]
@@ -62,15 +57,15 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
 
-            string[] header = [.. Enumerable.Range(1, 3).Select(column => sheet.Cells[1, column].Text)];
+            string[] header = [.. Enumerable.Range(1, 3).Select(column => sheet.Cell(1, column).GetFormattedString())];
             header.Should().Equal("Codice", "Name", "Id");
-            sheet.Cells[2, 1].Value.Should().Be("R01");
-            sheet.Cells[2, 2].Value.Should().Be("Anna");
-            sheet.Cells[2, 3].GetValue<int>().Should().Be(7);
-            sheet.Dimension.End.Column.Should().Be(3);
+            sheet.Cell(2, 1).GetText().Should().Be("R01");
+            sheet.Cell(2, 2).GetText().Should().Be("Anna");
+            sheet.Cell(2, 3).GetValue<int>().Should().Be(7);
+            sheet.LastColumnUsed()!.ColumnNumber().Should().Be(3);
         }
 
         [Fact]
@@ -85,10 +80,10 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output, propertiesToExclude: [nameof(AttributedWriteRow.Code)]);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
 
-            string[] header = [.. Enumerable.Range(1, 2).Select(column => sheet.Cells[1, column].Text)];
+            string[] header = [.. Enumerable.Range(1, 2).Select(column => sheet.Cell(1, column).GetFormattedString())];
             header.Should().Equal("Name", "Id");
         }
 
@@ -120,13 +115,13 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
 
-            sheet.Cells[2, 1].GetValue<DateTime>().Should().Be(new DateTime(2026, 3, 15));
-            sheet.Cells[2, 1].Style.Numberformat.Format.Should().Be("yyyy-MM-dd");
-            sheet.Cells[2, 2].GetValue<double>().Should().BeApproximately(0.5, 1e-9, because: "Excel stores noon as half a day");
-            sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be("HH:mm:ss");
+            sheet.Cell(2, 1).GetValue<DateTime>().Should().Be(new DateTime(2026, 3, 15));
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("yyyy-MM-dd");
+            sheet.Cell(2, 2).GetValue<double>().Should().BeApproximately(0.5, 1e-9, because: "Excel stores noon as half a day");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("HH:mm:ss");
         }
 
         [Theory]
@@ -147,10 +142,10 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Cells[2, 1].Style.Numberformat.Format.Should().Be(dayFormat);
-            sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be(timeFormat);
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be(dayFormat);
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be(timeFormat);
         }
 #endif
 
@@ -169,10 +164,10 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", SampleRows(), output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be("dd/MM/yyyy", because: "the custom format wins over the default one");
-            sheet.Cells[2, 3].Style.Numberformat.Format.Should().Be("#,##0.00", because: "the default decimal format still applies");
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy", because: "the custom format wins over the default one");
+            sheet.Cell(2, 3).Style.NumberFormat.Format.Should().Be("#,##0.00", because: "the default decimal format still applies");
         }
 
         [Fact]
@@ -194,10 +189,10 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", table, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Cells[2, 1].Style.Numberformat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
-            sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
         }
 
         public class ObjectRow
@@ -226,12 +221,12 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Cells[2, 1].Style.Numberformat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
-            sheet.Cells[2, 2].Style.Numberformat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
-            sheet.Cells[3, 1].Value.Should().BeNull(because: "a null value has no runtime type and stays an empty cell");
-            sheet.Cells[3, 2].Value.Should().Be("n/a");
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
+            sheet.Cell(3, 1).IsEmpty().Should().BeTrue(because: "a null value has no runtime type and stays an empty cell");
+            sheet.Cell(3, 2).GetText().Should().Be("n/a");
         }
 
         [Fact]
@@ -246,10 +241,10 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Cells[1, 1].Value.Should().Be("anna.rossi", because: "there must be no empty row above the data");
-            sheet.Dimension.End.Row.Should().Be(2);
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(1, 1).GetText().Should().Be("anna.rossi", because: "there must be no empty row above the data");
+            sheet.LastRowUsed()!.RowNumber().Should().Be(2);
 
             ReportRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<ReportRow>(new MemoryStream(output.ToArray()), new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
             readBack.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
@@ -271,17 +266,17 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelRange cell = package.Workbook.Worksheets[0].Cells[2, 1];
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
             if (expectHyperlink)
             {
-                cell.Formula.Should().Be($"HYPERLINK(\"{cellText}\",\"{cellText}\")", because: "the writer represents hyperlinks as a HYPERLINK() formula, not an EPPlus-style hyperlink relationship");
-                cell.Text.Should().Be(cellText, because: "the link must stay readable as plain text");
+                cell.FormulaA1.Should().Be($"HYPERLINK(\"{cellText}\",\"{cellText}\")", because: "the writer represents hyperlinks as a HYPERLINK() formula, not a hyperlink relationship");
+                cell.GetFormattedString().Should().Be(cellText, because: "the link must stay readable as plain text");
             }
             else
             {
-                cell.Formula.Should().BeEmpty();
-                cell.Value.Should().Be(cellText);
+                cell.FormulaA1.Should().BeEmpty();
+                cell.GetText().Should().Be(cellText);
             }
         }
 
@@ -300,16 +295,16 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelRange cell = package.Workbook.Worksheets[0].Cells[2, 1];
-            cell.Text.Should().Be(url);
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.GetFormattedString().Should().Be(url);
             if (expectHyperlink)
             {
-                cell.Formula.Should().NotBeEmpty();
+                cell.FormulaA1.Should().NotBeEmpty();
             }
             else
             {
-                cell.Formula.Should().BeEmpty();
+                cell.FormulaA1.Should().BeEmpty();
             }
         }
 
@@ -330,12 +325,12 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Dimension.End.Row.Should().Be(rowCount + 1, because: "the write must complete with every row");
-            sheet.Cells[rowCount + 1, 1].Value.Should().Be($"row {rowCount - 1}");
-            sheet.Cells[2, 1].Style.Fill.PatternType.Should().NotBe(OfficeOpenXml.Style.ExcelFillStyle.None, because: "styles registered before the cap stay applied");
-            sheet.Cells[rowCount + 1, 1].Style.Fill.PatternType.Should().Be(OfficeOpenXml.Style.ExcelFillStyle.None, because: "styles past the cap are dropped");
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
+            sheet.Cell(rowCount + 1, 1).GetText().Should().Be($"row {rowCount - 1}");
+            sheet.Cell(2, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
+            sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
         }
 
         [Fact]
@@ -356,25 +351,25 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
 
             for (int row = 2; row <= rows.Length + 1; ++row)
             {
                 for (int column = 1; column <= 4; ++column)
                 {
-                    OfficeOpenXml.Style.ExcelFill fill = sheet.Cells[row, column].Style.Fill;
+                    IXLFill fill = sheet.Cell(row, column).Style.Fill;
 
                     switch (row % 3)
                     {
                         case 0:
-                            fill.BackgroundColor.Rgb.Should().Be(Argb("#E0E0E0"), because: $"row {row} uses style A");
+                            fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: $"row {row} uses style A");
                             break;
                         case 1:
-                            fill.BackgroundColor.Rgb.Should().Be(Argb("#DCE6F1"), because: $"row {row} uses style B");
+                            fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#DCE6F1"), because: $"row {row} uses style B");
                             break;
                         default:
-                            fill.PatternType.Should().Be(OfficeOpenXml.Style.ExcelFillStyle.None, because: $"row {row} has no RowStyle");
+                            fill.PatternType.Should().Be(XLFillPatternValues.None, because: $"row {row} has no RowStyle");
                             break;
                     }
                 }
@@ -400,24 +395,24 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", SampleRows(), output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
 
-            sheet.Cells[1, 1].Style.Font.Bold.Should().BeTrue(because: "the header row carries HeaderStyle.Bold");
-            sheet.Cells[1, 1].Style.Fill.BackgroundColor.Rgb.Should().Be(Argb("#FFCC00"));
-            sheet.Cells[1, 1].Style.Font.Color.Rgb.Should().Be(Argb("#000080"));
+            sheet.Cell(1, 1).Style.Font.Bold.Should().BeTrue(because: "the header row carries HeaderStyle.Bold");
+            sheet.Cell(1, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#FFCC00"));
+            sheet.Cell(1, 1).Style.Font.FontColor.Color.ToArgb().Should().Be(Argb("#000080"));
 
-            sheet.Cells[2, 1].Style.Fill.BackgroundColor.Rgb.Should().Be(Argb("#E0E0E0"), because: "row 2 is even, so RowStyle bands it");
-            sheet.Cells[3, 1].Style.Fill.BackgroundColor.Rgb.Should().NotBe(Argb("#E0E0E0"), because: "row 3 is odd, so RowStyle returns null for it");
+            sheet.Cell(2, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: "row 2 is even, so RowStyle bands it");
+            sheet.Cell(3, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().NotBe(Argb("#E0E0E0"), because: "row 3 is odd, so RowStyle returns null for it");
         }
 
         [Theory]
-        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Left, OfficeOpenXml.Style.ExcelHorizontalAlignment.Left)]
-        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Center, OfficeOpenXml.Style.ExcelHorizontalAlignment.Center)]
-        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Right, OfficeOpenXml.Style.ExcelHorizontalAlignment.Right)]
+        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Left, XLAlignmentHorizontalValues.Left)]
+        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Center, XLAlignmentHorizontalValues.Center)]
+        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Right, XLAlignmentHorizontalValues.Right)]
         public async Task ApplyWrapTextAndHorizontalAlignmentFromTheRowStyle(
             Hector.Excel.ExcelHorizontalAlignment alignment,
-            OfficeOpenXml.Style.ExcelHorizontalAlignment expected)
+            XLAlignmentHorizontalValues expected)
         {
             // Arrange: only row 2 carries the style, so row 3 proves the settings do not leak
             ExcelStyle style = new(WrapText: true, HorizontalAlignment: alignment);
@@ -429,12 +424,12 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", SampleRows(), output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelWorksheet sheet = package.Workbook.Worksheets[0];
-            sheet.Cells[2, 1].Style.WrapText.Should().BeTrue();
-            sheet.Cells[2, 1].Style.HorizontalAlignment.Should().Be(expected);
-            sheet.Cells[3, 1].Style.WrapText.Should().BeFalse();
-            sheet.Cells[3, 1].Style.HorizontalAlignment.Should().Be(OfficeOpenXml.Style.ExcelHorizontalAlignment.General);
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.Alignment.WrapText.Should().BeTrue();
+            sheet.Cell(2, 1).Style.Alignment.Horizontal.Should().Be(expected);
+            sheet.Cell(3, 1).Style.Alignment.WrapText.Should().BeFalse();
+            sheet.Cell(3, 1).Style.Alignment.Horizontal.Should().Be(XLAlignmentHorizontalValues.General);
         }
 
         [Fact]
@@ -453,10 +448,10 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", SampleRows(), output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelRange header = package.Workbook.Worksheets[0].Cells[1, 1];
-            header.Style.WrapText.Should().BeTrue();
-            header.Style.HorizontalAlignment.Should().Be(OfficeOpenXml.Style.ExcelHorizontalAlignment.Right);
+            using XLWorkbook package = Reopen(output);
+            IXLCell header = package.Worksheet(1).Cell(1, 1);
+            header.Style.Alignment.WrapText.Should().BeTrue();
+            header.Style.Alignment.Horizontal.Should().Be(XLAlignmentHorizontalValues.Right);
         }
 
         [Theory]
@@ -482,8 +477,8 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", table, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            package.Workbook.Worksheets[0].Cells[2, 1].Style.Numberformat.Format.Should().Be("#,##0");
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0");
         }
 
         [Fact]
@@ -503,8 +498,8 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            package.Workbook.Worksheets[0].Cells[2, 1].Style.Numberformat.Format.Should().Be("0000");
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).Style.NumberFormat.Format.Should().Be("0000");
         }
 
         [Fact]
@@ -525,10 +520,10 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", SampleRows(), output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelRange cell = package.Workbook.Worksheets[0].Cells[2, 3];
-            cell.Style.Numberformat.Format.Should().Be("0.0000");
-            cell.Style.Fill.BackgroundColor.Rgb.Should().Be(Argb("#CCFFCC"));
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 3);
+            cell.Style.NumberFormat.Format.Should().Be("0.0000");
+            cell.Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#CCFFCC"));
         }
 
         [Fact]
@@ -544,10 +539,10 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", rows, output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            ExcelRange cell = package.Workbook.Worksheets[0].Cells[2, 1];
-            cell.Formula.Should().BeEmpty();
-            cell.Value.Should().Be("https://www.remira.com/");
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.FormulaA1.Should().BeEmpty();
+            cell.GetText().Should().Be("https://www.remira.com/");
         }
 
         [Fact]
@@ -578,10 +573,10 @@ namespace Hector.Tests.Excel
             await writer.CreateExcelFileAsync("Report", SampleRows(), output);
 
             // Assert
-            using ExcelPackage package = Reopen(output);
-            package.Workbook.Properties.Author.Should().Be(options.Author);
-            package.Workbook.Properties.Title.Should().Be(options.Title);
-            package.Workbook.Properties.Subject.Should().Be("Monthly hours");
+            using XLWorkbook package = Reopen(output);
+            package.Properties.Author.Should().Be(options.Author);
+            package.Properties.Title.Should().Be(options.Title);
+            package.Properties.Subject.Should().Be("Monthly hours");
         }
 
         [Fact(Skip = "Skipped because it produces a real excel file to look at")]

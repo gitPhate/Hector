@@ -1,5 +1,5 @@
 using FluentAssertions;
-using OfficeOpenXml;
+using ClosedXML.Excel;
 using Hector.Excel;
 
 #nullable disable
@@ -8,11 +8,6 @@ namespace Hector.Tests.Excel
 {
     public class ReadValueShould
     {
-        static ReadValueShould()
-        {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-        }
-
         public enum Colour
         {
             Red,
@@ -29,13 +24,13 @@ namespace Hector.Tests.Excel
         static async Task<T> ReadCell<T>(object cell)
         {
             using MemoryStream workbook = new();
-            using (ExcelPackage package = new())
+            using (XLWorkbook package = new())
             {
-                ExcelWorksheet sheet = package.Workbook.Worksheets.Add("Sheet1");
-                sheet.Cells[1, 1].Value = "Id";
-                sheet.Cells[1, 2].Value = "Value";
-                sheet.Cells[2, 1].Value = 1;
-                sheet.Cells[2, 2].Value = cell;
+                IXLWorksheet sheet = package.Worksheets.Add("Sheet1");
+                sheet.Cell(1, 1).Value = "Id";
+                sheet.Cell(1, 2).Value = "Value";
+                sheet.Cell(2, 1).Value = 1;
+                sheet.Cell(2, 2).Value = XLCellValue.FromObject(cell);
                 package.SaveAs(workbook);
             }
 

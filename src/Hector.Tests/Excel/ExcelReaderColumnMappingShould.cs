@@ -1,5 +1,5 @@
 using FluentAssertions;
-using OfficeOpenXml;
+using ClosedXML.Excel;
 using Hector.Excel;
 
 namespace Hector.Tests.Excel
@@ -10,20 +10,15 @@ namespace Hector.Tests.Excel
     /// </summary>
     public class ExcelReaderColumnMappingShould
     {
-        static ExcelReaderColumnMappingShould()
-        {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-        }
-
         /// <summary>
         /// Builds an in-memory workbook: the header (when given) on row 1, then one row per entry. A null cell is left empty.
         /// </summary>
         static MemoryStream Sheet(string?[]? header, params object?[][] rows)
         {
             MemoryStream stream = new();
-            using (ExcelPackage package = new())
+            using (XLWorkbook package = new())
             {
-                ExcelWorksheet worksheet = package.Workbook.Worksheets.Add("Sheet1");
+                IXLWorksheet worksheet = package.Worksheets.Add("Sheet1");
                 int rowNumber = 1;
 
                 if (header is not null)
@@ -43,13 +38,13 @@ namespace Hector.Tests.Excel
             return stream;
         }
 
-        static void WriteRow(ExcelWorksheet worksheet, int rowNumber, object?[] values)
+        static void WriteRow(IXLWorksheet worksheet, int rowNumber, object?[] values)
         {
             for (int column = 0; column < values.Length; ++column)
             {
                 if (values[column] is not null)
                 {
-                    worksheet.Cells[rowNumber, column + 1].Value = values[column];
+                    worksheet.Cell(rowNumber, column + 1).Value = XLCellValue.FromObject(values[column]);
                 }
             }
         }
