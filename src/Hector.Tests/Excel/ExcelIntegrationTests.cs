@@ -3,7 +3,7 @@ using Hector.Excel;
 
 namespace Hector.Tests.Excel
 {
-    public class ExcelRoundTripShould
+    public class ExcelIntegrationTests
     {
         static readonly ExcelWriterOptions _options = new("REMIRA Italia SRL", "Excel report");
 
