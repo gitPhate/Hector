@@ -170,6 +170,50 @@ namespace Hector.Tests.Excel
             sheet.Cell(2, 3).Style.NumberFormat.Format.Should().Be("#,##0.00", because: "the default decimal format still applies");
         }
 
+        public class NullableRow
+        {
+            public DateTime? Day { get; set; }
+            public decimal? Amount { get; set; }
+        }
+
+        [Fact]
+        public async Task ApplyTheConfiguredFormatOfAValueTypeToItsNullableColumn()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "0.0000" } }
+            };
+            NullableRow[] rows = [new() { Day = new DateTime(2026, 3, 15), Amount = 1.5m }];
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("0.0000");
+        }
+
+        [Fact]
+        public async Task FormatNullableDatesWithTheDefaultFormatWhenNoneIsConfigured()
+        {
+            // Arrange
+            NullableRow[] rows = [new() { Day = new DateTime(2026, 3, 15), Amount = 1.5m }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).Style.NumberFormat.Format.Should().Be("yyyy-MM-dd");
+        }
+
         [Fact]
         public async Task FormatObjectDeclaredDataTableColumnsByTheRuntimeTypeOfEachValue()
         {

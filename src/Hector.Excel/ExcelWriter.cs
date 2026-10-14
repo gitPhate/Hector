@@ -417,7 +417,6 @@ namespace Hector.Excel
             {
                 { typeof(decimal), "#,##0.00" },
                 { typeof(DateTime), "yyyy-MM-dd" },
-                { typeof(DateTime?), "yyyy-MM-dd" },
 #if NET6_0_OR_GREATER
                 { typeof(DateOnly), "yyyy-MM-dd" },
                 { typeof(TimeOnly), "HH:mm:ss" },

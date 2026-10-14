@@ -193,7 +193,7 @@ namespace Hector.Tests.Excel
             {
                 Subject = "Full report",
                 FormatIntegerValues = true,
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(DateTime?), "dd/MM/yyyy" }, { typeof(long), "0" } },
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" },{ typeof(long), "0" } },
                 ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact),
                 HeaderStyle = headerStyle,
                 RowStyle = row => row switch
