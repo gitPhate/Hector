@@ -1,6 +1,5 @@
 using SpreadCheetah.Worksheets;
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 
 namespace Hector.Excel

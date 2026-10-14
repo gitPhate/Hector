@@ -1,5 +1,5 @@
-using FluentAssertions;
 using ClosedXML.Excel;
+using FluentAssertions;
 using Hector.Excel;
 
 namespace Hector.Tests.Excel

@@ -1,7 +1,7 @@
-using System.Globalization;
-using FluentAssertions;
 using ClosedXML.Excel;
+using FluentAssertions;
 using Hector.Excel;
+using System.Globalization;
 
 namespace Hector.Tests.Excel
 {
