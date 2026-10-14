@@ -24,6 +24,18 @@ namespace Hector.Excel
         // SpreadCheetah rejects hyperlink friendly names longer than this (the cell text is used as friendly name).
         private const int MaxHyperlinkFriendlyNameLength = 255;
 
+        // Excel's hard limit on the text of a single cell; a longer cell makes the file unreadable.
+        public const int MaxCellTextLength = 32767;
+
+        public static void EnsureCellTextFits(string? text, string columnName, int rowNumber)
+        {
+            if (text is not null && text.Length > MaxCellTextLength)
+            {
+                throw new InvalidOperationException(
+                    $"Cell text in column '{columnName}', row {rowNumber} is {text.Length} characters long; Excel allows at most {MaxCellTextLength}.");
+            }
+        }
+
         public static bool TryGetHyperlink(object? value, out Uri? uri)
         {
             if (value is string text

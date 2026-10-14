@@ -182,7 +182,7 @@ namespace Hector.Excel
             await foreach (object?[] values in source.ReadRowsAsync(ct).ConfigureAwait(false))
             {
                 rowNumber++;
-                Cell[] cells = BuildRow(values, source.NumberFormats, styleRegistry, rowNumber, started ? null : accumulator);
+                Cell[] cells = BuildRow(values, source.ColumnNames, source.NumberFormats, styleRegistry, rowNumber, started ? null : accumulator);
 
                 if (started)
                 {
@@ -215,7 +215,7 @@ namespace Hector.Excel
             await foreach (object?[] values in source.ReadRowsAsync(ct).ConfigureAwait(false))
             {
                 rowNumber++;
-                Cell[] cells = BuildRow(values, source.NumberFormats, styleRegistry, rowNumber, widthAccumulator);
+                Cell[] cells = BuildRow(values, source.ColumnNames, source.NumberFormats, styleRegistry, rowNumber, widthAccumulator);
                 await spreadsheet.AddRowAsync(cells, ct).ConfigureAwait(false);
             }
         }
@@ -254,6 +254,11 @@ namespace Hector.Excel
                 return 0;
             }
 
+            foreach (string columnName in columnNames)
+            {
+                ExcelValueMapper.EnsureCellTextFits(columnName, columnName, rowNumber: 1);
+            }
+
             ExcelStyle? headerRowStyle = MergeHeaderAndRowStyle(_options.HeaderStyle, _options.RowStyle?.Invoke(1));
             StyleId? headerStyleId = styleRegistry.GetOrAdd(headerRowStyle);
             await spreadsheet.AddHeaderRowAsync(columnNames, headerStyleId, ct).ConfigureAwait(false);
@@ -265,7 +270,7 @@ namespace Hector.Excel
         private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value) =>
             numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _typeFormatMap));
 
-        private Cell[] BuildRow(object?[] values, string?[] numberFormats, ExcelStyleRegistry styleRegistry, int rowNumber, ColumnWidthAccumulator? widthAccumulator)
+        private Cell[] BuildRow(object?[] values, string[] columnNames, string?[] numberFormats, ExcelStyleRegistry styleRegistry, int rowNumber, ColumnWidthAccumulator? widthAccumulator)
         {
             ExcelStyle? rowStyle = _options.RowStyle?.Invoke(rowNumber);
             Cell[] cells = new Cell[values.Length];
@@ -273,6 +278,12 @@ namespace Hector.Excel
             for (int c = 0; c < values.Length; ++c)
             {
                 object? value = values[c];
+
+                if (value is string text)
+                {
+                    ExcelValueMapper.EnsureCellTextFits(text, columnNames[c], rowNumber);
+                }
+
                 string? numberFormat = ResolveNumberFormat(numberFormats, c, value);
                 widthAccumulator?.Observe(c, value, numberFormat, rowStyle?.Bold ?? false);
 
