@@ -108,3 +108,6 @@ UpgradeLog*.htm
 *.ldf
 
 connstring_*.txt
+
+# Local test settings
+.env

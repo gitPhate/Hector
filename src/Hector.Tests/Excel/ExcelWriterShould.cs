@@ -592,6 +592,73 @@ namespace Hector.Tests.Excel
         public async Task RejectACellLongerThanTheExcelLimit()
         {
             // Arrange
+            ReportRow[] rows = [new() { Member = new string('x', 32_768), Date = new DateTime(2026, 3, 15), Hours = 1m, Note = "after" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            (await writing.Should().ThrowAsync<InvalidOperationException>())
+                .WithMessage("*'Member'*row 2*32768*");
+        }
+
+        [Fact]
+        public async Task WriteACellOfExactlyTheExcelLimit()
+        {
+            // Arrange
+            const int ExcelCellLimit = 32_767;
+            ReportRow[] rows = [new() { Member = new string('x', ExcelCellLimit), Date = new DateTime(2026, 3, 15), Hours = 1m, Note = "after" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).GetText().Length.Should().Be(ExcelCellLimit);
+            sheet.Cell(2, 4).GetText().Should().Be("after");
+        }
+
+        [Fact]
+        public async Task WriteOnlyTheHeaderWhenTheSourceIsEmpty()
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", Array.Empty<ReportRow>(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(1, 1).GetText().Should().Be("Member");
+            sheet.LastRowUsed()!.RowNumber().Should().Be(1);
+        }
+
+        [Fact]
+        public async Task WriteAnEmptyWorksheetWhenTheSourceIsEmptyAndThereIsNoHeader()
+        {
+            // Arrange
+            ExcelWriter writer = new(_options with { CreateHeaderRow = false });
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", Array.Empty<ReportRow>(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).IsEmpty().Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task WriteTheAuthorTitleAndSubjectAsDocumentProperties()
+        {
+            // Arrange
             ExcelWriterOptions options = _options with { Subject = "Monthly hours" };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
@@ -605,43 +672,6 @@ namespace Hector.Tests.Excel
             package.Properties.Title.Should().Be(options.Title);
             package.Properties.Subject.Should().Be("Monthly hours");
         }
-
-        [Fact(Skip = "Skipped because it produces a real excel file to look at")]
-        public async Task GenerateTheGoldenSampleWorkbookForManualInspection()
-        {
-            // THROWAWAY - point 14 golden-sample generator, not meant to stay in the suite. Run once, open the
-            // output in Excel/LibreOffice, then this method is deleted.
-            ExcelWriterOptions options = CreateOptions("Golden sample", createHeaderRow: true);
-            ExcelWriter writer = new(options);
-            GoldenSampleRow[] rows =
-            [
-                new() { Member = "anna.rossi", Date = new DateTime(2026, 3, 15), ShippedDate = new DateTime(2026, 3, 18), Amount = 1234.5m, Quantity = 3, Approved = true, Link = "https://www.remira.com/", Note = "Development" },
-                new() { Member = "bruno.bianchi", Date = new DateTime(2026, 3, 16), ShippedDate = null, Amount = 987.25m, Quantity = 1, Approved = false, Link = "https://www.remira.com/support", Note = null },
-                new() { Member = "carla.verdi", Date = new DateTime(2026, 3, 17), ShippedDate = new DateTime(2026, 3, 20), Amount = 42.0m, Quantity = 10, Approved = true, Link = "not a link", Note = "Rush order" }
-            ];
-
-            string outputPath = "sisifo-golden-sample.xlsx";
-            using FileStream output = new(outputPath, FileMode.Create, FileAccess.Write);
-            await writer.CreateExcelFileAsync("Sample", rows, output);
-
-            File.Exists(outputPath).Should().BeTrue();
-        }
-
-        static ExcelWriterOptions CreateOptions(string title, bool createHeaderRow) =>
-            _options with
-            {
-                Title = title,
-                CreateHeaderRow = createHeaderRow,
-                Subject = "Golden sample for manual verification",
-                TypeFormatMap = new Dictionary<Type, string>
-                {
-                    { typeof(DateTime), "dd/MM/yyyy" },
-                    { typeof(DateTime?), "dd/MM/yyyy" }
-                },
-                ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact),
-                HeaderStyle = new ExcelStyle(BackgroundColor: ExcelColor.FromHex("#4F81BD"), FontColor: Color.White, Bold: true),
-                RowStyle = row => row % 2 == 0 ? new ExcelStyle(BackgroundColor: ExcelColor.FromHex("#DCE6F1")) : null
-            };
     }
 
 #nullable disable
@@ -685,17 +715,5 @@ namespace Hector.Tests.Excel
     public class CountRow
     {
         public int Count { get; set; }
-    }
-
-    public class GoldenSampleRow
-    {
-        public string Member { get; set; }
-        public DateTime Date { get; set; }
-        public DateTime? ShippedDate { get; set; }
-        public decimal Amount { get; set; }
-        public int Quantity { get; set; }
-        public bool Approved { get; set; }
-        public string Link { get; set; }
-        public string Note { get; set; }
     }
 }
