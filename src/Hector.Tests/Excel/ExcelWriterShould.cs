@@ -561,8 +561,35 @@ namespace Hector.Tests.Excel
             readBack.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
         }
 
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("Bad/Name")]
+        [InlineData("Bad[Name]")]
+        [InlineData("Bad:Name")]
+        [InlineData("Bad\\Name")]
+        [InlineData("Bad?Name")]
+        [InlineData("Bad*Name")]
+        [InlineData("'Name")]
+        [InlineData("Name'")]
+        [InlineData("History")]
+        [InlineData("history")]
+        [InlineData("ThisSheetNameIsLongerThanThirtyOneCharacters")]
+        public async Task RejectASheetNameExcelWouldNotOpen(string sheetName)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync(sheetName, SampleRows(), output);
+
+            // Assert
+            (await writing.Should().ThrowAsync<ArgumentException>()).Which.ParamName.Should().Be("sheetName");
+        }
+
         [Fact]
-        public async Task WriteTheAuthorTitleAndSubjectAsDocumentProperties()
+        public async Task RejectACellLongerThanTheExcelLimit()
         {
             // Arrange
             ExcelWriterOptions options = _options with { Subject = "Monthly hours" };

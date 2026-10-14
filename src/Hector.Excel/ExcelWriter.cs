@@ -55,6 +55,8 @@ namespace Hector.Excel
 
         private async Task WriteAsync(string sheetName, ExcelRowSource source, Stream stream, CancellationToken ct)
         {
+            ExcelSheetName.Validate(sheetName);
+
             ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
             bool measuresWidths = columnWidthOptions.Mode is not (AutoFitMode.None or AutoFitMode.Explicit);
             bool needsSampling = measuresWidths && !source.CanEnumerateTwice;
