@@ -193,7 +193,7 @@ namespace Hector.Tests.Excel
             {
                 Subject = "Full report",
                 FormatIntegerValues = true,
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" },{ typeof(long), "0" } },
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(long), "0" } },
                 ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact),
                 HeaderStyle = headerStyle,
                 RowStyle = row => row switch
@@ -298,28 +298,11 @@ namespace Hector.Tests.Excel
         }
 
         [Fact]
-        public async Task WriteAStreamedSourceWithSampledWidthsThroughTheSampleBuffer()
+        public async Task WriteSampledStreamedAndDataTableSheetsIntoOneWorkbook()
         {
             // Arrange
             const int RowCount = 2_500;
             const int WideRowIndex = 2_000;
-            ExcelWriterOptions options = StreamingOptions(AutoFitMode.Sample, sampleRows: 100);
-            ExcelWriter writer = new(options);
-
-            // Act
-            string path = await WriteWorkbookAsync("streamed-sample", stream => writer.CreateExcelFileAsync("Streamed", GenerateStreamRows(RowCount, WideRowIndex).ToAsyncEnumerable(), stream));
-
-            // Assert
-            using XLWorkbook workbook = new(path);
-            IXLWorksheet sheet = workbook.Worksheet(1);
-            AssertStreamedSheet(sheet, RowCount);
-            sheet.Column(HeaderColumn(sheet, "Note")).Width.Should().BeLessThan(20, because: "Sample measures only the first 100 rows, so the late wide value does not widen the column");
-        }
-
-        [Fact]
-        public async Task WriteADataTableWithMixedColumnsNullsAndExclusions()
-        {
-            // Arrange
             DataTable table = new();
             table.Columns.Add("Id", typeof(int));
             table.Columns.Add("Name", typeof(string));
@@ -331,19 +314,25 @@ namespace Hector.Tests.Excel
             table.Columns.Add("Secret", typeof(string));
             table.Rows.Add(1, "Anna", 12.5m, new DateTime(2026, 3, 15), true, 7.5m, "present", "hidden");
             table.Rows.Add(2, "Bruno", 0m, new DateTime(2026, 3, 16), false, new DateTime(2026, 3, 16), DBNull.Value, "hidden");
-            ExcelWriterOptions options = _options with
-            {
-                HeaderStyle = new ExcelStyle(Bold: true, BackgroundColor: ExcelColor.FromHex("#DCE6F1")),
-                ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Sample)
-            };
-            ExcelWriter writer = new(options);
+            ExcelWriter writer = new(StreamingOptions(AutoFitMode.Sample, sampleRows: 100));
+            ExcelSheet[] sheets =
+            [
+                new ExcelAsyncSheet<StreamRow>("Streamed", GenerateStreamRows(RowCount, WideRowIndex).ToAsyncEnumerable()),
+                new ExcelDataTableSheet("Table", table, propertiesToExclude: ["Secret"])
+            ];
 
             // Act
-            string path = await WriteWorkbookAsync("data-table", stream => writer.CreateExcelFileAsync("Table", table, stream, propertiesToExclude: ["Secret"]));
+            string path = await WriteWorkbookAsync("sampled-streamed-and-table", stream => writer.CreateExcelFileAsync(sheets, stream));
 
             // Assert
             using XLWorkbook workbook = new(path);
-            IXLWorksheet sheet = workbook.Worksheet(1);
+            workbook.Worksheets.Select(w => w.Name).Should().Equal("Streamed", "Table");
+
+            IXLWorksheet streamed = workbook.Worksheet("Streamed");
+            AssertStreamedSheet(streamed, RowCount);
+            streamed.Column(HeaderColumn(streamed, "Note")).Width.Should().BeLessThan(20, because: "Sample measures only the first 100 rows, so the late wide value does not widen the column");
+
+            IXLWorksheet sheet = workbook.Worksheet("Table");
             string[] header = [.. sheet.Row(1).CellsUsed().Select(c => c.GetText())];
             header.Should().Equal("Id", "Name", "Amount", "When", "Flag", "Mixed", "Optional");
             sheet.Cell(1, 1).Style.Font.Bold.Should().BeTrue();

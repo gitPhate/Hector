@@ -46,5 +46,46 @@ namespace Hector.Tests.Excel
             await writing.Should().ThrowAsync<OperationCanceledException>();
             Directory.GetFiles(tempDirectory).Except(filesBefore).Should().BeEmpty();
         }
+
+        [Theory]
+        [InlineData(AutoFitMode.None)]
+        [InlineData(AutoFitMode.Sample)]
+        [InlineData(AutoFitMode.Exact)]
+        public async Task StopWhenCancelledDuringALaterSheetAndLeaveNoTempFileBehind(AutoFitMode mode)
+        {
+            // Arrange
+            string tempDirectory = Path.GetTempPath();
+            HashSet<string> filesBefore = [.. Directory.GetFiles(tempDirectory)];
+            using CancellationTokenSource cancellation = new();
+            ExcelWriter writer = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: mode) });
+            using MemoryStream output = new();
+
+            async IAsyncEnumerable<ReportRow> Rows()
+            {
+                for (int i = 0; i < 1_000; ++i)
+                {
+                    if (i == 10)
+                    {
+                        cancellation.Cancel();
+                    }
+
+                    yield return new ReportRow { Member = $"m{i}", Date = new DateTime(2026, 1, 1), Hours = i };
+                    await Task.Yield();
+                }
+            }
+
+            ExcelSheet[] sheets =
+            [
+                new ExcelArraySheet<ReportRow>("First", [new ReportRow { Member = "m", Date = new DateTime(2026, 1, 1), Hours = 1 }]),
+                new ExcelAsyncSheet<ReportRow>("Second", Rows())
+            ];
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync(sheets, output, cancellation.Token);
+
+            // Assert
+            await writing.Should().ThrowAsync<OperationCanceledException>();
+            Directory.GetFiles(tempDirectory).Except(filesBefore).Should().BeEmpty();
+        }
     }
 }

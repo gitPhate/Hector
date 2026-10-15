@@ -25,71 +25,130 @@ namespace Hector.Excel
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync<T>(string sheetName, T[] data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
-        {
-            (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
-            return WriteAsync(sheetName, new ArrayRowSource<T>(data, properties, accessor, columnNames, numberFormats), stream, ct);
-        }
+        public Task CreateExcelFileAsync<T>(string sheetName, T[] data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
+            CreateExcelFileAsync([new ExcelArraySheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync<T>(string sheetName, IAsyncEnumerable<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
-        {
-            (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
-            return WriteAsync(sheetName, new AsyncRowSource<T>(data, properties, accessor, columnNames, numberFormats), stream, ct);
-        }
+        public Task CreateExcelFileAsync<T>(string sheetName, IAsyncEnumerable<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
+            CreateExcelFileAsync([new ExcelAsyncSheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        public Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
+            CreateExcelFileAsync([new ExcelDataTableSheet(sheetName, data, propertiesToExclude)], stream, ct);
+
+        /// <summary>
+        /// Writes one worksheet per entry of <paramref name="sheets"/>, in order, into a single workbook.
+        /// The writer options apply to every sheet.
+        /// </summary>
+        /// <remarks>
+        /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
+        /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
+        /// and produce a truncated file; pass a buffering stream instead.
+        /// </remarks>
+        public async Task CreateExcelFileAsync(ExcelSheet[] sheets, Stream stream, CancellationToken ct = default)
         {
-            (DataColumn[] columns, string[] columnNames, string?[] numberFormats) = PrepareColumns(data, propertiesToExclude);
-            return WriteAsync(sheetName, new DataTableRowSource(data, columns, columnNames, numberFormats), stream, ct);
-        }
-
-        private async Task WriteAsync(string sheetName, ExcelRowSource source, Stream stream, CancellationToken ct)
-        {
-            ExcelSheetName.Validate(sheetName);
-
-            ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
-            bool measuresWidths = columnWidthOptions.Mode is not (AutoFitMode.None or AutoFitMode.Explicit);
-            bool needsSampling = measuresWidths && !source.CanEnumerateTwice;
-
-            if (needsSampling && columnWidthOptions.Mode == AutoFitMode.Exact)
+            if (sheets.Length == 0)
             {
-                await WriteWithExactWidthsAsync(sheetName, source, stream, columnWidthOptions, ct).ConfigureAwait(false);
+                throw new ArgumentException("At least one sheet is required: a workbook without worksheets is not a valid xlsx file.", nameof(sheets));
+            }
+
+            if (sheets.Any(s => s is null))
+            {
+                throw new ArgumentException("The sheet list must not contain null entries.", nameof(sheets));
+            }
+
+            string[] sheetNames = sheets.Select(s => s.Name).ToArray();
+            ExcelSheetName.ValidateAll(sheetNames);
+
+            ExcelRowSource[] sources = sheets.Select(s => s.CreateSource(this)).ToArray();
+            ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
+
+            if (sources.Any(source => NeedsDeferredExactWidths(source, columnWidthOptions)))
+            {
+                await WriteWithExactWidthsAsync(sheetNames, sources, stream, columnWidthOptions, ct).ConfigureAwait(false);
                 return;
             }
 
             await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(stream, BuildSpreadCheetahOptions(_options), ct).ConfigureAwait(false);
             ExcelStyleRegistry styleRegistry = new(spreadsheet);
 
-            if (needsSampling)
+            for (int i = 0; i < sources.Length; ++i)
             {
-                await WriteWithSampleBufferAsync(spreadsheet, styleRegistry, sheetName, source, columnWidthOptions, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                WorksheetOptions worksheetOptions = await BuildWorksheetOptionsAsync(source, columnWidthOptions, ct).ConfigureAwait(false);
-                ApplyAutoFilter(worksheetOptions, source.ColumnNames, _options);
-                await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
-
-                int rowNumber = await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, source.ColumnNames, ct).ConfigureAwait(false);
-                await WriteRowsAsync(spreadsheet, styleRegistry, source, rowNumber, widthAccumulator: null, ct).ConfigureAwait(false);
+                await WriteSheetAsync(spreadsheet, styleRegistry, sheetNames[i], sources[i], columnWidthOptions, ct).ConfigureAwait(false);
             }
 
             await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
         }
 
-        private async Task WriteWithExactWidthsAsync(
+        internal ExcelRowSource CreateArraySource<T>(T[] data, string[]? propertiesToExclude)
+        {
+            (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
+            return new ArrayRowSource<T>(data, properties, accessor, columnNames, numberFormats);
+        }
+
+        internal ExcelRowSource CreateAsyncSource<T>(IAsyncEnumerable<T> data, string[]? propertiesToExclude)
+        {
+            (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
+            return new AsyncRowSource<T>(data, properties, accessor, columnNames, numberFormats);
+        }
+
+        internal ExcelRowSource CreateDataTableSource(DataTable data, string[]? propertiesToExclude)
+        {
+            (DataColumn[] columns, string[] columnNames, string?[] numberFormats) = PrepareColumns(data, propertiesToExclude);
+            return new DataTableRowSource(data, columns, columnNames, numberFormats);
+        }
+
+        // A source that cannot be read twice can only get exact widths from a finished temp file, whose <cols> is patched in afterwards.
+        private static bool NeedsDeferredExactWidths(ExcelRowSource source, ColumnWidthOptions columnWidthOptions) =>
+            columnWidthOptions.Mode == AutoFitMode.Exact && !source.CanEnumerateTwice;
+
+        private async Task WriteSheetAsync(
+            Spreadsheet spreadsheet,
+            ExcelStyleRegistry styleRegistry,
             string sheetName,
             ExcelRowSource source,
+            ColumnWidthOptions columnWidthOptions,
+            CancellationToken ct)
+        {
+            bool measuresWidths = columnWidthOptions.Mode is not (AutoFitMode.None or AutoFitMode.Explicit);
+
+            if (measuresWidths && !source.CanEnumerateTwice)
+            {
+                await WriteWithSampleBufferAsync(spreadsheet, styleRegistry, sheetName, source, columnWidthOptions, ct).ConfigureAwait(false);
+                return;
+            }
+
+            WorksheetOptions worksheetOptions = await BuildWorksheetOptionsAsync(source, columnWidthOptions, ct).ConfigureAwait(false);
+            await WriteWorksheetAsync(spreadsheet, styleRegistry, sheetName, source, worksheetOptions, widthAccumulator: null, ct).ConfigureAwait(false);
+        }
+
+        private async Task WriteWorksheetAsync(
+            Spreadsheet spreadsheet,
+            ExcelStyleRegistry styleRegistry,
+            string sheetName,
+            ExcelRowSource source,
+            WorksheetOptions worksheetOptions,
+            ColumnWidthAccumulator? widthAccumulator,
+            CancellationToken ct)
+        {
+            ApplyAutoFilter(worksheetOptions, source.ColumnNames, _options);
+            await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
+
+            int rowNumber = await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, source.ColumnNames, ct).ConfigureAwait(false);
+            await WriteRowsAsync(spreadsheet, styleRegistry, source, rowNumber, widthAccumulator, ct).ConfigureAwait(false);
+        }
+
+        private async Task WriteWithExactWidthsAsync(
+            string[] sheetNames,
+            ExcelRowSource[] sources,
             Stream destination,
             ColumnWidthOptions columnWidthOptions,
             CancellationToken ct)
@@ -98,17 +157,23 @@ namespace Hector.Excel
 
             try
             {
-                ColumnWidthAccumulator accumulator;
+                ColumnWidthAccumulator?[] accumulators;
 
                 using (FileStream tempWriteStream = new(tempFilePath, FileMode.Create, FileAccess.Write, FileShare.None, ExcelColsXmlRewriter.DefaultBufferSize, FileOptions.Asynchronous))
                 {
-                    accumulator = await WriteToTempFileAsync(tempWriteStream, sheetName, source, columnWidthOptions, ct).ConfigureAwait(false);
+                    accumulators = await WriteToTempFileAsync(tempWriteStream, sheetNames, sources, columnWidthOptions, ct).ConfigureAwait(false);
                 }
 
-                double[] widths = accumulator.ResolveWidths(source.ColumnNames);
+                // Only the sheets measured in the temp pass get their <cols> patched; the others were written final.
+                double[]?[] widthsPerSheet = new double[]?[sources.Length];
+
+                for (int i = 0; i < sources.Length; ++i)
+                {
+                    widthsPerSheet[i] = accumulators[i]?.ResolveWidths(sources[i].ColumnNames);
+                }
 
                 using FileStream tempReadStream = new(tempFilePath, FileMode.Open, FileAccess.Read, FileShare.None, ExcelColsXmlRewriter.DefaultBufferSize, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-                await ExcelColsXmlRewriter.RezipWithColumnWidthsAsync(tempReadStream, destination, widths, ct).ConfigureAwait(false);
+                await ExcelColsXmlRewriter.RezipWithColumnWidthsAsync(tempReadStream, destination, widthsPerSheet, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -127,28 +192,37 @@ namespace Hector.Excel
             }
         }
 
-        private async Task<ColumnWidthAccumulator> WriteToTempFileAsync(
+        private async Task<ColumnWidthAccumulator?[]> WriteToTempFileAsync(
             Stream tempFileStream,
-            string sheetName,
-            ExcelRowSource source,
+            string[] sheetNames,
+            ExcelRowSource[] sources,
             ColumnWidthOptions columnWidthOptions,
             CancellationToken ct)
         {
             await using Spreadsheet spreadsheet = await Spreadsheet.CreateNewAsync(tempFileStream, BuildSpreadCheetahOptions(_options, isScratchFile: true), ct).ConfigureAwait(false);
             ExcelStyleRegistry styleRegistry = new(spreadsheet);
-            ColumnWidthAccumulator accumulator = CreateAccumulator(source, columnWidthOptions);
+            ColumnWidthAccumulator?[] accumulators = new ColumnWidthAccumulator?[sources.Length];
 
-            // Column widths are not known yet in this temp file - only the re-zip step (ExcelColsXmlRewriter)
-            // injects the final <cols>, so this WorksheetOptions deliberately carries no column-width settings.
-            WorksheetOptions worksheetOptions = new();
-            ApplyAutoFilter(worksheetOptions, source.ColumnNames, _options);
-            await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
+            for (int i = 0; i < sources.Length; ++i)
+            {
+                ExcelRowSource source = sources[i];
 
-            int rowNumber = await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, source.ColumnNames, ct).ConfigureAwait(false);
-            await WriteRowsAsync(spreadsheet, styleRegistry, source, rowNumber, accumulator, ct).ConfigureAwait(false);
+                if (!NeedsDeferredExactWidths(source, columnWidthOptions))
+                {
+                    await WriteSheetAsync(spreadsheet, styleRegistry, sheetNames[i], source, columnWidthOptions, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                ColumnWidthAccumulator accumulator = CreateAccumulator(source, columnWidthOptions);
+
+                // Column widths are not known yet in this temp file - only the re-zip step (ExcelColsXmlRewriter)
+                // injects the final <cols>, so this WorksheetOptions deliberately carries no column-width settings.
+                await WriteWorksheetAsync(spreadsheet, styleRegistry, sheetNames[i], source, new WorksheetOptions(), accumulator, ct).ConfigureAwait(false);
+                accumulators[i] = accumulator;
+            }
 
             await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
-            return accumulator;
+            return accumulators;
         }
 
         private async Task WriteWithSampleBufferAsync(

@@ -23,22 +23,22 @@ namespace Hector.Excel
 
         internal const int DefaultBufferSize = 81920;
 
-        public static Task RezipWithColumnWidthsAsync(Stream source, Stream destination, double[] widths, CancellationToken ct) =>
-            RezipWithColumnWidthsAsync(source, destination, widths, DefaultBufferSize, ct);
+        public static Task RezipWithColumnWidthsAsync(Stream source, Stream destination, double[]?[] widthsPerSheet, CancellationToken ct) =>
+            RezipWithColumnWidthsAsync(source, destination, widthsPerSheet, DefaultBufferSize, ct);
 
-        internal static async Task RezipWithColumnWidthsAsync(Stream source, Stream destination, double[] widths, int bufferSize, CancellationToken ct)
+        /// <param name="widthsPerSheet">One entry per worksheet, in the order they were written; a <c>null</c> entry leaves that sheet untouched.</param>
+        internal static async Task RezipWithColumnWidthsAsync(Stream source, Stream destination, double[]?[] widthsPerSheet, int bufferSize, CancellationToken ct)
         {
             using ZipArchive sourceArchive = new(source, ZipArchiveMode.Read, leaveOpen: true);
             using ZipArchive destinationArchive = new(destination, ZipArchiveMode.Create, leaveOpen: true);
 
-            string worksheetEntryName = FindWorksheetEntryName(sourceArchive.Entries);
-            byte[] colsBytes = Encoding.ASCII.GetBytes(BuildColsXml(widths));
+            Dictionary<string, byte[]> colsByEntryName = ResolveColsPerWorksheetEntry(sourceArchive, widthsPerSheet);
 
             foreach (ZipArchiveEntry sourceEntry in sourceArchive.Entries)
             {
                 ZipArchiveEntry destinationEntry = destinationArchive.CreateEntry(sourceEntry.FullName, CompressionLevel.Optimal);
 
-                if (sourceEntry.FullName == worksheetEntryName)
+                if (colsByEntryName.TryGetValue(sourceEntry.FullName, out byte[]? colsBytes))
                 {
                     await CopyWithColsInjectedAsync(sourceEntry, destinationEntry, colsBytes, bufferSize, ct).ConfigureAwait(false);
                 }
@@ -51,17 +51,31 @@ namespace Hector.Excel
             }
         }
 
-        private static string FindWorksheetEntryName(IEnumerable<ZipArchiveEntry> entries)
+        // SpreadCheetah numbers its worksheet parts sheet1.xml, sheet2.xml, ... in the order the worksheets were started.
+        private static Dictionary<string, byte[]> ResolveColsPerWorksheetEntry(ZipArchive archive, double[]?[] widthsPerSheet)
         {
-            foreach (ZipArchiveEntry entry in entries)
+            Dictionary<string, byte[]> colsByEntryName = [];
+
+            for (int i = 0; i < widthsPerSheet.Length; ++i)
             {
-                if (entry.FullName.StartsWith("xl/worksheets/", StringComparison.Ordinal) && entry.FullName.EndsWith(".xml", StringComparison.Ordinal))
+                double[]? widths = widthsPerSheet[i];
+
+                if (widths is null)
                 {
-                    return entry.FullName;
+                    continue;
                 }
+
+                string entryName = "xl/worksheets/sheet" + (i + 1).ToString(CultureInfo.InvariantCulture) + ".xml";
+
+                if (archive.GetEntry(entryName) is null)
+                {
+                    throw new InvalidOperationException($"Could not find the worksheet XML entry '{entryName}' to inject exact column widths into.");
+                }
+
+                colsByEntryName[entryName] = Encoding.ASCII.GetBytes(BuildColsXml(widths));
             }
 
-            throw new InvalidOperationException("Could not find the worksheet XML entry ('xl/worksheets/*.xml') to inject exact column widths into.");
+            return colsByEntryName;
         }
 
         /// <summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Hector.Excel
 {
@@ -8,6 +9,22 @@ namespace Hector.Excel
         private const int MaxLength = 31;
 
         private static readonly char[] ForbiddenCharacters = [':', '\\', '/', '?', '*', '[', ']'];
+
+        // Excel compares sheet names ignoring case, so "Orders" and "orders" cannot share a workbook.
+        public static void ValidateAll(string[] sheetNames)
+        {
+            HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string sheetName in sheetNames)
+            {
+                Validate(sheetName);
+
+                if (!seen.Add(sheetName))
+                {
+                    throw new ArgumentException($"The sheet name '{sheetName}' is used more than once, and Excel compares sheet names ignoring case.", nameof(sheetNames));
+                }
+            }
+        }
 
         public static void Validate(string sheetName)
         {

@@ -37,10 +37,43 @@ namespace Hector.Tests.Excel
             using MemoryStream destination = new();
 
             // Act
-            await ExcelColsXmlRewriter.RezipWithColumnWidthsAsync(source, destination, [12], bufferSize, CancellationToken.None);
+            await ExcelColsXmlRewriter.RezipWithColumnWidthsAsync(source, destination, [[12]], bufferSize, CancellationToken.None);
 
             // Assert
             ReadEntry(destination, WorksheetEntryName).Should().Equal(expected);
+        }
+
+        [Fact]
+        public async Task PatchOnlyTheWorksheetsWithWidthsAndCopyTheOthersUnchanged()
+        {
+            // Arrange
+            byte[] first = Encoding.UTF8.GetBytes("<sheetData/>");
+            byte[] second = Encoding.UTF8.GetBytes("<sheetData><row r=\"1\"/></sheetData>");
+            byte[] third = Encoding.UTF8.GetBytes("<sheetData/>");
+            using MemoryStream source = BuildWorkbook(("xl/worksheets/sheet1.xml", first), ("xl/worksheets/sheet2.xml", second), ("xl/worksheets/sheet3.xml", third));
+            using MemoryStream destination = new();
+
+            // Act
+            await ExcelColsXmlRewriter.RezipWithColumnWidthsAsync(source, destination, [null, [20], [5, 6]], CancellationToken.None);
+
+            // Assert
+            ReadEntry(destination, "xl/worksheets/sheet1.xml").Should().Equal(first);
+            ReadEntry(destination, "xl/worksheets/sheet2.xml").Should().Equal(Encoding.UTF8.GetBytes("<cols><col min=\"1\" max=\"1\" width=\"20\" customWidth=\"1\"/></cols><sheetData><row r=\"1\"/></sheetData>"));
+            ReadEntry(destination, "xl/worksheets/sheet3.xml").Should().Equal(Encoding.UTF8.GetBytes("<cols><col min=\"1\" max=\"1\" width=\"5\" customWidth=\"1\"/><col min=\"2\" max=\"2\" width=\"6\" customWidth=\"1\"/></cols><sheetData/>"));
+        }
+
+        [Fact]
+        public async Task ThrowWhenAWorksheetToPatchIsMissingFromTheArchive()
+        {
+            // Arrange
+            using MemoryStream source = BuildWorkbook(("xl/worksheets/sheet1.xml", Encoding.UTF8.GetBytes("<sheetData/>")));
+            using MemoryStream destination = new();
+
+            // Act
+            Func<Task> rezip = () => ExcelColsXmlRewriter.RezipWithColumnWidthsAsync(source, destination, [null, [20]], CancellationToken.None);
+
+            // Assert
+            await rezip.Should().ThrowAsync<InvalidOperationException>().WithMessage("*sheet2.xml*");
         }
 
         [Theory]
@@ -64,13 +97,18 @@ namespace Hector.Tests.Excel
             package.Worksheets.Should().ContainSingle();
         }
 
-        static MemoryStream BuildWorkbook(byte[] worksheet)
+        static MemoryStream BuildWorkbook(byte[] worksheet) => BuildWorkbook((WorksheetEntryName, worksheet));
+
+        static MemoryStream BuildWorkbook(params (string Name, byte[] Content)[] worksheets)
         {
             MemoryStream stream = new();
             using (ZipArchive archive = new(stream, ZipArchiveMode.Create, leaveOpen: true))
             {
-                using Stream entry = archive.CreateEntry(WorksheetEntryName).Open();
-                entry.Write(worksheet, 0, worksheet.Length);
+                foreach ((string name, byte[] content) in worksheets)
+                {
+                    using Stream entry = archive.CreateEntry(name).Open();
+                    entry.Write(content, 0, content.Length);
+                }
             }
 
             stream.Position = 0;
