@@ -6,27 +6,25 @@ namespace Hector
 {
     public static class AssertsExtensionMethods
     {
-        [return: NotNullIfNotNull(nameof(item))]
-        public static T GetNonNullOrThrow<T>(this T? item, [CallerMemberName] string methodName = "")
-        {
-            if (item != null)
-            {
-                return item;
-            }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T GetNonNullOrThrow<T>(
+            this T? item,
+            [CallerArgumentExpression(nameof(item))] string paramName = "") =>
+            item ?? throw new ArgumentNullException(paramName);
 
-            throw new ArgumentNullException(methodName);
-        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T GetNonNullOrThrow<T>(
+            this T? item,
+            [CallerArgumentExpression(nameof(item))] string paramName = "") where T : struct =>
+            item ?? throw new ArgumentNullException(paramName);
 
-        [return: NotNullIfNotNull(nameof(item))]
-        public static T GetNonNullOrThrow<T>(this T? item, Func<Exception> exFactory)
-        {
-            if (item != null)
-            {
-                return item;
-            }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T GetNonNullOrThrow<T>(this T? item, Func<Exception> exFactory) =>
+            item ?? throw exFactory();
 
-            throw (exFactory ?? (() => new ArgumentNullException("item is null but exFactory is also null!")))();
-        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T GetNonNullOrThrow<T>(this T? item, Func<Exception> exFactory) where T : struct =>
+            item ?? throw exFactory();
 
         public static T? GetValidatedOrThrow<T>(this T? item, Func<T?, bool> validator, [CallerMemberName] string methodName = "")
         {
