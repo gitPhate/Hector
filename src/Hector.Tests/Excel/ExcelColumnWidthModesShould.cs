@@ -324,6 +324,8 @@ namespace Hector.Tests.Excel
         [InlineData(RowSource.DataTable, 3, 3)]
         [InlineData(RowSource.Stream, 3, 10)]
         [InlineData(RowSource.Stream, 3, 3)]
+        [InlineData(RowSource.UntypedStream, 3, 10)]
+        [InlineData(RowSource.UntypedStream, 3, 3)]
         public async Task MatchExactModeOnASheetNotLongerThanSampleRows(RowSource source, int rowCount, int sampleRows)
         {
             // Arrange: the widest value is on the very last row
@@ -505,10 +507,16 @@ namespace Hector.Tests.Excel
                 case RowSource.DataTable:
                     await writer.CreateExcelFileAsync("Report", ToDataTable(rows), output);
                     break;
+                case RowSource.UntypedStream:
+                    await writer.CreateExcelFileAsync("Report", [nameof(WidthRow.ShortColumn), nameof(WidthRow.LongColumn)], ToUntypedRows(rows), output);
+                    break;
             }
 
             return output;
         }
+
+        static IAsyncEnumerable<object?[]> ToUntypedRows(WidthRow[] rows) =>
+            rows.Select(row => new object?[] { row.ShortColumn, row.LongColumn }).ToAsyncEnumerable();
 
         static DataTable ToDataTable(WidthRow[] rows)
         {
@@ -525,8 +533,8 @@ namespace Hector.Tests.Excel
         }
     }
 
-    /// <summary>The three kinds of row source, each with its own column-width code path.</summary>
-    public enum RowSource { Array, DataTable, Stream }
+    /// <summary>The four kinds of row source, each with its own column-width code path.</summary>
+    public enum RowSource { Array, DataTable, Stream, UntypedStream }
 
 #nullable disable
 

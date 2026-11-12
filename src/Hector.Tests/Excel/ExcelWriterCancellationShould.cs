@@ -12,11 +12,14 @@ namespace Hector.Tests.Excel
     {
         static readonly ExcelWriterOptions _options = new("REMIRA Italia SRL", "Excel report");
 
+        public static IEnumerable<object[]> EveryModeAndSourceShape() =>
+            from mode in new[] { AutoFitMode.None, AutoFitMode.Sample, AutoFitMode.Exact }
+            from untyped in new[] { false, true }
+            select new object[] { mode, untyped };
+
         [Theory]
-        [InlineData(AutoFitMode.None)]
-        [InlineData(AutoFitMode.Sample)]
-        [InlineData(AutoFitMode.Exact)]
-        public async Task StopWhenCancelledAndLeaveNoTempFileBehind(AutoFitMode mode)
+        [MemberData(nameof(EveryModeAndSourceShape))]
+        public async Task StopWhenCancelledAndLeaveNoTempFileBehind(AutoFitMode mode, bool untyped)
         {
             // Arrange
             string tempDirectory = Path.GetTempPath();
@@ -39,8 +42,24 @@ namespace Hector.Tests.Excel
                 }
             }
 
+            async IAsyncEnumerable<object?[]> UntypedRows()
+            {
+                for (int i = 0; i < 1_000; ++i)
+                {
+                    if (i == 10)
+                    {
+                        cancellation.Cancel();
+                    }
+
+                    yield return [$"m{i}", new DateTime(2026, 1, 1), (decimal)i];
+                    await Task.Yield();
+                }
+            }
+
             // Act
-            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", Rows(), output, ct: cancellation.Token);
+            Func<Task> writing = untyped
+                ? () => writer.CreateExcelFileAsync("Report", ["Member", "Date", "Hours"], UntypedRows(), output, cancellation.Token)
+                : () => writer.CreateExcelFileAsync("Report", Rows(), output, ct: cancellation.Token);
 
             // Assert
             await writing.Should().ThrowAsync<OperationCanceledException>();
@@ -48,10 +67,8 @@ namespace Hector.Tests.Excel
         }
 
         [Theory]
-        [InlineData(AutoFitMode.None)]
-        [InlineData(AutoFitMode.Sample)]
-        [InlineData(AutoFitMode.Exact)]
-        public async Task StopWhenCancelledDuringALaterSheetAndLeaveNoTempFileBehind(AutoFitMode mode)
+        [MemberData(nameof(EveryModeAndSourceShape))]
+        public async Task StopWhenCancelledDuringALaterSheetAndLeaveNoTempFileBehind(AutoFitMode mode, bool untyped)
         {
             // Arrange
             string tempDirectory = Path.GetTempPath();
@@ -74,10 +91,26 @@ namespace Hector.Tests.Excel
                 }
             }
 
+            async IAsyncEnumerable<object?[]> UntypedRows()
+            {
+                for (int i = 0; i < 1_000; ++i)
+                {
+                    if (i == 10)
+                    {
+                        cancellation.Cancel();
+                    }
+
+                    yield return [$"m{i}", new DateTime(2026, 1, 1), (decimal)i];
+                    await Task.Yield();
+                }
+            }
+
             ExcelSheet[] sheets =
             [
                 new ExcelArraySheet<ReportRow>("First", [new ReportRow { Member = "m", Date = new DateTime(2026, 1, 1), Hours = 1 }]),
-                new ExcelAsyncSheet<ReportRow>("Second", Rows())
+                untyped
+                    ? new ExcelAsyncSheet("Second", ["Member", "Date", "Hours"], UntypedRows())
+                    : new ExcelAsyncSheet<ReportRow>("Second", Rows())
             ];
 
             // Act

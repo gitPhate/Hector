@@ -16,6 +16,15 @@ namespace Hector.Tests.Excel
             new() { Member = "bruno.bianchi", Date = new DateTime(2026, 3, 16), Hours = 4m, Note = null }
         ];
 
+        static async IAsyncEnumerable<object?[]> UntypedRows(params object?[][] rows)
+        {
+            foreach (object?[] row in rows)
+            {
+                await Task.Yield();
+                yield return row;
+            }
+        }
+
         static XLWorkbook Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
 
         static int Argb(string hex) => ExcelColor.FromHex(hex).ToArgb();
@@ -271,6 +280,35 @@ namespace Hector.Tests.Excel
             sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
             sheet.Cell(3, 1).IsEmpty().Should().BeTrue(because: "a null value has no runtime type and stays an empty cell");
             sheet.Cell(3, 2).GetText().Should().Be("n/a");
+        }
+
+        [Fact]
+        public async Task FormatUntypedRowsByTheRuntimeTypeOfEachValueAndWriteNullsAsEmptyCells()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            IAsyncEnumerable<object?[]> rows = UntypedRows(
+                [7.5m, new DateTime(2026, 3, 15)],
+                [null, "n/a"],
+                [DBNull.Value, DBNull.Value]);
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Amount", "Day"], rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
+            sheet.Cell(3, 1).IsEmpty().Should().BeTrue(because: "a null value has no runtime type and stays an empty cell");
+            sheet.Cell(3, 2).GetText().Should().Be("n/a");
+            sheet.Cell(4, 1).IsEmpty().Should().BeTrue(because: "DBNull is written as an empty cell, as for a DataTable");
+            sheet.Cell(4, 2).IsEmpty().Should().BeTrue();
         }
 
         [Fact]
@@ -605,6 +643,61 @@ namespace Hector.Tests.Excel
             readBack.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
         }
 
+        [Fact]
+        public async Task RoundTripDataThroughTheUntypedStreamingApiAndTheReader()
+        {
+            // Arrange
+            ReportRow[] rows = SampleRows();
+            object?[][] untypedRows = [.. rows.Select(r => new object?[] { r.Member, r.Date, r.Hours, r.Note })];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Member", "Date", "Hours", "Note"], UntypedRows(untypedRows), output);
+            ReportRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<ReportRow>(new MemoryStream(output.ToArray()));
+
+            // Assert
+            readBack.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+        }
+
+        [Theory]
+        [InlineData(AutoFitMode.None)]
+        [InlineData(AutoFitMode.Sample)]
+        [InlineData(AutoFitMode.Exact)]
+        public async Task WriteEveryRowWhenTheProducerReusesOneArrayForEveryRow(AutoFitMode mode)
+        {
+            // Arrange: Sample buffers rows and Exact writes a temp file first, so both would show a writer that kept the array instead of converting it
+            ExcelWriter writer = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: mode) });
+            using MemoryStream output = new();
+
+            async IAsyncEnumerable<object?[]> ReusedBuffer()
+            {
+                object?[] buffer = new object?[2];
+                (string Text, int Number)[] values = [("a", 1), ("b", 2), ("c", 3)];
+
+                foreach ((string text, int number) in values)
+                {
+                    await Task.Yield();
+                    buffer[0] = text;
+                    buffer[1] = number;
+                    yield return buffer;
+                }
+            }
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Text", "Number"], ReusedBuffer(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).GetText().Should().Be("a");
+            sheet.Cell(2, 2).GetValue<int>().Should().Be(1);
+            sheet.Cell(3, 1).GetText().Should().Be("b");
+            sheet.Cell(3, 2).GetValue<int>().Should().Be(2);
+            sheet.Cell(4, 1).GetText().Should().Be("c");
+            sheet.Cell(4, 2).GetValue<int>().Should().Be(3);
+        }
+
         [Theory]
         [InlineData("")]
         [InlineData("   ")]
@@ -648,6 +741,23 @@ namespace Hector.Tests.Excel
                 .WithMessage("*'Member'*row 2*32768*");
         }
 
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        public async Task RejectAnUntypedRowWhoseLengthDiffersFromTheColumns(int length)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+            object?[] row = Enumerable.Repeat<object?>("x", length).ToArray();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", ["A", "B"], UntypedRows(row), output);
+
+            // Assert
+            await writing.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{length} values*2 columns*");
+        }
+
         [Fact]
         public async Task WriteACellOfExactlyTheExcelLimit()
         {
@@ -681,6 +791,24 @@ namespace Hector.Tests.Excel
             using XLWorkbook package = Reopen(output);
             IXLWorksheet sheet = package.Worksheet(1);
             sheet.Cell(1, 1).GetText().Should().Be("Member");
+            sheet.LastRowUsed()!.RowNumber().Should().Be(1);
+        }
+
+        [Fact]
+        public async Task WriteOnlyTheGivenColumnNamesWhenAnUntypedSourceIsEmpty()
+        {
+            // Arrange: the header does not come from a type for this source, so it must still be written when no row ever arrives
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Member", "Hours"], UntypedRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(1, 1).GetText().Should().Be("Member");
+            sheet.Cell(1, 2).GetText().Should().Be("Hours");
             sheet.LastRowUsed()!.RowNumber().Should().Be(1);
         }
 

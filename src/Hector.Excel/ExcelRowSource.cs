@@ -1,4 +1,5 @@
 using FastMember;
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Reflection;
@@ -109,6 +110,25 @@ namespace Hector.Excel
                 }
 
                 ReadProperties(accessor, properties, item, values);
+                yield return values;
+            }
+        }
+    }
+
+    internal sealed class UntypedAsyncRowSource(IAsyncEnumerable<object?[]> rows, string[] columnNames)
+        : ExcelRowSource(columnNames, new string?[columnNames.Length])
+    {
+        public override bool CanEnumerateTwice => false;
+
+        public override async IAsyncEnumerable<object?[]> ReadRowsAsync([EnumeratorCancellation] CancellationToken ct)
+        {
+            await foreach (object?[] values in rows.WithCancellation(ct).ConfigureAwait(false))
+            {
+                if (values.Length != ColumnCount)
+                {
+                    throw new InvalidOperationException($"A row has {values.Length} values but the sheet declares {ColumnCount} columns.");
+                }
+
                 yield return values;
             }
         }

@@ -34,6 +34,26 @@ namespace Hector.Tests.Excel
             yield return new WidthRow { ShortColumn = shortValue, LongColumn = longValue };
         }
 
+        static readonly string[] WidthColumns = [nameof(WidthRow.ShortColumn), nameof(WidthRow.LongColumn)];
+
+        static async IAsyncEnumerable<object?[]> UntypedStream(string shortValue, string longValue)
+        {
+            await Task.Yield();
+            yield return [shortValue, longValue];
+        }
+
+        // A streamed sheet over WidthRow's two columns, typed or untyped
+        static ExcelSheet StreamedSheet(string name, string shortValue, string longValue, bool untyped) =>
+            untyped
+                ? new ExcelAsyncSheet(name, WidthColumns, UntypedStream(shortValue, longValue))
+                : new ExcelAsyncSheet<WidthRow>(name, Stream(shortValue, longValue));
+
+        static async IAsyncEnumerable<object?[]> TeamTotals()
+        {
+            await Task.Yield();
+            yield return ["gamma", 7];
+        }
+
         static DataTable Table()
         {
             DataTable table = new("Totals");
@@ -54,7 +74,8 @@ namespace Hector.Tests.Excel
             [
                 new ExcelArraySheet<ReportRow>("Hours", ReportRows()),
                 new ExcelAsyncSheet<WidthRow>("Streamed", Stream("s", "l")),
-                new ExcelDataTableSheet("Totals", Table())
+                new ExcelDataTableSheet("Totals", Table()),
+                new ExcelAsyncSheet("Untyped", ["Team", "Total"], TeamTotals())
             ];
 
             // Act
@@ -62,7 +83,7 @@ namespace Hector.Tests.Excel
 
             // Assert
             using XLWorkbook package = Reopen(output);
-            package.Worksheets.Select(w => w.Name).Should().Equal("Hours", "Streamed", "Totals");
+            package.Worksheets.Select(w => w.Name).Should().Equal("Hours", "Streamed", "Totals", "Untyped");
 
             IXLWorksheet hours = package.Worksheet("Hours");
             hours.Cell(1, 1).GetText().Should().Be("Member");
@@ -75,6 +96,11 @@ namespace Hector.Tests.Excel
             IXLWorksheet totals = package.Worksheet("Totals");
             totals.Cell(1, 2).GetText().Should().Be("Total");
             totals.Cell(3, 2).GetValue<int>().Should().Be(30);
+
+            IXLWorksheet untyped = package.Worksheet("Untyped");
+            untyped.Cell(1, 2).GetText().Should().Be("Total");
+            untyped.Cell(2, 1).GetText().Should().Be("gamma");
+            untyped.Cell(2, 2).GetValue<int>().Should().Be(7);
         }
 
         [Fact]
@@ -109,7 +135,8 @@ namespace Hector.Tests.Excel
             ExcelSheet[] sheets =
             [
                 new ExcelArraySheet<ReportRow>("First", ReportRows()),
-                new ExcelDataTableSheet("Second", Table())
+                new ExcelDataTableSheet("Second", Table()),
+                new ExcelAsyncSheet("Third", WidthColumns, UntypedStream("s", "l"))
             ];
 
             // Act
@@ -147,20 +174,22 @@ namespace Hector.Tests.Excel
             package.Worksheet("Two").Cell(3, 1).GetText().Should().Be("third");
         }
 
-        // Only async sheets are streamed: an array or a DataTable can be read twice, so those are measured upfront
+        // Only async sheets, typed or untyped, are streamed: an array or a DataTable can be read twice, so those are measured upfront
         // and never go through the sample buffer or the temp file.
         [Theory]
-        [InlineData(AutoFitMode.Sample)]
-        [InlineData(AutoFitMode.Exact)]
-        public async Task SizeEachStreamedSheetFromItsOwnRows(AutoFitMode mode)
+        [InlineData(AutoFitMode.Sample, false)]
+        [InlineData(AutoFitMode.Sample, true)]
+        [InlineData(AutoFitMode.Exact, false)]
+        [InlineData(AutoFitMode.Exact, true)]
+        public async Task SizeEachStreamedSheetFromItsOwnRows(AutoFitMode mode, bool untyped)
         {
             // Arrange
             ExcelWriter writer = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: mode) });
             using MemoryStream output = new();
             ExcelSheet[] sheets =
             [
-                new ExcelAsyncSheet<WidthRow>("WideFirst", Stream(Wide, Narrow)),
-                new ExcelAsyncSheet<WidthRow>("WideSecond", Stream(Narrow, Wide))
+                StreamedSheet("WideFirst", Wide, Narrow, untyped),
+                StreamedSheet("WideSecond", Narrow, Wide, untyped)
             ];
 
             // Act
@@ -208,7 +237,8 @@ namespace Hector.Tests.Excel
             ExcelSheet[] sheets =
             [
                 new ExcelArraySheet<WidthRow>("One", WidthRows(Wide, Wide)),
-                new ExcelAsyncSheet<WidthRow>("Two", Stream(Wide, Wide))
+                new ExcelAsyncSheet<WidthRow>("Two", Stream(Wide, Wide)),
+                new ExcelAsyncSheet("Three", WidthColumns, UntypedStream(Wide, Wide))
             ];
 
             // Act
@@ -224,14 +254,16 @@ namespace Hector.Tests.Excel
         }
 
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public async Task PatchOnlyTheStreamedSheetsWhenMixedWithMaterialisedOnesInExactMode(bool streamedFirst)
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        public async Task PatchOnlyTheStreamedSheetsWhenMixedWithMaterialisedOnesInExactMode(bool streamedFirst, bool untyped)
         {
             // Arrange
             ExcelWriter writer = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact) });
             using MemoryStream output = new();
-            ExcelSheet streamed = new ExcelAsyncSheet<WidthRow>("Streamed", Stream(Wide, Narrow));
+            ExcelSheet streamed = StreamedSheet("Streamed", Wide, Narrow, untyped);
             ExcelSheet materialised = new ExcelArraySheet<WidthRow>("Materialised", WidthRows(Narrow, Wide));
             ExcelSheet[] sheets = streamedFirst ? [streamed, materialised] : [materialised, streamed];
 
@@ -248,8 +280,10 @@ namespace Hector.Tests.Excel
             XmlWidth(materialisedSheet, 2).Should().BeGreaterThanOrEqualTo(40);
         }
 
-        [Fact]
-        public async Task KeepTheHyperlinkFormulasOfAStreamedSheetThatIsNotTheFirstInExactMode()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task KeepTheHyperlinkFormulasOfAStreamedSheetThatIsNotTheFirstInExactMode(bool untyped)
         {
             // Arrange
             ExcelWriter writer = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact) });
@@ -257,7 +291,7 @@ namespace Hector.Tests.Excel
             ExcelSheet[] sheets =
             [
                 new ExcelArraySheet<WidthRow>("Plain", WidthRows(Narrow, Narrow)),
-                new ExcelAsyncSheet<WidthRow>("Links", Stream("https://www.remira.com/", Narrow))
+                StreamedSheet("Links", "https://www.remira.com/", Narrow, untyped)
             ];
 
             // Act
@@ -281,7 +315,8 @@ namespace Hector.Tests.Excel
             ExcelSheet[] sheets =
             [
                 new ExcelArraySheet<WidthRow>("One", WidthRows(Narrow, Narrow)),
-                new ExcelAsyncSheet<WidthRow>("Two", Stream(Narrow, Narrow))
+                new ExcelAsyncSheet<WidthRow>("Two", Stream(Narrow, Narrow)),
+                new ExcelAsyncSheet("Three", WidthColumns, UntypedStream(Narrow, Narrow))
             ];
 
             // Act
@@ -291,12 +326,14 @@ namespace Hector.Tests.Excel
             using XLWorkbook package = Reopen(output);
             XmlWidth(package.Worksheet("One"), 1).Should().BeApproximately(33, 1);
             XmlWidth(package.Worksheet("Two"), 1).Should().BeApproximately(33, 1);
+            XmlWidth(package.Worksheet("Three"), 1).Should().BeApproximately(33, 1);
         }
 
         [Theory]
         [InlineData(SourceKind.Array)]
         [InlineData(SourceKind.Async)]
         [InlineData(SourceKind.DataTable)]
+        [InlineData(SourceKind.UntypedAsync)]
         public async Task WriteTheSingleSheetOverloadsAsOneSheetWorkbooks(SourceKind kind)
         {
             // Arrange
@@ -308,7 +345,10 @@ namespace Hector.Tests.Excel
             {
                 SourceKind.Array => writer.CreateExcelFileAsync("Only", WidthRows("a", "b"), output, ["LongColumn"]),
                 SourceKind.Async => writer.CreateExcelFileAsync("Only", Stream("a", "b"), output, ["LongColumn"]),
-                _ => writer.CreateExcelFileAsync("Only", SingleRowTable(), output, ["LongColumn"])
+                SourceKind.DataTable => writer.CreateExcelFileAsync("Only", SingleRowTable(), output, ["LongColumn"]),
+                // the caller shapes untyped rows, so it simply does not pass LongColumn
+                SourceKind.UntypedAsync => writer.CreateExcelFileAsync("Only", ["ShortColumn"], SingleUntypedRow("a"), output),
+                _ => throw new ArgumentOutOfRangeException(nameof(kind))
             };
             await write;
 
@@ -320,7 +360,13 @@ namespace Hector.Tests.Excel
             sheet.Cell(2, 1).GetText().Should().Be("a");
         }
 
-        public enum SourceKind { Array, Async, DataTable }
+        public enum SourceKind { Array, Async, DataTable, UntypedAsync }
+
+        static async IAsyncEnumerable<object?[]> SingleUntypedRow(string value)
+        {
+            await Task.Yield();
+            yield return [value];
+        }
 
         static DataTable SingleRowTable()
         {

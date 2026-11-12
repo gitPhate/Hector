@@ -116,29 +116,37 @@ namespace Hector.Tests.Excel
         }
 #endif
 
-        [Fact]
-        public async Task EnumerateAnAsyncDataSourceExactlyOnceEvenUnderExactAutoFit()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task EnumerateAnAsyncDataSourceExactlyOnceEvenUnderExactAutoFit(bool untyped)
         {
             // Arrange: AutoFitMode.Exact needs a temp-file write pass to measure widths before the re-zip pass -
             // if it ever re-enumerated the data source for that, this single-use sequence would throw the second time
             ReportRow[] rows = [new() { Member = "anna.rossi", Date = new DateTime(2026, 3, 15), Hours = 7.5m, Note = "Development" }];
             SingleUseAsyncEnumerable<ReportRow> source = new(rows);
+            SingleUseAsyncEnumerable<object?[]> untypedSource = new(rows.Select(r => new object?[] { r.Member, r.Date, r.Hours, r.Note }).ToArray());
             ExcelWriterOptions options = _options with { ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact) };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
 
             // Act
-            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", source, output);
+            Func<Task> writing = untyped
+                ? () => writer.CreateExcelFileAsync("Report", ["Member", "Date", "Hours", "Note"], untypedSource, output)
+                : () => writer.CreateExcelFileAsync("Report", source, output);
 
             // Assert
             await writing.Should().NotThrowAsync();
         }
 
         [Theory]
-        [InlineData(AutoFitMode.None)]
-        [InlineData(AutoFitMode.Sample)]
-        [InlineData(AutoFitMode.Exact)]
-        public async Task KeepPeakLiveMemoryFlatWhenStreamingOneMillionRows(AutoFitMode mode)
+        [InlineData(AutoFitMode.None, false)]
+        [InlineData(AutoFitMode.None, true)]
+        [InlineData(AutoFitMode.Sample, false)]
+        [InlineData(AutoFitMode.Sample, true)]
+        [InlineData(AutoFitMode.Exact, false)]
+        [InlineData(AutoFitMode.Exact, true)]
+        public async Task KeepPeakLiveMemoryFlatWhenStreamingOneMillionRows(AutoFitMode mode, bool untyped)
         {
             // Arrange
             const int RowCount = 1_000_000;
@@ -153,7 +161,15 @@ namespace Hector.Tests.Excel
                 long peakRetainedBytes = await MeasurePeakRetainedBytesAsync(async () =>
                 {
                     using FileStream stream = new(tempFilePath, FileMode.Create, FileAccess.Write);
-                    await writer.CreateExcelFileAsync("Report", GenerateMemoryRows(RowCount).ToAsyncEnumerable(), stream);
+                    if (untyped)
+                    {
+                        IAsyncEnumerable<object?[]> untypedRows = GenerateMemoryRows(RowCount).Select(r => new object?[] { r.Id, r.Name, r.Amount, r.When }).ToAsyncEnumerable();
+                        await writer.CreateExcelFileAsync("Report", ["Id", "Name", "Amount", "When"], untypedRows, stream);
+                    }
+                    else
+                    {
+                        await writer.CreateExcelFileAsync("Report", GenerateMemoryRows(RowCount).ToAsyncEnumerable(), stream);
+                    }
                 });
 
                 // Assert: streaming peaks around 0.5 MB, while buffering the whole 1,000,000-row sequence peaks around

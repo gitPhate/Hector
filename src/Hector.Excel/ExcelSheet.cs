@@ -5,7 +5,7 @@ namespace Hector.Excel
 {
     /// <summary>
     /// One worksheet of a workbook written by <see cref="ExcelWriter.CreateExcelFileAsync(ExcelSheet[], System.IO.Stream, System.Threading.CancellationToken)"/>.
-    /// Create one with <see cref="ExcelArraySheet{T}"/>, <see cref="ExcelAsyncSheet{T}"/> or <see cref="ExcelDataTableSheet"/>.
+    /// Create one with <see cref="ExcelArraySheet{T}"/>, <see cref="ExcelAsyncSheet{T}"/>, <see cref="ExcelAsyncSheet"/> or <see cref="ExcelDataTableSheet"/>.
     /// </summary>
     public abstract class ExcelSheet
     {
@@ -18,7 +18,7 @@ namespace Hector.Excel
         /// <summary>The worksheet name, validated against Excel's rules before anything is written.</summary>
         public string Name { get; }
 
-        /// <summary>Property names for the object sheets and column names for the <see cref="DataTable"/> sheet, compared ignoring case.</summary>
+        /// <summary>Property names for the object sheets and column names for the <see cref="DataTable"/> sheet, compared ignoring case. Always <c>null</c> for <see cref="ExcelAsyncSheet"/>, whose caller already shapes the rows.</summary>
         public string[]? PropertiesToExclude { get; }
 
         internal abstract ExcelRowSource CreateSource(ExcelWriter writer);
@@ -30,10 +30,27 @@ namespace Hector.Excel
         internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateArraySource(data, PropertiesToExclude);
     }
 
-    /// <summary>A worksheet filled from an async sequence, which is enumerated exactly once.</summary>
+    /// <summary>
+    /// A worksheet filled from an async sequence of typed items, which is enumerated exactly once.
+    /// For rows whose columns are only known at runtime use <see cref="ExcelAsyncSheet"/>.
+    /// </summary>
     public sealed class ExcelAsyncSheet<T>(string name, IAsyncEnumerable<T> data, string[]? propertiesToExclude = null) : ExcelSheet(name, propertiesToExclude)
     {
         internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateAsyncSource(data, PropertiesToExclude);
+    }
+
+    /// <summary>
+    /// A worksheet filled from an async sequence of rows whose shape is only known at runtime (e.g. a stored procedure result set).
+    /// The sequence is enumerated exactly once, so rows are written as they arrive and are never all held in memory.
+    /// </summary>
+    /// <remarks>
+    /// Each row must hold exactly one value per entry of <c>columnNames</c>, in the same order. Number formats are taken from the
+    /// runtime type of each value (there is no declared column type), so a <c>null</c>/<see cref="DBNull"/> cell is written empty.
+    /// The writer turns each row into cells before asking for the next one, so the producer may reuse the same array for every row.
+    /// </remarks>
+    public sealed class ExcelAsyncSheet(string name, string[] columnNames, IAsyncEnumerable<object?[]> rows) : ExcelSheet(name, null)
+    {
+        internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateUntypedAsyncSource(columnNames, rows);
     }
 
     /// <summary>A worksheet filled from a <see cref="DataTable"/>.</summary>

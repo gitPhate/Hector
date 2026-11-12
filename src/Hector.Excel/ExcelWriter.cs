@@ -41,6 +41,14 @@ namespace Hector.Excel
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
+        public Task CreateExcelFileAsync(string sheetName, string[] columnNames, IAsyncEnumerable<object?[]> rows, Stream stream, CancellationToken ct = default) =>
+            CreateExcelFileAsync([new ExcelAsyncSheet(sheetName, columnNames, rows)], stream, ct);
+
+        /// <remarks>
+        /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
+        /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
+        /// and produce a truncated file; pass a buffering stream instead.
+        /// </remarks>
         public Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
             CreateExcelFileAsync([new ExcelDataTableSheet(sheetName, data, propertiesToExclude)], stream, ct);
 
@@ -99,6 +107,9 @@ namespace Hector.Excel
             (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
             return new AsyncRowSource<T>(data, properties, accessor, columnNames, numberFormats);
         }
+
+        internal ExcelRowSource CreateUntypedAsyncSource(string[] columnNames, IAsyncEnumerable<object?[]> rows) =>
+            new UntypedAsyncRowSource(rows, columnNames);
 
         internal ExcelRowSource CreateDataTableSource(DataTable data, string[]? propertiesToExclude)
         {
