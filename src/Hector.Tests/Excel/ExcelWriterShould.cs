@@ -488,6 +488,117 @@ namespace Hector.Tests.Excel
             sheet.Cell(3, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().NotBe(Argb("#E0E0E0"), because: "row 3 is odd, so RowStyle returns null for it");
         }
 
+        [Fact]
+        public async Task ColorEachHeaderCellByItsColumnWhenCellStyleIsSet()
+        {
+            // Arrange: the header row is row 1 and its values are the column names, so the callback can pick a color by name
+            List<object?[]> headerValuesSeen = [];
+            ExcelWriterOptions options = _options with
+            {
+                CellStyle = (row, column, values) =>
+                {
+                    if (row != 1)
+                    {
+                        return null;
+                    }
+
+                    headerValuesSeen.Add([.. values]);
+                    return new ExcelStyle(BackgroundColor: ExcelColor.FromHex(column == 0 ? "#2E8B57" : "#6495ED"));
+                }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(1, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#2E8B57"));
+            sheet.Cell(1, 2).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#6495ED"));
+            sheet.Cell(1, 4).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#6495ED"));
+            sheet.Cell(2, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "the callback returns null for data rows");
+            headerValuesSeen.Should().HaveCount(4).And.AllSatisfy(values => values.Should().Equal("Member", "Date", "Hours", "Note"));
+        }
+
+        [Fact]
+        public async Task ColorACellFromTheValuesOfItsRow()
+        {
+            // Arrange: Hours (column 2) is red only on the rows where it exceeds 5; the other cells of those rows stay plain
+            ExcelStyle red = new(BackgroundColor: ExcelColor.FromHex("#FF0000"));
+            ExcelWriterOptions options = _options with
+            {
+                CellStyle = (row, column, values) => row > 1 && column == 2 && (decimal)values[2]! > 5m ? red : null
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert: SampleRows() has 7.5 hours on row 2 and 4 on row 3
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(2, 3).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#FF0000"));
+            sheet.Cell(2, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "only the Hours cell is styled");
+            sheet.Cell(3, 3).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "4 hours does not exceed the threshold");
+        }
+
+        [Fact]
+        public async Task LetCellStyleOverrideRowStyleAndHeaderStyleColorsButKeepTheirFlags()
+        {
+            // Arrange: CellStyle replaces the colors of the layers below it, while Bold/Italic are OR-ed with them
+            ExcelWriterOptions options = _options with
+            {
+                HeaderStyle = new ExcelStyle(BackgroundColor: ExcelColor.FromHex("#FFCC00"), Bold: true),
+                RowStyle = row => row == 2 ? new ExcelStyle(BackgroundColor: ExcelColor.FromHex("#E0E0E0"), Italic: true) : null,
+                CellStyle = (row, column, values) => column == 0 ? new ExcelStyle(BackgroundColor: ExcelColor.FromHex("#00AA00")) : null
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(1, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#00AA00"), because: "CellStyle wins over HeaderStyle");
+            sheet.Cell(1, 1).Style.Font.Bold.Should().BeTrue(because: "HeaderStyle's Bold survives");
+            sheet.Cell(1, 2).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#FFCC00"), because: "CellStyle returns null for the other columns");
+            sheet.Cell(2, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#00AA00"), because: "CellStyle wins over RowStyle");
+            sheet.Cell(2, 1).Style.Font.Italic.Should().BeTrue(because: "RowStyle's Italic survives");
+            sheet.Cell(2, 2).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: "RowStyle still applies where CellStyle adds nothing");
+        }
+
+        [Fact]
+        public async Task LeaveCellsUnstyledInsteadOfFailingWhenCellStyleExceedsTheStyleLimit()
+        {
+            // Arrange: every row asks for a different background color, far more than the 256 styles a sheet supports
+            const int rowCount = 300;
+            ExcelWriterOptions options = _options with
+            {
+                CellStyle = (row, column, values) => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
+            };
+            LinkRow[] rows = Enumerable.Range(0, rowCount).Select(i => new LinkRow { Link = $"row {i}" }).ToArray();
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
+            sheet.Cell(2, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
+            sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
+        }
+
         [Theory]
         [InlineData(Hector.Excel.ExcelHorizontalAlignment.Left, XLAlignmentHorizontalValues.Left)]
         [InlineData(Hector.Excel.ExcelHorizontalAlignment.Center, XLAlignmentHorizontalValues.Center)]

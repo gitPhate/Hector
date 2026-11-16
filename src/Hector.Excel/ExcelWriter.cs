@@ -347,8 +347,24 @@ namespace Hector.Excel
             }
 
             ExcelStyle? headerRowStyle = MergeHeaderAndRowStyle(_options.HeaderStyle, _options.RowStyle?.Invoke(1));
-            StyleId? headerStyleId = styleRegistry.GetOrAdd(headerRowStyle);
-            await spreadsheet.AddHeaderRowAsync(columnNames, headerStyleId, ct).ConfigureAwait(false);
+
+            if (_options.CellStyle is null)
+            {
+                StyleId? headerStyleId = styleRegistry.GetOrAdd(headerRowStyle);
+                await spreadsheet.AddHeaderRowAsync(columnNames, headerStyleId, ct).ConfigureAwait(false);
+                return 1;
+            }
+
+            object?[] headerValues = [.. columnNames];
+            Cell[] headerCells = new Cell[columnNames.Length];
+
+            for (int c = 0; c < columnNames.Length; ++c)
+            {
+                StyleId? styleId = styleRegistry.GetOrAdd(ResolveCellStyle(headerRowStyle, rowNumber: 1, c, headerValues));
+                headerCells[c] = new Cell(columnNames[c], styleId);
+            }
+
+            await spreadsheet.AddRowAsync(headerCells, ct).ConfigureAwait(false);
             return 1;
         }
 
@@ -372,16 +388,17 @@ namespace Hector.Excel
                 }
 
                 string? numberFormat = ResolveNumberFormat(numberFormats, c, value);
-                widthAccumulator?.Observe(c, value, numberFormat, rowStyle?.Bold ?? false);
+                ExcelStyle? cellStyle = ResolveCellStyle(rowStyle, rowNumber, c, values);
+                widthAccumulator?.Observe(c, value, numberFormat, cellStyle?.Bold ?? false);
 
                 if (_options.DetectHyperlinks && ExcelValueMapper.TryGetHyperlink(value, out Uri? uri))
                 {
-                    StyleId? linkStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormat: null, isHyperlink: true);
+                    StyleId? linkStyleId = styleRegistry.GetOrAdd(cellStyle, numberFormat: null, isHyperlink: true);
                     cells[c] = ExcelValueMapper.ToHyperlinkCell((string)value!, uri!, linkStyleId);
                 }
                 else
                 {
-                    StyleId? cellStyleId = styleRegistry.GetOrAdd(rowStyle, numberFormat, isHyperlink: false);
+                    StyleId? cellStyleId = styleRegistry.GetOrAdd(cellStyle, numberFormat, isHyperlink: false);
                     cells[c] = ExcelValueMapper.ToCell(value, cellStyleId);
                 }
             }
@@ -395,9 +412,12 @@ namespace Hector.Excel
 
             if (_options.CreateHeaderRow)
             {
+                object?[] headerValues = [.. source.ColumnNames];
+                ExcelStyle? headerRowStyle = MergeHeaderAndRowStyle(_options.HeaderStyle, _options.RowStyle?.Invoke(1));
+
                 for (int c = 0; c < source.ColumnCount; ++c)
                 {
-                    accumulator.ObserveHeader(c, source.ColumnNames[c], HeaderBold);
+                    accumulator.ObserveHeader(c, source.ColumnNames[c], ResolveCellStyle(headerRowStyle, rowNumber: 1, c, headerValues)?.Bold ?? false);
                 }
             }
 
@@ -434,10 +454,11 @@ namespace Hector.Excel
                 }
 
                 rowNumber++;
-                bool bold = _options.RowStyle?.Invoke(rowNumber)?.Bold ?? false;
+                ExcelStyle? rowStyle = _options.RowStyle?.Invoke(rowNumber);
 
                 for (int c = 0; c < values.Length; ++c)
                 {
+                    bool bold = ResolveCellStyle(rowStyle, rowNumber, c, values)?.Bold ?? false;
                     accumulator.Observe(c, values[c], ResolveNumberFormat(source.NumberFormats, c, values[c]), bold);
                 }
             }
@@ -472,8 +493,11 @@ namespace Hector.Excel
         private static bool HasAutoFilter(string[] columnNames, ExcelWriterOptions options) =>
             options.AutoFilterHeader && options.CreateHeaderRow && columnNames.Length > 0;
 
-        // The header cell is styled with the merged header/row style, so its measured weight must follow that too
-        private bool HeaderBold => MergeHeaderAndRowStyle(_options.HeaderStyle, _options.RowStyle?.Invoke(1))?.Bold ?? false;
+        // CellStyle is merged on top of the row (or merged header/row) style; the cell's measured weight must follow it too
+        private ExcelStyle? ResolveCellStyle(ExcelStyle? rowStyle, int rowNumber, int column, object?[] values) =>
+            _options.CellStyle is null
+                ? rowStyle
+                : MergeHeaderAndRowStyle(rowStyle, _options.CellStyle(rowNumber, column, values));
 
         private static ExcelStyle? MergeHeaderAndRowStyle(ExcelStyle? headerStyle, ExcelStyle? rowStyle)
         {

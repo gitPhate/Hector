@@ -436,6 +436,20 @@ namespace Hector.Tests.Excel
             bold.Should().BeGreaterThan(regular, because: "bold text is wider, so the RowStyle weight must be measured");
         }
 
+        [Theory]
+        [MemberData(nameof(EverySourceAndMeasuredMode))]
+        public async Task MeasureBoldCellsWiderThanRegularOnes(RowSource source, AutoFitMode mode)
+        {
+            // Arrange: the values drive the width, and only the cell style (not RowStyle) carries the weight
+
+            // Act
+            double regular = await MeasureFirstColumnWidthAsync(source, mode, autoFilterHeader: false, value: Wide);
+            double bold = await MeasureFirstColumnWidthAsync(source, mode, autoFilterHeader: false, value: Wide, cellStyle: (_, column, _) => column == 0 ? new ExcelStyle(Bold: true) : null);
+
+            // Assert
+            bold.Should().BeGreaterThan(regular, because: "bold text is wider, so the CellStyle weight must be measured");
+        }
+
         // ---------------------------------------------------------- Helpers
 
         static XLWorkbook Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
@@ -476,14 +490,15 @@ namespace Hector.Tests.Excel
             return XmlWidth(package.Worksheet(1).Column(column));
         }
 
-        static async Task<double> MeasureFirstColumnWidthAsync(RowSource source, AutoFitMode mode, bool autoFilterHeader, string value = "a", double maxWidth = 60, Func<int, ExcelStyle?>? rowStyle = null)
+        static async Task<double> MeasureFirstColumnWidthAsync(RowSource source, AutoFitMode mode, bool autoFilterHeader, string value = "a", double maxWidth = 60, Func<int, ExcelStyle?>? rowStyle = null, Func<int, int, object?[], ExcelStyle?>? cellStyle = null)
         {
             WidthRow[] rows = [new() { ShortColumn = value, LongColumn = Narrow }];
             ExcelWriterOptions options = _options with
             {
                 AutoFilterHeader = autoFilterHeader,
                 ColumnWidths = new ColumnWidthOptions(Mode: mode, MaxWidth: maxWidth),
-                RowStyle = rowStyle
+                RowStyle = rowStyle,
+                CellStyle = cellStyle
             };
 
             using MemoryStream output = await WriteAsync(source, rows, options);

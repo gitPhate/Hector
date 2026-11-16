@@ -10,6 +10,15 @@ namespace Hector.Excel
     /// alternated for banding): a sheet supports at most 256 distinct cell styles, and any further new style is
     /// silently ignored (the cell is written without it).
     /// </param>
+    /// <param name="CellStyle">
+    /// Style for a single cell, as (row number, 0-based column index, the row's values); numbering as in
+    /// <paramref name="RowStyle"/>. Also called for the header row, where the values are the column names.
+    /// It is merged on top of <paramref name="HeaderStyle"/> and <paramref name="RowStyle"/>: its colors and alignment
+    /// win, while Bold/Italic/Underline/WrapText are OR-ed. Return <c>null</c> to add nothing.
+    /// It must be a pure function of its arguments (with <see cref="AutoFitMode.Sample"/> and <see cref="AutoFitMode.Exact"/>
+    /// the rows are read twice, so it may be called twice per cell) and must not keep the values array, which
+    /// is reused between rows. The 256 distinct styles cap described for <paramref name="RowStyle"/> applies.
+    /// </param>
     public sealed record ExcelWriterOptions(
         string Author,
         string Title,
@@ -21,7 +30,8 @@ namespace Hector.Excel
         Dictionary<Type, string>? TypeFormatMap = null,
         ColumnWidthOptions? ColumnWidths = null,
         bool DetectHyperlinks = true,
-        string? Subject = null);
+        string? Subject = null,
+        Func<int, int, object?[], ExcelStyle?>? CellStyle = null);
 
     public sealed record ExcelStyle(
         Color? BackgroundColor = null,
