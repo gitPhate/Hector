@@ -62,6 +62,40 @@ namespace Hector.Reflection
             return dynamicCtor.Invoke(null, args);
         }
 
+        public static Func<object[], object> CreateConstructorDelegate(Type type)
+        {
+            ConstructorInfo constructor =
+                type
+                    .GetConstructors()
+                    .First();
+
+            ParameterInfo[] parameters = constructor.GetParameters();
+
+            DynamicMethod dynamicMethod = new($"{type.FullName}_Create", typeof(object), [typeof(object[])], type, true);
+            ILGenerator ilGenerator = dynamicMethod.GetILGenerator();
+
+            for (int i = 0; i < parameters.Length; ++i)
+            {
+                Type paramType = parameters[i].ParameterType;
+
+                ilGenerator.Emit(OpCodes.Ldarg_0);
+                ilGenerator.Emit(OpCodes.Ldc_I4, i);
+                ilGenerator.Emit(OpCodes.Ldelem_Ref);
+                ilGenerator.Emit(paramType.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, paramType);
+            }
+
+            ilGenerator.Emit(OpCodes.Newobj, constructor);
+
+            if (type.IsValueType)
+            {
+                ilGenerator.Emit(OpCodes.Box, type);
+            }
+
+            ilGenerator.Emit(OpCodes.Ret);
+
+            return (Func<object[], object>)dynamicMethod.CreateDelegate(typeof(Func<object[], object>));
+        }
+
         public static DynamicMethod CreateDynamicConstructor(Type type)
         {
             ConstructorInfo constructor =
