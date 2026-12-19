@@ -108,3 +108,4 @@ UpgradeLog*.htm
 *.ldf
 
 connstring_*.txt
+.claude/
