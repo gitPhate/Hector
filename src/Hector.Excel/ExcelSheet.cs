@@ -1,84 +1,113 @@
-﻿using Hector.Reflection;
+﻿using OfficeOpenXml;
+using OfficeOpenXml.Style.XmlAccess;
+using Hector.Collections;
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Linq;
+using System.Drawing;
 using System.Reflection;
 
 namespace Hector.Excel
 {
-    internal class ExcelSheet
+    //This class does not implement IDisposable because you can't dispose ExcelWorksheet before saving ExcelPackage
+    //The class ExcelFile will keep a reference of all created ExcelSheet and will dispose them
+    public class ExcelSheet
     {
+        private const string HyperLinkNamedStyle = "HyperLink";
+
+        private readonly Type _nullType = typeof(ExcelCell);
+        private readonly ExcelWorksheet _worksheet;
+        private readonly ExcelWriterOptions _options;
+        private readonly PropertyInfo[] _propertyInfoList;
+        private readonly string[] _dataColumnList;
+
+        private Dictionary<Type, string> _typeFormatMap = [];
+        private int _excelRow, _excelColumn;
+
         internal string Name { get; }
-        internal bool CreateHeaderRow { get; set; }
-        internal ExcelCell[][] Data { get; }
 
-        private ExcelSheet(string name, bool createHeaderRow, ExcelCell[][] data)
+        internal ExcelSheet(string name, ExcelWorksheet worksheet, ExcelWriterOptions options, PropertyInfo[] propertyInfoList, string[] dataColumnList)
         {
+            _worksheet = worksheet;
+            _options = options;
+            _propertyInfoList = propertyInfoList;
+            _dataColumnList = dataColumnList;
+
+            //when there is no header row, data must start at row 1 (the reader expects it there in NoHeader mode)
+            _excelRow = options.CreateHeaderRow ? 1 : 0;
+
             Name = name;
-            CreateHeaderRow = createHeaderRow;
-            Data = data;
+
+            CreateTypeFormatMap(options);
+            CreateHyperLinkNamedStyle();
         }
 
-        internal static ExcelSheet FromDataTable(string name, DataTable table, bool createHeaderRow = true, string[]? propertiesToExclude = null)
+        private void CreateTypeFormatMap(ExcelWriterOptions options)
         {
-            HashSet<string> propertiesToExcludeSet = new(propertiesToExclude.ToEmptyIfNull(), StringComparer.OrdinalIgnoreCase);
-
-            string[] columnList =
-                table
-                    .Columns
-                    .Cast<DataColumn>()
-                    .Select(x => x.ColumnName)
-                    .Where(x => !propertiesToExcludeSet.Contains(x))
-                    .ToArray();
-
-            List<ExcelCell[]> cellMatrix = [];
-
-            foreach (DataRow row in table.Rows)
+            _typeFormatMap = ExcelWriterHelper.TypeFormatMap.MergeRight(options.TypeFormatMap ?? []);
+            if (options.FormatIntegerValues)
             {
-                if (row.ItemArray.IsNullOrEmpty())
-                {
-                    continue;
-                }
-
-                List<ExcelCell> rowCellList = [];
-
-                foreach (string columnName in columnList)
-                {
-                    rowCellList.Add(new(columnName, row[columnName]));
-                }
-
-                cellMatrix.Add(rowCellList.ToArray());
+                _typeFormatMap[typeof(int)] = "###,###,###,###";
+                _typeFormatMap[typeof(short)] = "###,###,###,###";
             }
-
-            return new ExcelSheet(name, createHeaderRow, cellMatrix.ToArray());
         }
 
-        internal static ExcelSheet FromObjects<T>(string name, T[] data, bool createHeaderRow = true, string[]? propertiesToExclude = null)
+        public void WriteRow<T>(T row)
         {
-            PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList(propertiesToExclude);
+            ExcelCell[] cells = ExcelWriterHelper.CreateExcelCellRow(_propertyInfoList, row);
+            WriteRow(cells);
+        }
 
-            List<ExcelCell[]> cellMatrix = [];
+        public void WriteRow(DataRow row)
+        {
+            ExcelCell[] cells = ExcelWriterHelper.CreateExcelCellRow(_dataColumnList, row);
+            WriteRow(cells);
+        }
 
-            for (int i = 0; i < data.Length; ++i)
+        internal void WriteRow(ExcelCell[] row)
+        {
+            _excelRow += 1;
+            _excelColumn = 0;
+
+            foreach (ExcelCell cell in row)
             {
-                T item = data[i];
-                if (item is null)
+                using ExcelRange excelCell = _worksheet.Cells[_excelRow, ++_excelColumn];
+
+                object? value = cell.Value;
+                Type valueType = value?.GetType() ?? _nullType;
+
+                excelCell.Value = value;
+
+                if (_typeFormatMap.TryGetValue(valueType, out string format))
                 {
-                    continue;
+                    excelCell.Style.Numberformat.Format = format;
                 }
-
-                Dictionary<string, object?> currentItemPropertyValues = item.GetPropertyValues(properties);
-
-                ExcelCell[] rowCellList =
-                    currentItemPropertyValues
-                        .Select(x => new ExcelCell(x.Key, x.Value))
-                        .ToArray();
-
-                cellMatrix.Add(rowCellList);
+                else if (valueType == typeof(string)
+                    && Uri.TryCreate(value?.ToString(), UriKind.Absolute, out Uri uri)
+                    && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                {
+                    string uriString = uri.ToString();
+                    excelCell.Value = uriString;
+                    excelCell.Hyperlink = new ExcelHyperLink(uriString, UriKind.Absolute)
+                    {
+                        Display = uriString
+                    };
+                    excelCell.StyleName = HyperLinkNamedStyle;
+                }
             }
+        }
 
-            return new ExcelSheet(name, createHeaderRow, cellMatrix.ToArray());
+        public void Save()
+        {
+            ExcelWriterHelper.AutoFitColumns(_worksheet);
+            ExcelWriterHelper.ColorRows(_worksheet, _options);
+        }
+
+        private void CreateHyperLinkNamedStyle()
+        {
+            ExcelNamedStyleXml namedStyle = _worksheet.Workbook.Styles.CreateNamedStyle(HyperLinkNamedStyle);
+            namedStyle.Style.Font.UnderLine = true;
+            namedStyle.Style.Font.Color.SetColor(Color.Blue);
         }
     }
 }

@@ -1,7 +1,14 @@
-﻿using System;
+﻿using OfficeOpenXml.Style;
+using System;
+using System.Collections.Generic;
 
 namespace Hector.Excel
 {
+    public record ExcelCell(string ColumnName, object? Value);
+
+    public record ExcelWriterOptions(string Author, string Title, bool FormatIntegerValues = false, bool CreateHeaderRow = true, bool AutoFilterHeader = true,
+        Action<ExcelStyle>? HeaderStyleFx = null, Action<int, ExcelStyle>? RowStyleFx = null, Dictionary<Type, string>? TypeFormatMap = null);
+
     [AttributeUsage(AttributeTargets.Property, Inherited = true, AllowMultiple = false)]
     public class ExcelFieldAttribute : Attribute
     {
@@ -29,4 +36,6 @@ namespace Hector.Excel
             Order = order;
         }
     }
+
+    public enum HeaderMode { HasHeader, NoHeader, IgnoreHeader, SkipHeader }
 }

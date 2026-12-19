@@ -1,6 +1,6 @@
 ﻿using FastMember;
-using Hector.Reflection;
 using OfficeOpenXml;
+using Hector.Reflection;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,7 +16,7 @@ namespace Hector.Excel
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
         }
 
-        public static T[] GetExcelWorksheet<T>(string filePath, bool hasHeader = true)
+        public static T[] GetExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader)
         {
             using ExcelPackage excelPackage = new(filePath);
             if (excelPackage.Workbook.Worksheets.Count < 1)
@@ -26,10 +26,10 @@ namespace Hector.Excel
 
             using ExcelWorksheet worksheet = excelPackage.Workbook.Worksheets[0];
 
-            return EnumerateExcelWorksheet<T>(worksheet, hasHeader).ToArray();
+            return EnumerateExcelWorksheet<T>(worksheet, headerMode).ToArray();
         }
 
-        public static T[] GetExcelWorksheet<T>(Stream fileStream, bool hasHeader = true)
+        public static T[] GetExcelWorksheet<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader)
         {
             using ExcelPackage excelPackage = new(fileStream);
             if (excelPackage.Workbook.Worksheets.Count < 1)
@@ -39,13 +39,13 @@ namespace Hector.Excel
 
             using ExcelWorksheet worksheet = excelPackage.Workbook.Worksheets[0];
 
-            return EnumerateExcelWorksheet<T>(worksheet, hasHeader).ToArray();
+            return EnumerateExcelWorksheet<T>(worksheet, headerMode).ToArray();
         }
 
-        public static T[] GetExcelWorksheet<T>(ExcelWorksheet worksheet, bool hasHeader = true) =>
-            EnumerateExcelWorksheet<T>(worksheet, hasHeader).ToArray();
+        public static T[] GetExcelWorksheet<T>(ExcelWorksheet worksheet, HeaderMode headerMode = HeaderMode.HasHeader) =>
+            EnumerateExcelWorksheet<T>(worksheet, headerMode).ToArray();
 
-        public static IEnumerable<T> EnumerateExcelWorksheet<T>(string filePath, bool hasHeader = true)
+        public static IEnumerable<T> EnumerateExcelWorksheet<T>(string filePath, HeaderMode headerMode = HeaderMode.HasHeader)
         {
             using ExcelPackage excelPackage = new(filePath);
             if (excelPackage.Workbook.Worksheets.Count < 1)
@@ -54,10 +54,10 @@ namespace Hector.Excel
             }
 
             using ExcelWorksheet worksheet = excelPackage.Workbook.Worksheets[0];
-            return EnumerateExcelWorksheet<T>(worksheet, hasHeader);
+            return EnumerateExcelWorksheet<T>(worksheet, headerMode);
         }
 
-        public static IEnumerable<T> EnumerateExcelWorksheet<T>(Stream fileStream, bool hasHeader = true)
+        public static IEnumerable<T> EnumerateExcelWorksheet<T>(Stream fileStream, HeaderMode headerMode = HeaderMode.HasHeader)
         {
             using ExcelPackage excelPackage = new(fileStream);
             if (excelPackage.Workbook.Worksheets.Count < 1)
@@ -66,14 +66,15 @@ namespace Hector.Excel
             }
 
             using ExcelWorksheet worksheet = excelPackage.Workbook.Worksheets[0];
-            return EnumerateExcelWorksheet<T>(worksheet, hasHeader);
+            return EnumerateExcelWorksheet<T>(worksheet, headerMode);
         }
 
-        public static IEnumerable<T> EnumerateExcelWorksheet<T>(ExcelWorksheet worksheet, bool hasHeader = true)
+        public static IEnumerable<T> EnumerateExcelWorksheet<T>(ExcelWorksheet worksheet, HeaderMode headerMode = HeaderMode.HasHeader)
         {
             Type type = typeof(T);
             TypeAccessor typeAccessor = TypeAccessor.Create(type);
-            ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate(type);
+            Func<object[], object> typeConstructorDelegate = ObjectActivator.CreateConstructorDelegate(type);
+            object[] emptyConstructorArgs = [];
             PropertyInfo[] properties = type.GetHierarchicalOrderedPropertyList();
             bool hasAttributes = type.HasPropertyAttribute<ExcelFieldAttribute>();
 
@@ -87,25 +88,24 @@ namespace Hector.Excel
                 (PropertyInfo Prop, ExcelFieldAttribute Attrib)[] attributesData =
                     properties
                         .Select(x => (Prop: x, Attrib: x.GetCustomAttribute<ExcelFieldAttribute>()))
-                        .Where(x => x.Attrib is not null)
                         .OrderBy(x => x.Attrib.Order)
                         .ToArray();
 
-                if (hasHeader && attributesData.Any(x => x.Attrib.Order < 0))
+                if (headerMode == HeaderMode.HasHeader && attributesData.Any(x => x.Attrib.Order < 0))
                 {
                     orderByFileHeaderDict =
                         ReadHeader(worksheet)
                         .ToDictionary(x => x.Value, x => (short)x.Key);
                 }
 
-                for (int i = 0; i < attributesData.Length; ++i)
+                for (int i = 0; i < properties.Length; ++i)
                 {
                     (PropertyInfo propertyInfo, ExcelFieldAttribute attribute) = attributesData[i];
 
                     short order = attribute.Order < 0 ? (short)(i + 1) : attribute.Order;
                     string columnName = attribute.ColumnName.ToNullIfBlank() ?? propertyInfo.Name;
 
-                    if (!hasHeader && attribute.Order < 0)
+                    if (headerMode != HeaderMode.HasHeader && attribute.Order < 0)
                     {
                         throw new NotSupportedException("Unable to map the excel file, no order is given to the properties and no header is specified in the excel file");
                     }
@@ -121,14 +121,14 @@ namespace Hector.Excel
                     propertiesDict.Add(columnName, propertyInfo);
                 }
             }
-            else if (hasHeader)
+            else if (headerMode == HeaderMode.HasHeader)
             {
                 columnsDict = ReadHeader(worksheet);
-                propertiesDict = properties.ToDictionary(x => x.Name);
+                propertiesDict = properties.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
             }
             else
             {
-                propertiesDict = properties.ToDictionary(x => x.Name);
+                propertiesDict = properties.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
 
                 columnsDict =
                     propertiesDict
@@ -138,11 +138,11 @@ namespace Hector.Excel
             }
 
             int fieldCount = columnsDict.Count;
-            int row = hasHeader ? 1 : 0;
+            int row = (headerMode == HeaderMode.NoHeader || headerMode == HeaderMode.IgnoreHeader) ? 0 : 1;
 
             do
             {
-                T item = (T)typeConstructorDelegate();
+                T item = (T)typeConstructorDelegate(emptyConstructorArgs);
                 int column = 0; row++;
 
                 for (int i = 1; i <= fieldCount; ++i)
