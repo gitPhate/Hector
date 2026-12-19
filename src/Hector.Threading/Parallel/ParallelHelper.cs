@@ -7,22 +7,34 @@ using System.Threading.Tasks;
 
 namespace Hector.Threading.Parallel
 {
-    public class ParallelHelper
+    public static class ParallelHelper
     {
-        public static Task<Dictionary<TKey, TResult[]>> DoInParallelColletingResultsAsync<TKey, TResult>(TKey[] models, Func<TKey, CancellationToken, ValueTask<TResult[]>> actionTask, int degreeOfParallelism = 5)
+        public static Task<Dictionary<TKey, TResult[]>> DoInParallelColletingResultsAsync<TKey, TResult>(TKey[] models, Func<TKey, CancellationToken, Task<TResult[]>> actionTask, int degreeOfParallelism = 5)
             where TKey : notnull
         {
-            Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, ValueTask> action =
+            if (models == null) throw new ArgumentNullException(nameof(models));
+            if (actionTask == null) throw new ArgumentNullException(nameof(actionTask));
+
+            Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, Task> action =
                 async (x, y, z) =>
                 {
-                    TResult[] res = await actionTask(x, z);
+                    TResult[] res = await actionTask(x, z).ConfigureAwait(false);
                     y.TryAdd(x, res);
                 };
 
             return DoInParallelColletingResultsAsync(models, action, degreeOfParallelism);
         }
 
-        public static async Task<Dictionary<TKey, TResult[]>> DoInParallelColletingResultsAsync<TKey, TResult>(TKey[] models, Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, ValueTask> actionTask, int degreeOfParallelism = 5)
+        public static Task<Dictionary<TKey, TResult[]>> DoInParallelColletingResultsAsync<TKey, TResult>(TKey[] models, Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, Task> actionTask, int degreeOfParallelism = 5)
+            where TKey : notnull
+        {
+            if (models == null) throw new ArgumentNullException(nameof(models));
+            if (actionTask == null) throw new ArgumentNullException(nameof(actionTask));
+
+            return DoInParallelColletingResultsCoreAsync(models, actionTask, degreeOfParallelism);
+        }
+
+        private static async Task<Dictionary<TKey, TResult[]>> DoInParallelColletingResultsCoreAsync<TKey, TResult>(TKey[] models, Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, Task> actionTask, int degreeOfParallelism)
             where TKey : notnull
         {
             ConcurrentDictionary<TKey, TResult[]> resultDataDict = new(degreeOfParallelism, models.Length);

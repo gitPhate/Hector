@@ -5,12 +5,16 @@ using System.Threading.Tasks;
 
 namespace Hector.Threading.Parallel
 {
-    internal class ForEachAsyncHelper
+    internal static class ForEachAsyncHelper
     {
-        internal static Task Parallel_ForEachAsync<TSource>(IEnumerable<TSource> source, ParallelOptions parallelOptions, Func<TSource, CancellationToken, ValueTask> body)
+        internal static Task Parallel_ForEachAsync<TSource>(IEnumerable<TSource> source, ParallelOptions parallelOptions, Func<TSource, CancellationToken, Task> body)
         {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (parallelOptions == null) throw new ArgumentNullException(nameof(parallelOptions));
+            if (body == null) throw new ArgumentNullException(nameof(body));
+
 #if NET5_0_OR_GREATER
-            return System.Threading.Tasks.Parallel.ForEachAsync(source, parallelOptions, body);
+            return System.Threading.Tasks.Parallel.ForEachAsync(source, parallelOptions, (item, ct) => new ValueTask(body(item, ct)));
 #else
             return Parallel_ForEachAsync_NetStandard(source, parallelOptions, body);
 #endif
@@ -19,11 +23,11 @@ namespace Hector.Threading.Parallel
         //Credits: https://stackoverflow.com/a/65251949/4499267
         internal static Task Parallel_ForEachAsync_NetStandard<T>(IEnumerable<T> source,
     ParallelOptions parallelOptions,
-    Func<T, CancellationToken, ValueTask> body)
+    Func<T, CancellationToken, Task> body)
         {
-            if (source == null) throw new ArgumentNullException("source");
-            if (parallelOptions == null) throw new ArgumentNullException("parallelOptions");
-            if (body == null) throw new ArgumentNullException("body");
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (parallelOptions == null) throw new ArgumentNullException(nameof(parallelOptions));
+            if (body == null) throw new ArgumentNullException(nameof(body));
             int dop = parallelOptions.MaxDegreeOfParallelism;
             if (dop < 0) dop = Environment.ProcessorCount;
             CancellationToken cancellationToken = parallelOptions.CancellationToken;
