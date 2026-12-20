@@ -53,11 +53,27 @@ namespace Hector.Tests.ExtensionMethods
         [InlineData(0)]
         [InlineData(5)]
         [InlineData(31)]
-        public void IndexOfMaxSignificantBit_HighestSetBit_ReturnsItsIndex(int highest)
+        [InlineData(32)]
+        [InlineData(40)]
+        [InlineData(63)]
+        [InlineData(95)]
+        public void IndexOfMaxSignificantBit_HighestSetBit_ReturnsItsIndexInTheWholeArray(int highest)
         {
-            BitArray bits = Bits(32, 0, highest);
+            BitArray bits = Bits(96, 0, highest);
 
             bits.IndexOfMaxSignificantBit().Should().Be(highest);
+        }
+
+        [Fact]
+        public void IndexOfMaxSignificantBit_LengthNotMultipleOf32_ReturnsHighestIndex()
+        {
+            Bits(40, 3, 39).IndexOfMaxSignificantBit().Should().Be(39);
+        }
+
+        [Fact]
+        public void IndexOfMaxSignificantBit_EmptyArray_ReturnsMinusOne()
+        {
+            new BitArray(0).IndexOfMaxSignificantBit().Should().Be(-1);
         }
 
         [Fact]
@@ -69,6 +85,17 @@ namespace Hector.Tests.ExtensionMethods
 
             maxSignificantBit.Should().Be(2);
             result.ToArray().Should().Equal(true, false, true);
+        }
+
+        [Fact]
+        public void ToMaxSignificantBits_SeveralWords_TrimsEveryWordToTheHighestPositionInWordTerms()
+        {
+            BitArray bits = Bits(64, 0, 1, 32);
+
+            BitArray result = bits.ToMaxSignificantBits(out int maxSignificantBit);
+
+            maxSignificantBit.Should().Be(1);
+            result.ToArray().Should().Equal(true, true, true, false);
         }
 
         [Fact]
