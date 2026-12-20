@@ -1,5 +1,6 @@
 ﻿using FluentAssertions;
 using Hector.Threading.Parallel;
+using System.Collections.Concurrent;
 
 namespace Hector.Tests.Threading
 {
@@ -40,13 +41,92 @@ namespace Hector.Tests.Threading
                         (a, b) =>
                         {
                             int[] r = [1, 2];
-                            return ValueTask.FromResult(r);
+                            return Task.FromResult(r);
                         }
                     );
 
             results.Should().NotBeNullOrEmpty()
                 .And.HaveCount(3)
                 .And.AllSatisfy(x => x.Value.Should().NotBeNullOrEmpty().And.HaveCount(2));
+        }
+
+        [Fact]
+        public async Task TestDoInParallelColletingResultsAsync_AsyncLambda()
+        {
+            int[] models = [1, 2, 3];
+
+            Dictionary<int, int[]> results =
+                await ParallelHelper
+                    .DoInParallelColletingResultsAsync
+                    (
+                        models,
+                        async (a, ct) =>
+                        {
+                            await Task.Delay(10, ct);
+                            return new[] { a, a * 2 };
+                        }
+                    );
+
+            results.Should().HaveCount(3);
+            results[2].Should().Equal(2, 4);
+        }
+
+        [Fact]
+        public async Task TestDoInParallelColletingResultsAsync_TaskDelegateWithDictionary()
+        {
+            int[] models = [1, 2, 3];
+
+            Dictionary<int, int[]> results =
+                await ParallelHelper
+                    .DoInParallelColletingResultsAsync<int, int>
+                    (
+                        models,
+                        (a, dict, ct) =>
+                        {
+                            dict.TryAdd(a, [a]);
+                            return Task.CompletedTask;
+                        }
+                    );
+
+            results.Should().HaveCount(3);
+            results[3].Should().Equal(3);
+        }
+
+        [Fact]
+        public async Task TestDoInParallelColletingResultsAsync_PropagatesExceptions()
+        {
+            int[] models = [1, 2, 3];
+
+            Func<Task> act = () =>
+                ParallelHelper.DoInParallelColletingResultsAsync<int, int>(
+                    models,
+                    (a, ct) => Task.FromException<int[]>(new InvalidOperationException("boom")));
+
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("boom");
+        }
+
+        [Fact]
+        public void TestDoInParallelColletingResultsAsync_NullArguments()
+        {
+            Func<int, CancellationToken, Task<int[]>> func = (a, ct) => Task.FromResult(new[] { a });
+            Func<int, ConcurrentDictionary<int, int[]>, CancellationToken, Task> action = (a, d, ct) => Task.CompletedTask;
+
+            Action nullModels = () => _ = ParallelHelper.DoInParallelColletingResultsAsync(null!, func);
+            Action nullFunc = () => _ = ParallelHelper.DoInParallelColletingResultsAsync<int, int>([1], (Func<int, CancellationToken, Task<int[]>>)null!);
+            Action nullModelsAction = () => _ = ParallelHelper.DoInParallelColletingResultsAsync(null!, action);
+            Action nullAction = () => _ = ParallelHelper.DoInParallelColletingResultsAsync<int, int>([1], (Func<int, ConcurrentDictionary<int, int[]>, CancellationToken, Task>)null!);
+
+            nullModels.Should().Throw<ArgumentNullException>().WithParameterName("models");
+            nullFunc.Should().Throw<ArgumentNullException>().WithParameterName("actionTask");
+            nullModelsAction.Should().Throw<ArgumentNullException>().WithParameterName("models");
+            nullAction.Should().Throw<ArgumentNullException>().WithParameterName("actionTask");
+        }
+
+        [Fact]
+        public void TestHelpersAreStatic()
+        {
+            typeof(ParallelHelper).IsAbstract.Should().BeTrue();
+            typeof(ParallelHelper).IsSealed.Should().BeTrue();
         }
     }
 }
