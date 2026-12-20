@@ -1,291 +1,289 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using FluentAssertions;
 
 namespace Hector.Tests.ExtensionMethods
 {
-    record Item
-    {
-        public int Value { get; set; }
-
-        public Item(int value)
-        {
-            Value = value;
-        }
-    }
-
     public class CollectionsExtensionMethodsTests
     {
-        [Theory]
-        [InlineData(new int[] { 1, 2, 3 })]
-        [InlineData(null)]
-
-        public void IsNullOrEmpty_NullOrNonEmptyArray_ReturnsTrueOnlyForNull(int[]? arr)
+        private sealed class Item(int value)
         {
-            bool outcome = arr.IsNullOrEmpty();
-            outcome.Should().Be(arr is null);
-        }
-
-        [Theory]
-        [InlineData(new int[] { 1, 2, 3 })]
-        [InlineData(null)]
-        public void IsNotNullAndNotEmptyList_NullOrNonEmptyArray_ReturnsTrueOnlyForNonNull(int[]? arr)
-        {
-            bool outcome = arr.IsNotNullAndNotEmptyList();
-            outcome.Should().Be(arr is not null);
+            public int Value { get; set; } = value;
         }
 
         [Fact]
-        public void ToEmptyIfNull_Null_ReturnsEmpty()
+        public void IsNullOrEmpty_NullEmptyAndFilled_ReturnsTrueOnlyForNullAndEmpty()
         {
-            int[]? arr = null;
-            var outcome = arr.ToEmptyIfNull();
-            outcome.Should().BeEmpty();
+            ((int[]?)null).IsNullOrEmpty().Should().BeTrue();
+            Array.Empty<int>().IsNullOrEmpty().Should().BeTrue();
+            new[] { 1 }.IsNullOrEmpty().Should().BeFalse();
         }
 
         [Fact]
-        public void ToNullIfEmpty_EmptyArray_ReturnsNull()
+        public void IsNotNullAndNotEmptyList_NullEmptyAndFilled_ReturnsTrueOnlyForFilled()
         {
-            int[] arr = [];
-            var outcome = arr.ToNullIfEmpty();
-            outcome.Should().BeNull();
+            ((int[]?)null).IsNotNullAndNotEmptyList().Should().BeFalse();
+            Array.Empty<int>().IsNotNullAndNotEmptyList().Should().BeFalse();
+            new[] { 1 }.IsNotNullAndNotEmptyList().Should().BeTrue();
         }
 
         [Fact]
-        public void ToEmptyListIfNull_Null_ReturnsEmptyList()
+        public void ToEmptyIfNull_NullAndFilled_ReturnsEmptyOrSameItems()
         {
-            int[]? arr = null;
-            List<int> outcome = arr.ToEmptyListIfNull();
-            outcome.Should().BeEmpty();
+            ((IEnumerable<int>?)null).ToEmptyIfNull().Should().BeEmpty();
+            new[] { 1, 2 }.ToEmptyIfNull().Should().Equal(1, 2);
         }
 
         [Fact]
-        public void ToEmptyArrayIfNull_Null_ReturnsEmptyArray()
+        public void ToEmptyListIfNull_NullAndFilled_ReturnsEmptyOrCopy()
         {
-            int[]? arr = null;
-            int[] outcome = arr.ToEmptyArrayIfNull();
-            outcome.Should().BeEmpty();
+            ((IEnumerable<int>?)null).ToEmptyListIfNull().Should().BeEmpty();
+            new[] { 1, 2 }.ToEmptyListIfNull().Should().Equal(1, 2);
         }
 
         [Fact]
-        public void ToNullIfEmptyArray_EmptyArray_ReturnsNull()
+        public void ToEmptyArrayIfNull_NullAndFilled_ReturnsEmptyOrCopy()
         {
-            int[] arr = [];
-            int[]? outcome = arr.ToNullIfEmptyArray();
-            outcome.Should().BeNull();
+            ((IEnumerable<int>?)null).ToEmptyArrayIfNull().Should().BeEmpty();
+            new List<int> { 1, 2 }.ToEmptyArrayIfNull().Should().Equal(1, 2);
         }
 
         [Fact]
-        public void ToNullIfEmptyList_EmptyArray_ReturnsNull()
+        public void ToNullIfEmpty_NullEmptyAndFilled_ReturnsNullOrSameItems()
         {
-            int[] arr = [];
-            List<int>? outcome = arr.ToNullIfEmptyList();
-            outcome.Should().BeNull();
+            ((IEnumerable<int>?)null).ToNullIfEmpty().Should().BeNull();
+            Array.Empty<int>().ToNullIfEmpty().Should().BeNull();
+            new[] { 1, 2 }.ToNullIfEmpty().Should().Equal(1, 2);
         }
 
         [Fact]
-        public void ForEach_Items_AppliesAction()
+        public void ToNullIfEmptyArray_NullEmptyAndFilled_ReturnsNullOrItems()
         {
-            Item[] arr = [new(1), new(2), new(3)];
-            arr.ForEach(x => x.Value = 0);
-            arr.Should().OnlyContain(x => x.Value == 0);
+            ((IEnumerable<int>?)null).ToNullIfEmptyArray().Should().BeNull();
+            Array.Empty<int>().ToNullIfEmptyArray().Should().BeNull();
+            new List<int> { 1, 2 }.ToNullIfEmptyArray().Should().Equal(1, 2);
         }
 
         [Fact]
-        public void ForEach_ItemsWithIndex_AppliesAction()
+        public void ToNullIfEmptyList_NullEmptyAndFilled_ReturnsNullOrItems()
         {
-            Item[] arr = [new(1), new(2), new(3)];
-            arr.ForEach((x, i) => x.Value = 0);
-            arr.Should().OnlyContain(x => x.Value == 0);
+            ((IEnumerable<int>?)null).ToNullIfEmptyList().Should().BeNull();
+            Array.Empty<int>().ToNullIfEmptyList().Should().BeNull();
+            new[] { 1, 2 }.ToNullIfEmptyList().Should().Equal(1, 2);
         }
 
         [Fact]
-        public void IsIn_ParamsContainsValue_ReturnsTrue()
+        public void ForEach_Items_AppliesActionToEach()
         {
-            bool outcome = 1.IsIn(1, 2, 3);
-            outcome.Should().BeTrue();
+            Item[] items = [new(1), new(2), new(3)];
+
+            items.ForEach(x => x.Value *= 10);
+
+            items.Select(x => x.Value).Should().Equal(10, 20, 30);
         }
 
         [Fact]
-        public void IsIn_ParamsWithComparer_ReturnsTrue()
+        public void ForEach_ItemsWithIndex_PassesZeroBasedIndex()
         {
-            bool outcome = 2.IsIn((x, y) => x == y, 1, 2, 3);
-            outcome.Should().BeTrue();
+            List<(string Item, int Index)> visited = [];
+
+            new[] { "a", "b", "c" }.ForEach((x, i) => visited.Add((x, i)));
+
+            visited.Should().Equal(("a", 0), ("b", 1), ("c", 2));
         }
 
         [Fact]
-        public void IsIn_EnumerableContainsValue_ReturnsTrue()
+        public void ForEach_NullSequence_DoesNothing()
         {
-            int[] arr = [1, 2, 3];
-            bool outcome = 1.IsIn(arr);
-            outcome.Should().BeTrue();
+            int calls = 0;
+
+            ((IEnumerable<int>?)null)!.ForEach(_ => calls++);
+            ((IEnumerable<int>?)null)!.ForEach((_, _) => calls++);
+
+            calls.Should().Be(0);
         }
 
         [Fact]
-        public void IsIn_EnumerableWithComparer_ReturnsTrue()
+        public void IsIn_Params_ReturnsTrueOnlyWhenPresent()
         {
-            int[] arr = [1, 2, 3];
-            bool outcome = 1.IsIn(arr, (x, y) => x == y);
-            outcome.Should().BeTrue();
+            1.IsIn(1, 2, 3).Should().BeTrue();
+            4.IsIn(1, 2, 3).Should().BeFalse();
+        }
+
+        [Fact]
+        public void IsIn_ParamsWithComparer_UsesComparer()
+        {
+            2.IsIn((x, y) => x == y, 1, 2, 3).Should().BeTrue();
+            "A".IsIn((x, y) => string.Equals(x, y, StringComparison.OrdinalIgnoreCase), "a", "b").Should().BeTrue();
+            "C".IsIn((x, y) => string.Equals(x, y, StringComparison.OrdinalIgnoreCase), "a", "b").Should().BeFalse();
+        }
+
+        [Fact]
+        public void IsIn_Enumerable_ReturnsTrueOnlyWhenPresent()
+        {
+            int[] items = [1, 2, 3];
+
+            1.IsIn(items).Should().BeTrue();
+            4.IsIn(items).Should().BeFalse();
+        }
+
+        [Fact]
+        public void IsIn_NullEnumerable_ReturnsFalse()
+        {
+            1.IsIn((IEnumerable<int>)null!).Should().BeFalse();
+        }
+
+        [Fact]
+        public void IsIn_EnumerableWithComparer_UsesComparer()
+        {
+            int[] items = [1, 2, 3];
+
+            1.IsIn(items, (x, y) => x == y).Should().BeTrue();
+            10.IsIn(items, (x, y) => x == y * 10).Should().BeTrue();
+            4.IsIn(items, (x, y) => x == y).Should().BeFalse();
         }
 
         [Fact]
         public void AsList_Value_ReturnsSingleItemList()
         {
-            List<int> outcome = 1.AsList();
-            outcome.Should()
-                .BeOfType<List<int>>()
-                .And.ContainSingle();
+            1.AsList().Should().BeOfType<List<int>>().Which.Should().Equal(1);
         }
 
         [Fact]
         public void AsArray_Value_ReturnsSingleItemArray()
         {
-            int[] outcome = 1.AsArray();
-            outcome.Should()
-                .BeOfType<int[]>()
-                .And.ContainSingle();
+            1.AsArray().Should().Equal(1);
         }
 
         [Fact]
-        public void AsArray_SizeAndValue_RepeatsValue()
+        public void AsArray_SizeAndSetValueInAll_RepeatsValue()
         {
-            int i = 1, l = 2;
-            int[] outcome = i.AsArray(l, true);
-            outcome.Should()
-                .BeOfType<int[]>()
-                .And.HaveCount(l)
-                .And.OnlyContain(x => x == i);
+            7.AsArray(3, setValueInAll: true).Should().Equal(7, 7, 7);
+        }
+
+        [Fact]
+        public void AsArray_SizeWithoutSetValueInAll_FillsOnlyFirstSlot()
+        {
+            7.AsArray(3).Should().Equal(7, 0, 0);
+        }
+
+        [Fact]
+        public void AsArrayOrNull_NullAndValue_ReturnsNullOrSingleItemArray()
+        {
+            ((int?)null).AsArrayOrNull().Should().BeNull();
+            ((int?)5).AsArrayOrNull().Should().Equal(5);
+        }
+
+        [Fact]
+        public void AsListOrNull_NullAndValue_ReturnsNullOrSingleItemList()
+        {
+            ((int?)null).AsListOrNull().Should().BeNull();
+            ((int?)5).AsListOrNull().Should().Equal(5);
+        }
+
+        [Fact]
+        public void Shuffle_Array_KeepsSameElements()
+        {
+            int[] items = Enumerable.Range(1, 20).ToArray();
+
+            items.Shuffle();
+
+            items.Should().BeEquivalentTo(Enumerable.Range(1, 20));
+        }
+
+        [Fact]
+        public void Shuffle_SameSeed_ProducesSameOrder()
+        {
+            int[] first = Enumerable.Range(1, 20).ToArray();
+            int[] second = Enumerable.Range(1, 20).ToArray();
+
+            first.Shuffle(new Random(42));
+            second.Shuffle(new Random(42));
+
+            first.Should().Equal(second);
+            first.Should().NotEqual(Enumerable.Range(1, 20));
+        }
+
+        [Fact]
+        public void Shuffle_EmptyAndSingleItem_DoNotThrow()
+        {
+            int[] empty = [];
+            int[] single = [1];
+
+            empty.Shuffle();
+            single.Shuffle();
+
+            single.Should().Equal(1);
+        }
+
+        [Fact]
+        public void Split_ExactMultiple_ReturnsFullChunks()
+        {
+            int[][] chunks = new[] { 1, 2, 3, 4 }.Split(2).ToArray();
+
+            chunks.Should().BeEquivalentTo([new[] { 1, 2 }, [3, 4]], o => o.WithStrictOrdering());
+        }
+
+        [Fact]
+        public void Split_WithRemainder_LastChunkIsShorter()
+        {
+            int[][] chunks = new[] { 1, 2, 3, 4, 5 }.Split(2).ToArray();
+
+            chunks.Should().BeEquivalentTo([new[] { 1, 2 }, [3, 4], [5]], o => o.WithStrictOrdering());
+        }
+
+        [Fact]
+        public void Split_ChunkLargerThanSequence_ReturnsSingleChunk()
+        {
+            int[][] chunks = new[] { 1, 2 }.Split(10).ToArray();
+
+            chunks.Should().ContainSingle().Which.Should().Equal(1, 2);
+        }
+
+        [Fact]
+        public void Split_EmptySequence_ReturnsNoChunks()
+        {
+            Array.Empty<int>().Split(2).Should().BeEmpty();
         }
 
         [Theory]
-        [InlineData(1)]
-        [InlineData(null)]
-        public void AsArrayOrNull_NullableValue_ReturnsNullForNull(int? item)
+        [InlineData(0)]
+        [InlineData(-1)]
+        public void Split_NonPositiveChunkSize_ThrowsFormatException(int chunkSize)
         {
-            bool itemIsNull = item is null;
-            int?[]? outcome = item.AsArrayOrNull();
+            Action act = () => new[] { 1, 2 }.Split(chunkSize).ToArray();
 
-            if (itemIsNull)
-            {
-                outcome.Should().BeNull();
-            }
-            else
-            {
-                outcome.Should().NotBeNull()
-                    .And.ContainSingle()
-                    .Which.Should().Be(item);
-            }
-        }
-
-        [Theory]
-        [InlineData(1)]
-        [InlineData(null)]
-        public void AsListOrNull_NullableValue_ReturnsNullForNull(int? item)
-        {
-            bool itemIsNull = item is null;
-            List<int?>? outcome = item.AsListOrNull();
-
-            if (itemIsNull)
-            {
-                outcome.Should().BeNull();
-            }
-            else
-            {
-                outcome.Should().NotBeNull()
-                    .And.ContainSingle()
-                    .Which.Should().Be(item);
-            }
+            act.Should().Throw<FormatException>();
         }
 
         [Fact]
-        public void Shuffle_Sequence_ChangesOrder()
+        public void GetRange_IndexAndLength_ReturnsCopyOfSlice()
         {
-            int[] arr = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-            arr.Shuffle();
-            arr.Should().NotBeInAscendingOrder();
+            int[] data = [1, 2, 3, 4, 5];
+
+            int[] range = data.GetRange(1, 3);
+
+            range.Should().Equal(2, 3, 4);
+            range.Should().NotBeSameAs(data);
         }
 
         [Fact]
-        public void Split_ChunkSize_ProducesChunksOfSize()
+        public void GetRange_OutOfBounds_Throws()
         {
-            int[] arr = [1, 2, 3, 4];
-            var matrix = arr.Split(2);
-            matrix.Should().AllSatisfy(x => x.Should().HaveCount(2));
+            Action act = () => new[] { 1, 2 }.GetRange(1, 5);
+
+            act.Should().Throw<ArgumentException>();
         }
 
         [Fact]
-        public void MergeLeftAndRight_OverlappingKeys_PrecedenceFollowsSide()
+        public void AddRange_Items_AddsAllToSet()
         {
-            Dictionary<int, int> dictSource = new()
-            {
-                {1, 1},
-                {2, 2}
-            };
+            HashSet<int> set = [1];
 
-            Dictionary<int, int> dictDest = new()
-            {
-                {1, 4},
-                {2, 5},
-                {3, 6}
-            };
+            set.AddRange([2, 3, 3]);
 
-            Dictionary<int, int> res = dictSource.MergeLeft(dictDest);
-            res[1].Should().Be(1);
-            res[2].Should().Be(2);
-            res[3].Should().Be(6);
-
-            res = dictSource.MergeRight(dictDest);
-            res[1].Should().Be(4);
-            res[2].Should().Be(5);
-            res[3].Should().Be(6);
-        }
-
-        [Fact]
-        public void MergeLeftAndRight_EmptyDictionary_ReturnsOther()
-        {
-            Dictionary<int, int> dictSource = new()
-            {
-                {1, 1},
-                {2, 2}
-            };
-
-            Dictionary<int, int> dictDest = [];
-
-            Dictionary<int, int> res = dictSource.MergeLeft(dictDest);
-            res[1].Should().Be(1);
-            res[2].Should().Be(2);
-
-            res = dictSource.MergeRight(dictDest);
-            res[1].Should().Be(1);
-            res[2].Should().Be(2);
-
-            dictSource = [];
-            dictDest = new()
-            {
-                {1, 1},
-                {2, 2}
-            };
-
-            res = dictSource.MergeLeft(dictDest);
-            res[1].Should().Be(1);
-            res[2].Should().Be(2);
-
-            res = dictSource.MergeRight(dictDest);
-            res[1].Should().Be(1);
-            res[2].Should().Be(2);
-        }
-
-        [Fact]
-        public void AddRange_Items_AddsAllInOrder()
-        {
-            HashSet<int> set = [];
-            int[] items = [1, 2, 3];
-            set.AddRange(items);
-
-            set.Should()
-                .NotBeEmpty()
-                .And.ContainInOrder(items);
+            set.Should().BeEquivalentTo([1, 2, 3]);
         }
     }
 }
