@@ -1,5 +1,8 @@
-﻿using System;
+using System;
+using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using FluentAssertions;
 
@@ -8,113 +11,191 @@ namespace Hector.Tests.ExtensionMethods
     public class StringsExtensionMethodsTests
     {
         [Theory]
-        [InlineData("")]
-        [InlineData(null)]
-        public void IsNullOrBlankString_NullOrEmpty_ReturnsTrue(string? s)
+        [InlineData(null, true)]
+        [InlineData("", true)]
+        [InlineData("   ", true)]
+        [InlineData("a", false)]
+        [InlineData(" a ", false)]
+        public void IsNullOrBlankString_Input_ReturnsExpected(string? s, bool expected)
         {
-            s.IsNullOrBlankString().Should().BeTrue();
-        }
-
-        [Theory]
-        [InlineData("a")]
-        public void IsNullOrBlankString_Text_ReturnsFalse(string s)
-        {
-            s.IsNullOrBlankString().Should().BeFalse();
-        }
-
-        [Theory]
-        [InlineData("a")]
-        public void IsNotNullAndNotBlank_Text_ReturnsTrue(string s)
-        {
-            s.IsNotNullAndNotBlank().Should().BeTrue();
-        }
-
-        [Theory]
-        [InlineData("")]
-        [InlineData(null)]
-        public void IsNotNullAndNotBlank_NullOrEmpty_ReturnsFalse(string? s)
-        {
-            s.IsNotNullAndNotBlank().Should().BeFalse();
+            s.IsNullOrBlankString().Should().Be(expected);
+            s.IsNotNullAndNotBlank().Should().Be(!expected);
         }
 
         [Fact]
         public void StringJoin_Values_JoinsWithSeparator()
         {
-            string[] values = ["hector", "is", "cool"];
-            values.StringJoin(" ").Should().Be("hector is cool");
+            new[] { "hector", "is", "cool" }.StringJoin(" ").Should().Be("hector is cool");
+            new[] { 1, 2, 3 }.StringJoin(",").Should().Be("1,2,3");
+            Array.Empty<string>().StringJoin(",").Should().BeEmpty();
         }
 
         [Fact]
-        public void Shuffle_Text_ChangesOrder()
+        public void Shuffle_Text_KeepsSameCharacters()
         {
-            string s = "hector is cool";
-            s.Shuffle().Should().NotBe(s);
+            const string s = "hector is cool";
+
+            string shuffled = s.Shuffle();
+
+            shuffled.OrderBy(c => c).Should().Equal(s.OrderBy(c => c));
+        }
+
+        [Fact]
+        public void Shuffle_EmptyText_ReturnsEmpty()
+        {
+            string.Empty.Shuffle().Should().BeEmpty();
         }
 
         [Theory]
-        [InlineData("")]
         [InlineData(null)]
-        public void ToNullIfBlank_NullOrEmpty_ReturnsNull(string? s)
+        [InlineData("")]
+        [InlineData("  ")]
+        public void ToNullIfBlank_NullOrBlank_ReturnsNull(string? s)
         {
-            s.ToNullIfBlank().Should().Be(null);
+            s.ToNullIfBlank().Should().BeNull();
+        }
+
+        [Fact]
+        public void ToNullIfBlank_Text_ReturnsSameText()
+        {
+            " hector ".ToNullIfBlank().Should().Be(" hector ");
+        }
+
+        [Fact]
+        public void ToHexString_Bytes_ReturnsLowerCaseByDefault()
+        {
+            new byte[] { 0x00, 0xAB, 0xFF }.ToHexString().Should().Be("00abff");
+        }
+
+        [Fact]
+        public void ToHexString_ToLowerFalse_ReturnsUpperCase()
+        {
+            new byte[] { 0x00, 0xAB, 0xFF }.ToHexString(toLower: false).Should().Be("00ABFF");
+        }
+
+        [Fact]
+        public void ToHexString_EmptyBytes_ReturnsEmpty()
+        {
+            Array.Empty<byte>().ToHexString().Should().BeEmpty();
         }
 
         [Theory]
-        [InlineData("", 1, 2)]
-        [InlineData(null, 1, 2)]
-        [InlineData("test", 1, -1)]
-        [InlineData("test", 8, 3)]
-        [InlineData("test", 3, 2)]
-        public void SafeSubstring_OutOfRangeArguments_ReturnsNonNull(string? s, int startPos, int len)
+        [InlineData("test", 1, 2, "es")]
+        [InlineData("test", 0, 4, "test")]
+        [InlineData("test", 3, 2, "t")]
+        [InlineData("test", 2, 100, "st")]
+        [InlineData("test", -5, 2, "te")]
+        [InlineData("test", 1, 0, "")]
+        [InlineData("test", 1, -1, "")]
+        [InlineData("test", 8, 3, "")]
+        [InlineData("test", 4, 2, "")]
+        [InlineData("", 1, 2, "")]
+        [InlineData(null, 1, 2, "")]
+        public void SafeSubstring_Arguments_ReturnsClampedSubstring(string? s, int startPos, int len, string expected)
         {
-            s.SafeSubstring(startPos, len).Should().NotBeNull();
+            s.SafeSubstring(startPos, len).Should().Be(expected);
         }
 
         [Theory]
         [InlineData("123", typeof(byte), (byte)123)]
-        [InlineData("abc", typeof(byte), null)] // Invalid format
-        [InlineData("  -123.45  ", typeof(decimal), -123.45)] // Whitespace
-        [InlineData("abc", typeof(decimal), null)] // Invalid format
+        [InlineData("abc", typeof(byte), null)]
+        [InlineData("256", typeof(byte), null)]
+        [InlineData("  -123.45  ", typeof(decimal), -123.45)]
+        [InlineData("abc", typeof(decimal), null)]
         [InlineData("-9999.99", typeof(double), -9999.99)]
-        [InlineData("abc", typeof(double), null)] // Invalid format
+        [InlineData("abc", typeof(double), null)]
         [InlineData("123", typeof(short), (short)123)]
-        [InlineData("abc", typeof(short), null)] // Invalid format
+        [InlineData("abc", typeof(short), null)]
         [InlineData("123", typeof(int), 123)]
-        [InlineData("abc", typeof(int), null)] // Invalid format
+        [InlineData("abc", typeof(int), null)]
         [InlineData("123", typeof(long), 123L)]
-        [InlineData("abc", typeof(long), null)] // Invalid format
-        [InlineData("123", typeof(sbyte), (byte)123)]
-        [InlineData("abc", typeof(sbyte), null)] // Invalid format
+        [InlineData("abc", typeof(long), null)]
+        [InlineData("123", typeof(sbyte), (sbyte)123)]
+        [InlineData("abc", typeof(sbyte), null)]
         [InlineData("-9999.99", typeof(float), -9999.99f)]
-        [InlineData("abc", typeof(float), null)] // Invalid format
+        [InlineData("abc", typeof(float), null)]
         [InlineData("123", typeof(ushort), (ushort)123)]
-        [InlineData("abc", typeof(ushort), null)] // Invalid format
+        [InlineData("abc", typeof(ushort), null)]
         [InlineData("123", typeof(uint), 123U)]
-        [InlineData("abc", typeof(uint), null)] // Invalid format
+        [InlineData("abc", typeof(uint), null)]
         [InlineData("123", typeof(ulong), 123UL)]
-        [InlineData("abc", typeof(ulong), null)] // Invalid format
-        [InlineData("123", typeof(string), null)] // Non-numeric type
-        [InlineData("1,234.56", typeof(double), 1234.56)] // Thousands separator in US culture
-        [InlineData("(123.45)", typeof(decimal), -123.45)] // Parentheses for negative
-        public void ToNumber_InputAndType_ReturnsParsedValueOrNull(string input, Type type, object? expected, IFormatProvider? formatProvider = null)
+        [InlineData("abc", typeof(ulong), null)]
+        [InlineData("123", typeof(string), null)]
+        [InlineData("1,234.56", typeof(double), 1234.56)]
+        [InlineData("(123.45)", typeof(decimal), -123.45)]
+        [InlineData("", typeof(int), null)]
+        [InlineData(null, typeof(int), null)]
+        public void ToNumber_InputAndType_ReturnsParsedValueOrNull(string? input, Type type, object? expected)
         {
-            input.ToNumber(type, formatProvider).Should().Be(expected);
+            object? result = input.ToNumber(type);
+
+            if (expected is null)
+            {
+                result.Should().BeNull();
+            }
+            else
+            {
+                result.Should().BeOfType(type).And.Be(Convert.ChangeType(expected, type, CultureInfo.InvariantCulture));
+            }
         }
 
         [Fact]
-        public async Task WriteStreamAsync_Text_WritesBytesToStream()
+        public void ToNumber_Generic_ReturnsTypedNullable()
         {
-            const string s = "hector is cool";
+            "42".ToNumber<int>().Should().Be(42);
+            "abc".ToNumber<int>().Should().BeNull();
+        }
+
+        [Fact]
+        public void ToNumber_CustomFormatProvider_UsesItsCulture()
+        {
+            "1,5".ToNumber<double>(new CultureInfo("it-IT")).Should().Be(1.5);
+        }
+
+        [Fact]
+        public void ToNumber_CustomNumberStyles_RejectsInputOutsideTheStyle()
+        {
+            "1,234".ToNumber<int>(numberStyles: NumberStyles.Integer).Should().BeNull();
+        }
+
+        [Fact]
+        public async Task WriteStreamAsync_Text_WritesTextAndRewindsStream()
+        {
             using MemoryStream ms = new();
-            await s.WriteStreamAsync(ms);
-            ms.Length.Should().BeGreaterThan(0);
+
+            await "hector è cool".WriteStreamAsync(ms);
+
+            ms.Position.Should().Be(0);
+            using StreamReader reader = new(ms, Encoding.UTF8, leaveOpen: true);
+            reader.ReadToEnd().Should().Be("hector è cool");
         }
 
         [Fact]
-        public void ContainsIgnoreCase_DifferentCase_ReturnsTrue()
+        public async Task WriteStreamAsync_CustomEncoding_UsesIt()
         {
-            const string s = "hector is cool";
-            s.ContainsIgnoreCase("HECTOR").Should().BeTrue();
+            using MemoryStream ms = new();
+
+            await "è".WriteStreamAsync(ms, Encoding.Latin1);
+
+            ms.ToArray().Should().Equal(0xE8);
+        }
+
+        [Fact]
+        public async Task WriteStreamAsync_Text_LeavesStreamOpen()
+        {
+            using MemoryStream ms = new();
+
+            await "hector".WriteStreamAsync(ms);
+
+            ms.CanRead.Should().BeTrue();
+        }
+
+        [Theory]
+        [InlineData("hector is cool", "HECTOR", true)]
+        [InlineData("hector is cool", "missing", false)]
+        public void ContainsIgnoreCase_Token_ReturnsExpected(string s, string token, bool expected)
+        {
+            s.ContainsIgnoreCase(token).Should().Be(expected);
         }
     }
 }
