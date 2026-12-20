@@ -80,7 +80,7 @@ namespace Hector
 
             for (int j = 0; j < bitArray.Length; j += 32)
             {
-                for (int i = j; i < (j + 32); ++i)
+                for (int i = j; i < (j + 32) && i < bitArray.Length; ++i)
                 {
                     if (i <= (maxSignificantBit + j))
                     {
