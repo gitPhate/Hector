@@ -66,7 +66,9 @@ namespace Hector.Reflection
 
         public static Dictionary<string, object> GetMemberValues<T>(this T item, TypeAccessor? typeAccessor = null, Member[]? propertyList = null, string[]? propertiesToExclude = null)
         {
-            TypeAccessor accessor = typeAccessor ?? TypeAccessor.Create(typeof(T));
+            ArgumentNullException.ThrowIfNull(item);
+
+            TypeAccessor accessor = typeAccessor ?? TypeAccessor.Create(item.GetType());
 
             Member[] properties = propertyList.ToNullIfEmptyArray() ?? accessor.GetMemberList(propertiesToExclude);
             HashSet<string> propertiesToExcludeSet = new(propertiesToExclude.ToEmptyIfNull(), StringComparer.OrdinalIgnoreCase);
@@ -87,8 +89,11 @@ namespace Hector.Reflection
         }
 
         public static void SetMemberValue<T>(this T item, string propertyName, object value, TypeAccessor? typeAccessor = null)
+            where T : class
         {
-            TypeAccessor accessor = typeAccessor ?? TypeAccessor.Create(typeof(T));
+            ArgumentNullException.ThrowIfNull(item);
+
+            TypeAccessor accessor = typeAccessor ?? TypeAccessor.Create(item.GetType());
             accessor[item, propertyName] = value;
         }
     }

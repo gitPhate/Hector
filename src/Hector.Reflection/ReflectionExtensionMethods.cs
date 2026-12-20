@@ -172,6 +172,9 @@ namespace Hector.Reflection
                     .CreateInstance(type)
                     .GetNonNullOrThrow(nameof(returnObj));
 
+            // boxed once so that struct entities receive the values on the same instance
+            object boxedReturnObj = returnObj!;
+
             TypeAccessor typeAccessor = TypeAccessor.Create(type);
             Dictionary<string, Member> propertiesDict =
                 typeAccessor
@@ -198,10 +201,10 @@ namespace Hector.Reflection
                     : (obj, t) => typesMap[t];
 
                 object value = cellConverter(tableRow[col], member.Type);
-                returnObj.SetMemberValue(member.Name, value);
+                typeAccessor[boxedReturnObj, member.Name] = value;
             }
 
-            return returnObj;
+            return (T)boxedReturnObj;
         }
 
         public static void CopyPropertyValues(this object? src, object? dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null)
