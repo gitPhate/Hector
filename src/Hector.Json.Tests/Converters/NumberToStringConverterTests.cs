@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
@@ -44,6 +45,32 @@ namespace Hector.Json.Tests.Converters
             result.Should().Be(expected);
         }
 
+        [Theory]
+        [InlineData("12.5", "12.5")]
+        [InlineData("-0.001", "-0.001")]
+        [InlineData("1e3", "1e3")]
+        [InlineData("99999999999999999999", "99999999999999999999")]
+        [InlineData("-99999999999999999999", "-99999999999999999999")]
+        public void Read_NonIntegerOrOutOfInt64RangeNumber_ReturnsTheNumberAsWritten(string json, string expected)
+        {
+            string? result = Read(json);
+
+            result.Should().Be(expected);
+        }
+
+        [Fact]
+        public void Read_NumberSplitAcrossBufferSegments_ReturnsTheNumberAsWritten()
+        {
+            Segment first = new("12.");
+            Segment last = first.Append("5");
+            Utf8JsonReader reader = new(new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length));
+            reader.Read();
+
+            string? result = new NumberToStringConverter().Read(ref reader, typeof(string), _options);
+
+            result.Should().Be("12.5");
+        }
+
         // Read: string and null tokens
 
         [Theory]
@@ -73,6 +100,18 @@ namespace Hector.Json.Tests.Converters
             string json = JsonSerializer.Serialize("42", _options);
 
             json.Should().Be("\"42\"");
+        }
+
+        private sealed class Segment : ReadOnlySequenceSegment<byte>
+        {
+            public Segment(string text) => Memory = Encoding.UTF8.GetBytes(text);
+
+            public Segment Append(string text)
+            {
+                Segment next = new(text) { RunningIndex = RunningIndex + Memory.Length };
+                Next = next;
+                return next;
+            }
         }
     }
 }
