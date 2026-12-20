@@ -36,14 +36,12 @@ namespace Hector.Json.Converters
                 JsonTokenType.Null => null!,
                 JsonTokenType.False => false,
                 JsonTokenType.True => true,
-                JsonTokenType.String =>
-                    reader.TryGetDateTime(out DateTime dateValue)
-                    ? dateValue
-                    : reader.TryGetBytesFromBase64(out byte[]? byteArr)
-                        ? byteArr
-                        : reader.TryGetGuid(out Guid guid)
-                            ? guid
-                            : reader.GetString() ?? string.Empty,
+                JsonTokenType.String => reader switch
+                {
+                    _ when reader.TryGetDateTime(out DateTime dateValue) => dateValue,
+                    _ when reader.TryGetGuid(out Guid guid) => guid,
+                    _ => reader.GetString() ?? string.Empty
+                },
                 JsonTokenType.Number => reader switch
                 {
                     _ when reader.TryGetInt32(out int i) => i,

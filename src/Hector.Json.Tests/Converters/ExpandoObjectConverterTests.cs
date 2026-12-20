@@ -116,6 +116,27 @@ namespace Hector.Json.Tests.Converters
         }
 
         [Fact]
+        public void Read_EmptyString_ReturnsEmptyString()
+        {
+            object? result = Read("\"\"");
+
+            result.Should().BeOfType<string>().And.Be(string.Empty);
+        }
+
+        [Theory]
+        [InlineData("abcd")]
+        [InlineData("true")]
+        [InlineData("name")]
+        [InlineData("SGVsbG8gV29ybGQh")]
+        [InlineData("d3b07384d9a64f98b56b678ab1f8f7cd")]
+        public void Read_Base64LookingString_ReturnsString(string value)
+        {
+            object? result = Read($"\"{value}\"");
+
+            result.Should().BeOfType<string>().And.Be(value);
+        }
+
+        [Fact]
         public void Read_IsoDateString_ReturnsDateTime()
         {
             object? result = Read("\"2025-01-14T12:34:56Z\"");
