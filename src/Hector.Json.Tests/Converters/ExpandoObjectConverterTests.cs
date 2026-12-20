@@ -257,6 +257,31 @@ namespace Hector.Json.Tests.Converters
             result.Should().BeOfType<object[]>().Which.Should().BeEmpty();
         }
 
+        [Theory]
+        [InlineData("[1,\"a\"]")]
+        [InlineData("[1,3000000000]")]
+        [InlineData("[\"a\",1]")]
+        [InlineData("[1,2.5]")]
+        [InlineData("[[1],[\"a\"]]")]
+        public void Read_ArrayWithMixedTypes_ThrowsJsonException(string json)
+        {
+            Action act = () => Read(json);
+
+            act.Should().Throw<JsonException>().WithMessage("JSON arrays with mixed element types are not supported.*");
+        }
+
+        [Theory]
+        [InlineData("[null,1]")]
+        [InlineData("[1,null]")]
+        [InlineData("[null]")]
+        [InlineData("[null,null]")]
+        public void Read_ArrayWithNullElement_ThrowsJsonException(string json)
+        {
+            Action act = () => Read(json);
+
+            act.Should().Throw<JsonException>().WithMessage("JSON arrays with mixed element types are not supported.*");
+        }
+
         // Read: objects
 
         [Fact]

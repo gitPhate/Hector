@@ -64,11 +64,30 @@ namespace Hector.Json.Converters
             {
                 if (reader.TokenType == JsonTokenType.EndArray)
                 {
-                    return list.Count > 0 ? list.ToArray(list[0].GetType()) : Array.Empty<object>();
+                    return ToTypedArray(list);
                 }
                 list.Add(Read(ref reader, typeof(object), options));
             }
             throw new JsonException();
+        }
+
+        private static object ToTypedArray(ArrayList list)
+        {
+            if (list.Count == 0)
+            {
+                return Array.Empty<object>();
+            }
+
+            Type? elementType = list[0]?.GetType();
+            foreach (object? item in list)
+            {
+                if (item?.GetType() != elementType || elementType is null)
+                {
+                    throw new JsonException("JSON arrays with mixed element types are not supported.");
+                }
+            }
+
+            return list.ToArray(elementType!);
         }
 
         private IDictionary<string, object> ReadObject(ref Utf8JsonReader reader, JsonSerializerOptions options)
