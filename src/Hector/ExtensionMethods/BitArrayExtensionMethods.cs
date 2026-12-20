@@ -42,13 +42,8 @@ namespace Hector
         //credits: https://stackoverflow.com/a/37072636/4499267
         public static int IndexOfMaxSignificantBit(this BitArray array)
         {
-            object? objValue =
-                array
-                    .GetType()
-                    .GetField("m_array", BindingFlags.Instance | BindingFlags.NonPublic)
-                    ?.GetValue(array);
-
-            int[] intArray = (int[])(objValue.GetNonNullOrThrow(nameof(objValue)));
+            int[] intArray = new int[(array.Length + 31) / 32];
+            array.CopyTo(intArray, 0);
             int pos = -1;
             int maxPos = -1;
 
