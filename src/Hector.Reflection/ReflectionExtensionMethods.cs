@@ -195,12 +195,27 @@ namespace Hector.Reflection
                     continue;
                 }
 
-                Func<object, Type, object> cellConverter =
-                    typesMap is null
-                    ? (obj, t) => obj.ConvertTo(t)
-                    : (obj, t) => typesMap[t];
+                object? cell = tableRow[col];
+                object? value;
 
-                object value = cellConverter(tableRow[col], member.Type);
+                if (cell is null || cell is DBNull)
+                {
+                    if (member.Type.IsValueType && !member.Type.IsNullableType())
+                    {
+                        throw new InvalidCastException($"The column '{col.ColumnName}' is NULL but the property '{member.Name}' is of the non-nullable type {member.Type.Name}");
+                    }
+
+                    value = null;
+                }
+                else if (typesMap is not null && typesMap.TryGetValue(member.Type, out Func<object, object>? typeConverter))
+                {
+                    value = typeConverter(cell);
+                }
+                else
+                {
+                    value = cell.ConvertTo(member.Type);
+                }
+
                 typeAccessor[boxedReturnObj, member.Name] = value;
             }
 

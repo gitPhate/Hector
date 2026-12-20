@@ -12,14 +12,26 @@ namespace Hector.Reflection.Tests
 {
     public class ReflectionExtensionMethodsTests
     {
-        [Fact]
-        public void ToEntityList_FourRows_ReturnsOneEntityPerRow()
+        public struct RowStruct
+        {
+            public int X { get; set; }
+            public string? Name { get; set; }
+        }
+
+        private static DataTable CreateEntityTable()
         {
             DataTable table = new();
             table.Columns.Add("Dosage", typeof(int));
             table.Columns.Add("Drug", typeof(string));
             table.Columns.Add("Diagnosis", typeof(string));
             table.Columns.Add("Date", typeof(DateTime));
+            return table;
+        }
+
+        [Fact]
+        public void ToEntityList_FourRows_ReturnsOneEntityPerRow()
+        {
+            DataTable table = CreateEntityTable();
 
             DateTime date = new(2024, 5, 17, 10, 30, 0);
             table.Rows.Add(25, "Drug A", "Disease A", date);
@@ -36,6 +48,191 @@ namespace Hector.Reflection.Tests
                     new Entity { Dosage = 10, Drug = "Drug Q", Diagnosis = "Disorder Q", Date = date },
                     new Entity { Dosage = 21, Drug = "Medicine A", Diagnosis = "Diagnosis A", Date = date }
                 ],
+                options => options.WithStrictOrdering());
+        }
+
+        [Fact]
+        public void ToEntityList_Rows_ReturnsOneEntityPerRow()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.Rows.Add(50, "Drug Z", "Problem Z", new DateTime(2024, 5, 18));
+
+            Entity[] entities = table.Rows.Cast<DataRow>().ToEntityList<Entity>().ToArray();
+
+            entities.Should().BeEquivalentTo(
+                [
+                    new Entity { Dosage = 25, Drug = "Drug A", Diagnosis = "Disease A", Date = new DateTime(2024, 5, 17) },
+                    new Entity { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = new DateTime(2024, 5, 18) }
+                ],
+                options => options.WithStrictOrdering());
+        }
+
+        [Fact]
+        public void ToEntityList_EmptyTable_ReturnsEmptySequence() =>
+            CreateEntityTable().ToEntityList<Entity>().Should().BeEmpty();
+
+        [Fact]
+        public void ToEntityList_ColumnNamesWithDifferentCase_AreMappedByDefault()
+        {
+            DataTable table = new();
+            table.Columns.Add("dOSAGE", typeof(int));
+            table.Rows.Add(25);
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Dosage.Should().Be(25);
+        }
+
+        [Fact]
+        public void ToEntityList_CustomPropertyNameComparer_IsUsedToMatchColumns()
+        {
+            DataTable table = new();
+            table.Columns.Add("dosage", typeof(int));
+            table.Columns.Add("Drug", typeof(string));
+            table.Rows.Add(25, "Drug A");
+
+            Entity entity = table.ToEntityList<Entity>(propertyNameComparer: StringComparer.Ordinal).Single();
+
+            entity.Should().BeEquivalentTo(new Entity { Dosage = 0, Drug = "Drug A" });
+        }
+
+        [Fact]
+        public void ToEntityList_PropertyNamesMap_MapsColumnToProperty()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dose", typeof(int));
+            table.Rows.Add(25);
+
+            Entity entity = table.ToEntityList<Entity>(propertyNamesMap: new Dictionary<string, string> { ["Dose"] = nameof(Entity.Dosage) }).Single();
+
+            entity.Dosage.Should().Be(25);
+        }
+
+        [Fact]
+        public void ToEntityList_UnknownColumn_IsIgnoredByDefault()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dosage", typeof(int));
+            table.Columns.Add("Unknown", typeof(string));
+            table.Rows.Add(25, "x");
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Dosage.Should().Be(25);
+        }
+
+        [Fact]
+        public void ToEntityList_UnknownColumnWithThrowIfPropertyNotFound_ThrowsArgumentException()
+        {
+            DataTable table = new();
+            table.Columns.Add("Unknown", typeof(string));
+            table.Rows.Add("x");
+
+            Action act = () => table.ToEntityList<Entity>(throwIfPropertyNotFound: true).ToArray();
+
+            act.Should().Throw<ArgumentException>().WithMessage("*Unknown*");
+        }
+
+        [Fact]
+        public void ToEntityList_CellOfDifferentType_IsConvertedToPropertyType()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dosage", typeof(long));
+            table.Rows.Add(25L);
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Dosage.Should().Be(25);
+        }
+
+        [Fact]
+        public void ToEntityList_TypesMap_CallsTheConverterOfThePropertyType()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "drug a", "Disease A", new DateTime(2024, 5, 17));
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(string)] = x => ((string)x).ToUpperInvariant() };
+
+            Entity entity = table.ToEntityList<Entity>(typesMap: typesMap).Single();
+
+            entity.Drug.Should().Be("DRUG A");
+            entity.Diagnosis.Should().Be("DISEASE A");
+        }
+
+        [Fact]
+        public void ToEntityList_TypesMap_FallsBackToConversionForTypesNotInTheMap()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dosage", typeof(long));
+            table.Columns.Add("Drug", typeof(string));
+            table.Rows.Add(25L, "drug a");
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(string)] = x => ((string)x).ToUpperInvariant() };
+
+            Entity entity = table.ToEntityList<Entity>(typesMap: typesMap).Single();
+
+            entity.Should().BeEquivalentTo(new Entity { Dosage = 25, Drug = "DRUG A" });
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullIntoNullableProperty_SetsNull()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", DBNull.Value);
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Date.Should().BeNull();
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullIntoReferenceProperty_SetsNull()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, DBNull.Value, "Disease A", new DateTime(2024, 5, 17));
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Drug.Should().BeNull();
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullIntoNonNullableValueType_ThrowsInvalidCastExceptionNamingColumnAndProperty()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dose", typeof(int));
+            table.Rows.Add(DBNull.Value);
+            Dictionary<string, string> propertyNamesMap = new() { ["Dose"] = nameof(Entity.Dosage) };
+
+            Action act = () => table.ToEntityList<Entity>(propertyNamesMap: propertyNamesMap).ToArray();
+
+            act.Should().Throw<InvalidCastException>().WithMessage("*'Dose'*'Dosage'*");
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullWithTypesMap_DoesNotCallTheConverter()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, DBNull.Value, DBNull.Value, new DateTime(2024, 5, 17));
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(string)] = _ => throw new InvalidOperationException() };
+
+            Entity entity = table.ToEntityList<Entity>(typesMap: typesMap).Single();
+
+            entity.Should().BeEquivalentTo(new Entity { Dosage = 25, Date = new DateTime(2024, 5, 17) });
+        }
+
+        [Fact]
+        public void ToEntityList_Struct_ReturnsRowValues()
+        {
+            DataTable table = new();
+            table.Columns.Add("X", typeof(int));
+            table.Columns.Add("Name", typeof(string));
+            table.Rows.Add(3, "three");
+            table.Rows.Add(4, "four");
+
+            RowStruct[] result = table.ToEntityList<RowStruct>().ToArray();
+
+            result.Should().BeEquivalentTo(
+                [new RowStruct { X = 3, Name = "three" }, new RowStruct { X = 4, Name = "four" }],
                 options => options.WithStrictOrdering());
         }
 
