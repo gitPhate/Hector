@@ -11,7 +11,7 @@ namespace Hector.Reflection
     {
         public static PropertyInfo[] GetPropertyInfoList(this Type type, params string[]? propertiesToExclude)
         {
-            HashSet<string> propsToExclude = new(propertiesToExclude.ToEmptyArrayIfNull());
+            HashSet<string> propsToExclude = new(propertiesToExclude.ToEmptyArrayIfNull(), StringComparer.OrdinalIgnoreCase);
             PropertyInfo[] properties = type.GetProperties();
             return properties.Where(x => !propsToExclude.Contains(x.Name)).ToArray();
         }

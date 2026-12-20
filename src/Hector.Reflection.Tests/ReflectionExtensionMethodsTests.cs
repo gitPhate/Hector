@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq;
@@ -39,50 +39,140 @@ namespace Hector.Reflection.Tests
                 options => options.WithStrictOrdering());
         }
 
+        private static readonly DateTime SampleDate = new(2024, 5, 17);
+
+        public class ClassWithIndexer
+        {
+            public string? Name { get; set; }
+            public int this[int index] => index;
+        }
+
+        [Fact]
+        public void GetPropertyInfoList_NoExclusions_ReturnsAllProperties()
+        {
+            PropertyInfo[] props = typeof(Entity).GetPropertyInfoList();
+
+            props.Select(x => x.Name).Should().Equal(nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis), nameof(Entity.Date));
+        }
+
         [Fact]
         public void GetPropertyInfoList_ExcludedProperty_ReturnsRemainingProperties()
         {
             PropertyInfo[] props = typeof(Entity).GetPropertyInfoList(nameof(Entity.Date));
-            string[] expectedProps = [nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis)];
 
-            props
-                .Should().NotBeNull()
-                .And.Equal(expectedProps, (x, y) => x.Name == y);
+            props.Select(x => x.Name).Should().Equal(nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis));
         }
 
         [Fact]
-        public void GetTypeHierarchy_ConcreteType_ReturnsTypeAndBaseTypes()
+        public void GetPropertyInfoList_ExcludedPropertyThatDoesNotExist_ReturnsAllProperties()
         {
-            typeof(ConcreteEntity).GetTypeHierarchy()
-                .Should().NotBeNull().And.HaveCount(2);
+            PropertyInfo[] props = typeof(Entity).GetPropertyInfoList("Missing");
+
+            props.Should().HaveCount(4);
         }
 
         [Fact]
-        public void GetUnorderedPropertyList_ExcludedProperty_ReturnsInheritedAndOwnProperties()
+        public void GetPropertyInfoList_NullExclusions_ReturnsAllProperties()
         {
-            string[] expectedProps = [nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis)];
+            PropertyInfo[] props = typeof(Entity).GetPropertyInfoList(null);
 
+            props.Should().HaveCount(4);
+        }
+
+        [Fact]
+        public void GetPropertyInfoList_ExcludedPropertyWithDifferentCase_IsExcluded()
+        {
+            PropertyInfo[] props = typeof(Entity).GetPropertyInfoList("date");
+
+            props.Select(x => x.Name).Should().Equal(nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis));
+        }
+
+        [Fact]
+        public void GetUnorderedPropertyList_Type_ReturnsInheritedAndOwnProperties()
+        {
+            FastMember.Member[] result = typeof(ConcreteEntity).GetUnorderedPropertyList();
+
+            result.Select(x => x.Name).Should().BeEquivalentTo(
+                [nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis), nameof(ConcreteEntity.Date)]);
+        }
+
+        [Fact]
+        public void GetUnorderedPropertyList_ExcludedProperty_ReturnsRemainingProperties()
+        {
             FastMember.Member[] result = typeof(ConcreteEntity).GetUnorderedPropertyList(nameof(ConcreteEntity.Date).AsArray());
 
-            result.Should().NotBeNull();
-
-            var names = result.Select(x => x.Name);
-
-            names.Should().Contain(expectedProps);
+            result.Select(x => x.Name).Should().BeEquivalentTo(
+                [nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis)]);
         }
 
         [Fact]
-        public void GetHierarchicalOrderedPropertyList_ConcreteType_ReturnsBaseFirst()
+        public void GetUnorderedPropertyList_ExcludedPropertyWithDifferentCase_IsExcluded()
         {
-            string[] expectedProps = [nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis)];
+            FastMember.Member[] result = typeof(Entity).GetUnorderedPropertyList("DATE".AsArray());
 
+            result.Select(x => x.Name).Should().BeEquivalentTo([nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis)]);
+        }
+
+        [Fact]
+        public void GetUnorderedPropertyList_Object_UsesRuntimeType()
+        {
+            object obj = new Entity();
+
+            FastMember.Member[] result = obj.GetUnorderedPropertyList();
+
+            result.Select(x => x.Name).Should().BeEquivalentTo(
+                [nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis), nameof(Entity.Date)]);
+        }
+
+        [Fact]
+        public void GetUnorderedPropertyList_TypeAccessor_ReturnsProperties()
+        {
+            FastMember.Member[] result = FastMember.TypeAccessor.Create(typeof(Entity)).GetUnorderedPropertyList(nameof(Entity.Date).AsArray());
+
+            result.Select(x => x.Name).Should().BeEquivalentTo([nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis)]);
+        }
+
+        [Fact]
+        public void GetTypeHierarchy_ThreeLevels_ReturnsBaseFirstWithoutObject() =>
+            typeof(ChildEntity).GetTypeHierarchy().Should().Equal(typeof(GrandparentEntity), typeof(ParentEntity), typeof(ChildEntity));
+
+        [Fact]
+        public void GetTypeHierarchy_ConcreteType_ReturnsBaseThenType() =>
+            typeof(ConcreteEntity).GetTypeHierarchy().Should().Equal(typeof(BaseEntity), typeof(ConcreteEntity));
+
+        [Fact]
+        public void GetTypeHierarchy_Object_ReturnsObject() =>
+            typeof(object).GetTypeHierarchy().Should().Equal(typeof(object));
+
+        [Fact]
+        public void GetTypeHierarchy_Interface_ReturnsTheInterface() =>
+            typeof(ISampleEntity).GetTypeHierarchy().Should().Equal(typeof(ISampleEntity));
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ThreeLevels_ReturnsGrandparentParentThenOwnProperties()
+        {
+            PropertyInfo[] result = typeof(ChildEntity).GetHierarchicalOrderedPropertyList();
+
+            result.Select(x => x.Name).Should().Equal(
+                nameof(ChildEntity.GrandparentProp), nameof(ChildEntity.ParentProp), nameof(ChildEntity.ChildProp), nameof(ChildEntity.Date));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ExcludedProperty_ReturnsBaseFirstWithoutIt()
+        {
             PropertyInfo[] result = typeof(ConcreteEntity).GetHierarchicalOrderedPropertyList(nameof(ConcreteEntity.Date).AsArray());
 
-            result.Should().NotBeNull();
+            result.Select(x => x.Name).Should().Equal(
+                nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis));
+        }
 
-            var names = result.Select(x => x.Name);
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ExcludedPropertyWithDifferentCase_IsExcluded()
+        {
+            PropertyInfo[] result = typeof(ChildEntity).GetHierarchicalOrderedPropertyList("date".AsArray());
 
-            names.Should().ContainInOrder(expectedProps);
+            result.Select(x => x.Name).Should().Equal(
+                nameof(ChildEntity.GrandparentProp), nameof(ChildEntity.ParentProp), nameof(ChildEntity.ChildProp));
         }
 
         [Fact]
@@ -94,51 +184,175 @@ namespace Hector.Reflection.Tests
         }
 
         [Fact]
-        public void GetPropertyValues_ExcludedProperty_ReturnsOtherValues()
+        public void GetPropertyValues_ExcludedProperty_ReturnsOtherValuesInHierarchicalOrder()
         {
-            string[] expectedProps = [nameof(ConcreteEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis)]; //order matters
-            object[] expectedValues = ["Hector", 50, "Drug Z", "Problem Z"];
+            ConcreteEntity e = new() { Name = "Hector", Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = SampleDate };
 
-            ConcreteEntity e = new()
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertiesToExclude: nameof(ConcreteEntity.Date).AsArray());
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?>
             {
-                Name = (string)expectedValues[0],
-                Dosage = (int)expectedValues[1],
-                Drug = (string)expectedValues[2],
-                Diagnosis = (string)expectedValues[3],
-                Date = new DateTime(2024, 5, 17)
-            };
-
-            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertiesToExclude: nameof(Entity.Date).AsArray());
-
-            propertyValues.Should().NotBeNull();
-            propertyValues.Keys.Should().ContainInOrder(expectedProps);
-            propertyValues.Values.Should().ContainInOrder(expectedValues);
+                [nameof(ConcreteEntity.Name)] = "Hector",
+                [nameof(ConcreteEntity.Dosage)] = 50,
+                [nameof(ConcreteEntity.Drug)] = "Drug Z",
+                [nameof(ConcreteEntity.Diagnosis)] = "Problem Z"
+            });
+            propertyValues.Keys.Should().Equal(
+                nameof(ConcreteEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis));
         }
 
         [Fact]
-        public void HasAttribute_InheritedAndMissingAttributes_ReturnsExpected()
+        public void GetPropertyValues_ExcludedPropertyWithDifferentCase_IsExcluded()
         {
+            ChildEntity e = new() { ChildProp = "c", Date = SampleDate };
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertiesToExclude: "DATE".AsArray());
+
+            propertyValues.Keys.Should().NotContain(nameof(ChildEntity.Date));
+        }
+
+        [Fact]
+        public void GetPropertyValues_ExplicitPropertyList_ReturnsOnlyListedValues()
+        {
+            ChildEntity e = new() { GrandparentProp = "g", ParentProp = "p", ChildProp = "c", Date = SampleDate };
+            PropertyInfo[] list = [typeof(ChildEntity).GetProperty(nameof(ChildEntity.ChildProp))!, typeof(ChildEntity).GetProperty(nameof(ChildEntity.GrandparentProp))!];
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertyList: list);
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?>
+            {
+                [nameof(ChildEntity.ChildProp)] = "c",
+                [nameof(ChildEntity.GrandparentProp)] = "g"
+            });
+            propertyValues.Keys.Should().Equal(nameof(ChildEntity.ChildProp), nameof(ChildEntity.GrandparentProp));
+        }
+
+        [Fact]
+        public void GetPropertyValues_ExplicitPropertyListWithExclusion_AppliesExclusion()
+        {
+            ChildEntity e = new() { ChildProp = "c", Date = SampleDate };
+            PropertyInfo[] list = [typeof(ChildEntity).GetProperty(nameof(ChildEntity.ChildProp))!, typeof(ChildEntity).GetProperty(nameof(ChildEntity.Date))!];
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertyList: list, propertiesToExclude: "date".AsArray());
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?> { [nameof(ChildEntity.ChildProp)] = "c" });
+        }
+
+        [Fact]
+        public void GetPropertyValues_NullValue_ReturnsNullEntry()
+        {
+            ChildEntity e = new() { ChildProp = null };
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues();
+
+            propertyValues.Should().ContainKey(nameof(ChildEntity.ChildProp)).WhoseValue.Should().BeNull();
+        }
+
+        [Fact]
+        public void HasAttribute_Type_DeclaredAttribute_ReturnsTrue() =>
             typeof(Entity).HasAttribute<InheritAttribute>().Should().BeTrue();
+
+        [Fact]
+        public void HasAttribute_Type_MissingAttribute_ReturnsFalse() =>
             typeof(Entity).HasAttribute<ObsoleteAttribute>().Should().BeFalse();
+
+        [Fact]
+        public void HasAttribute_Type_InheritedAttributeWithInheritTrue_ReturnsTrue() =>
             typeof(Entity5).HasAttribute<InheritAttribute>(true).Should().BeTrue();
-            typeof(Entity5).HasAttribute<InheritAttribute>().Should().BeFalse();
 
-            PropertyInfo pInfo = typeof(Entity5).GetProperties().First(x => x.Name == nameof(Entity5.Prop));
-            pInfo.HasAttribute<JsonIgnoreAttribute>().Should().BeTrue();
+        [Fact]
+        public void HasAttribute_Type_InheritedAttributeWithInheritFalse_ReturnsFalse() =>
+            typeof(Entity5).HasAttribute<InheritAttribute>(false).Should().BeFalse();
+
+        [Fact]
+        public void HasAttribute_TypeAndAttributeType_DeclaredAttribute_ReturnsTrue() =>
+            typeof(Entity).HasAttribute(typeof(InheritAttribute)).Should().BeTrue();
+
+        [Fact]
+        public void HasAttribute_TypeAndAttributeType_MissingAttribute_ReturnsFalse() =>
+            typeof(Entity).HasAttribute(typeof(ObsoleteAttribute)).Should().BeFalse();
+
+        [Fact]
+        public void HasAttribute_TypeAndAttributeType_InheritedAttribute_DependsOnInherit()
+        {
+            typeof(Entity5).HasAttribute(typeof(InheritAttribute), true).Should().BeTrue();
+            typeof(Entity5).HasAttribute(typeof(InheritAttribute), false).Should().BeFalse();
         }
 
         [Fact]
-        public void HasPropertyAttribute_AttributedProperty_ReturnsTrue()
-        {
+        public void HasAttribute_PropertyInfo_AttributedProperty_ReturnsTrue() =>
+            typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.TaggedProp))!.HasAttribute<TagAttribute>().Should().BeTrue();
+
+        [Fact]
+        public void HasAttribute_PropertyInfo_PropertyWithoutAttribute_ReturnsFalse() =>
+            typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.PlainProp))!.HasAttribute<TagAttribute>().Should().BeFalse();
+
+        [Fact]
+        public void HasPropertyAttribute_TypeWithAttributedProperty_ReturnsTrue() =>
             typeof(Entity5).HasPropertyAttribute<JsonIgnoreAttribute>().Should().BeTrue();
+
+        [Fact]
+        public void HasPropertyAttribute_TypeWithoutAttributedProperty_ReturnsFalse() =>
+            typeof(Entity).HasPropertyAttribute<JsonIgnoreAttribute>().Should().BeFalse();
+
+        [Fact]
+        public void HasPropertyAttribute_AttributeType_ReturnsExpected()
+        {
+            typeof(Entity5).HasPropertyAttribute(typeof(JsonIgnoreAttribute)).Should().BeTrue();
+            typeof(Entity).HasPropertyAttribute(typeof(JsonIgnoreAttribute)).Should().BeFalse();
         }
 
         [Fact]
-        public void GetAttributeOfType_AttributedProperty_ReturnsAttribute()
+        public void GetAttributeOfType_Type_ReturnsAttributeInstance()
         {
-            PropertyInfo pInfo = typeof(Entity5).GetProperties().First(x => x.Name == nameof(Entity5.Prop));
-            pInfo.GetAttributeOfType<JsonIgnoreAttribute>().Should().NotBeNull();
+            InheritAttribute? attribute = typeof(Entity).GetAttributeOfType<InheritAttribute>();
+
+            attribute.Should().BeOfType<InheritAttribute>();
         }
+
+        [Fact]
+        public void GetAttributeOfType_Type_MissingAttribute_ReturnsNull() =>
+            typeof(Entity).GetAttributeOfType<TagAttribute>().Should().BeNull();
+
+        [Fact]
+        public void GetAttributeOfType_PropertyInfo_ReturnsAttributeWithItsData()
+        {
+            PropertyInfo property = typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.TaggedProp))!;
+
+            TagAttribute? attribute = property.GetAttributeOfType<TagAttribute>();
+
+            attribute.Should().BeOfType<TagAttribute>().Which.Value.Should().Be("prop");
+        }
+
+        [Fact]
+        public void GetAttributeOfType_PropertyInfo_MissingAttribute_ReturnsNull() =>
+            typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.PlainProp))!.GetAttributeOfType<TagAttribute>().Should().BeNull();
+
+        [Fact]
+        public void GetAttributeOfType_FieldInfo_ReturnsAttributeWithItsData()
+        {
+            FieldInfo field = typeof(TaggedMembersEntity).GetField(nameof(TaggedMembersEntity.TaggedField))!;
+
+            TagAttribute? attribute = field.GetAttributeOfType<TagAttribute>();
+
+            attribute.Should().BeOfType<TagAttribute>().Which.Value.Should().Be("field");
+        }
+
+        [Fact]
+        public void GetAttributeOfType_FieldInfo_MissingAttribute_ReturnsNull() =>
+            typeof(TaggedMembersEntity).GetField(nameof(TaggedMembersEntity.PlainField))!.GetAttributeOfType<TagAttribute>().Should().BeNull();
+
+        [Fact]
+        public void GetAllAttributesOfType_MultipleAttributes_ReturnsAllInstances()
+        {
+            TagAttribute[] attributes = typeof(MultiTaggedEntity).GetAllAttributesOfType<TagAttribute>();
+
+            attributes.Select(x => x.Value).Should().BeEquivalentTo(["first", "second"]);
+        }
+
+        [Fact]
+        public void GetAllAttributesOfType_NoAttributes_ReturnsEmptyArray() =>
+            typeof(Entity).GetAllAttributesOfType<TagAttribute>().Should().BeEmpty();
 
         [Fact]
         public void CopyPropertyValues_ExcludedProperty_CopiesOtherValues()
@@ -149,12 +363,6 @@ namespace Hector.Reflection.Tests
 
             source.Date = null;
             dest.Should().BeEquivalentTo(source);
-        }
-
-        private class ClassWithIndexer
-        {
-            public string? Name { get; set; }
-            public int this[int index] => index;
         }
     }
 }

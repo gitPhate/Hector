@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Text.Json.Serialization;
 using FastMember;
 
@@ -70,5 +70,55 @@ namespace Hector.Reflection.Tests
     [AttributeUsage(AttributeTargets.Class, Inherited = true)]
     public class InheritAttribute : Attribute
     {
+    }
+
+    public interface ISampleEntity
+    {
+    }
+
+    public class GrandparentEntity
+    {
+        public string? GrandparentProp { get; set; }
+    }
+
+    public class ParentEntity : GrandparentEntity
+    {
+        public string? ParentProp { get; set; }
+    }
+
+    public class ChildEntity : ParentEntity
+    {
+        public string? ChildProp { get; set; }
+        public DateTime? Date { get; set; }
+    }
+
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = true)]
+    public class TagAttribute : Attribute
+    {
+        public TagAttribute(string value)
+        {
+            Value = value;
+        }
+
+        public string Value { get; }
+    }
+
+    [Tag("first")]
+    [Tag("second")]
+    public class MultiTaggedEntity
+    {
+    }
+
+    public class TaggedMembersEntity
+    {
+        public int PlainField;
+
+        [Tag("field")]
+        public int TaggedField;
+
+        [Tag("prop")]
+        public string? TaggedProp { get; set; }
+
+        public string? PlainProp { get; set; }
     }
 }
