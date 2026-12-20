@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using FluentAssertions;
 using Hector.Compression;
@@ -35,6 +36,23 @@ namespace Hector.Tests.Compression
             byte[] compressed = LZWHelper.Compress(string.Empty);
 
             LZWHelper.Decompress(compressed).Should().BeEmpty();
+        }
+
+        [Theory]
+        [InlineData("\u20ac")]
+        [InlineData("abc\u65e5\u672c\u8a9e")]
+        [InlineData("\u0100")]
+        public void Compress_CharacterAbove255_ThrowsArgumentException(string input)
+        {
+            Action act = () => LZWHelper.Compress(input);
+
+            act.Should().Throw<ArgumentException>().WithParameterName("input");
+        }
+
+        [Fact]
+        public void Compress_Character255_RoundTrips()
+        {
+            LZWHelper.Decompress(LZWHelper.Compress("\u00ff\u00e0")).Should().Be("\u00ff\u00e0");
         }
     }
 }
