@@ -1,0 +1,40 @@
+# Testing
+
+Guidelines for the .NET tests of the Hector libraries. No frontend, no CI pipeline in the repo.
+
+## The fundamental rule
+
+**Test behaviours well; 100% code coverage is not a goal.**
+
+- A test pins down an observable behaviour: what the caller sees (a result, a thrown exception, a file produced, a row saved), not how the code gets there.
+- Cover each behaviour with its edge cases and failure paths (invalid input, empty set, conflicting data), not just the happy path.
+- Write a test for a behaviour, never for a coverage number: trivial code (plain DTOs, pass-through wiring) needs none, and asserts stay on outcomes, not on implementation details (private calls, call order, internal state) unless that is the behaviour.
+- A test that breaks on a refactor that keeps the behaviour is a bad test: rewrite it against the behaviour.
+
+## Stack
+
+- xUnit with FluentAssertions for every assertion: `actual.Should()...`, never `Assert.*`. `FluentAssertions.Analyzers` is referenced and flags misuse.
+- NSubstitute for dependencies (interfaces such as `IAsyncDao`, factories, gateways) when a test needs to isolate the class under test. Verify calls (`Received`) only when the call is the behaviour.
+
+## Projects
+
+- One test project per library: `src/Hector.<Lib>.Tests` tests `Hector.<Lib>` and references only it (plus the packages its tests need), so an undeclared dependency on another library breaks the build.
+- Every test project is SDK-style and multi-targets a modern runtime and `net48` (`<TargetFrameworks>net10.0;net48</TargetFrameworks>`): the libraries target `netstandard2.0`, and the `net48` run is what proves them on .NET Framework. There is no separate .NET Framework test project.
+- On `net48` the project is an `Exe` with `LangVersion` `latest`; packages and common properties live in one shared props file imported by each test csproj, which stays minimal.
+- Run one library with `dotnet test src/Hector.<Lib>.Tests`, everything with `dotnet test` from `src`.
+
+## Unit and integration
+
+- **Unit** (default): hermetic, no external I/O (no database, network, Docker, credentials). A per-test temp folder is the one exception. Isolate infrastructure behind an NSubstitute substitute and write a unit test; integration is the fallback.
+- **Integration**: needs a real database, service or credential. It lives in the same test project as the unit tests, in an `IntegrationTests/` folder (`<Class>IntegrationTests`), and the class carries `[Trait("Category", "Integration")]`.
+- Unit tests carry no trait: an unmarked test is a unit test. xUnit traits are multi-valued, so an assembly-wide `Unit` trait would also match the integration classes.
+- Select with the trait filter: `dotnet test --filter "Category!=Integration"` runs the unit tests (the default suite, always green), `--filter "Category=Integration"` only the integration ones.
+- No skip when the infrastructure is unreachable: the test fails.
+
+## Writing tests
+
+- Layout: folders mirror the library under test, one class per class or feature under test, namespaces follow the folders.
+- Method names: `Method_Scenario_Expected` (e.g. `Parse_EmptyInput_ReturnsEmptyArray`).
+- Exceptions: `act.Should().Throw<TException>()` / `ThrowAsync<TException>()`, asserting the type and, when it is the behaviour, the message.
+- Collections and objects: assert the whole shape with `BeEquivalentTo` instead of field-by-field `Be` when the shape is the behaviour.
+- Files and other external resources a test creates live in a per-test temp folder, deleted on dispose.

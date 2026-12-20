@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\Hector.Tests.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="..\Hector.Json\Hector.Json.csproj" />
+  </ItemGroup>
+
+</Project>

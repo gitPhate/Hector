@@ -1,0 +1,28 @@
+<Solution>
+  <Folder Name="/Data/">
+    <Project Path="Hector.Data.Oracle/Hector.Data.Oracle.csproj" />
+    <Project Path="Hector.Data.PostgreSQL/Hector.Data.PostgreSQL.csproj" />
+    <Project Path="Hector.Data.SqlServer/Hector.Data.SqlServer.csproj" />
+    <Project Path="Hector.Data/Hector.Data.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Hector.Tests.NetFramework/Hector.Tests.NetFramework.csproj" />
+    <Project Path="Hector.Tests/Hector.Tests.csproj" />
+    <Project Path="Hector.Data.Oracle.Tests/Hector.Data.Oracle.Tests.csproj" />
+    <Project Path="Hector.Data.PostgreSQL.Tests/Hector.Data.PostgreSQL.Tests.csproj" />
+    <Project Path="Hector.Data.SqlServer.Tests/Hector.Data.SqlServer.Tests.csproj" />
+    <Project Path="Hector.Excel.Tests/Hector.Excel.Tests.csproj" />
+    <Project Path="Hector.Json.Tests/Hector.Json.Tests.csproj" />
+    <Project Path="Hector.PDF.Tests/Hector.PDF.Tests.csproj" />
+    <Project Path="Hector.Reflection.Tests/Hector.Reflection.Tests.csproj" />
+    <Project Path="Hector.Threading.Tests/Hector.Threading.Tests.csproj" />
+  </Folder>
+  <Project Path="Hector.DependencyInjection/Hector.DependencyInjection.csproj" />
+  <Project Path="Hector.Excel/Hector.Excel.csproj" />
+  <Project Path="Hector.Json/Hector.Json.csproj" />
+  <Project Path="Hector.Mail/Hector.Mail.csproj" />
+  <Project Path="Hector.PDF/Hector.PDF.csproj" />
+  <Project Path="Hector.Reflection/Hector.Reflection.csproj" />
+  <Project Path="Hector.Threading/Hector.Threading.csproj" />
+  <Project Path="Hector/Hector.csproj" />
+</Solution>

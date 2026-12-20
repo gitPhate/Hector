@@ -331,7 +331,7 @@ automatable). Do **not** touch the package version.
 
 ## Environment notes
 
-- Repo root: `C:\Development\dotnet\Hector`; solution at `src\Hector.sln`.
+- Repo root: `C:\Development\dotnet\Hector`; solution at `src\Hector.slnx`.
 - Shell here is Git Bash (`Bash` tool) primarily; `PowerShell` tool also available.
 - `gh` CLI is authenticated and works for fetching SpreadCheetah/Sylvan source directly from GitHub — much more
   reliable for this than guessing at raw.githubusercontent.com paths (they 404'd; use
