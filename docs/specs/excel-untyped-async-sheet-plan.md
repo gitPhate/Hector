@@ -315,7 +315,7 @@ Search the whole `docs/wiki/` for `ExcelRowsSheet` afterwards: there must be no 
 
 ## 4. Verification
 
-1. `dotnet build src/Hector.sln` — no new warnings in `Hector.Excel` (it has XML docs; check every
+1. `dotnet build src/Hector.slnx` — no new warnings in `Hector.Excel` (it has XML docs; check every
    `<see cref>` resolves, in particular `ExcelAsyncSheet` vs `ExcelAsyncSheet{T}`).
 2. `dotnet test src/Hector.Tests` — all green. `ExcelIntegrationTests.KeepPeakLiveMemoryFlat...` is slow
    (1M rows × 6 cases now); that is expected.
