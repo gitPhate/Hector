@@ -1,0 +1,1002 @@
+using ClosedXML.Excel;
+using FluentAssertions;
+using Hector.Excel;
+using System.Data;
+using System.Drawing;
+
+namespace Hector.Tests.Excel
+{
+    public class ExcelWriterShould
+    {
+        static readonly ExcelWriterOptions _options = new("REMIRA Italia SRL", "Excel report");
+
+        static ReportRow[] SampleRows() =>
+        [
+            new() { Member = "anna.rossi", Date = new DateTime(2026, 3, 15), Hours = 7.5m, Note = "Development" },
+            new() { Member = "bruno.bianchi", Date = new DateTime(2026, 3, 16), Hours = 4m, Note = null }
+        ];
+
+        static async IAsyncEnumerable<object?[]> UntypedRows(params object?[][] rows)
+        {
+            foreach (object?[] row in rows)
+            {
+                await Task.Yield();
+                yield return row;
+            }
+        }
+
+        static XLWorkbook Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
+
+        static int Argb(string hex) => ExcelColor.FromHex(hex).ToArgb();
+
+        [Fact]
+        public async Task WriteAHeaderRowWithPropertyNamesFollowedByDataRows()
+        {
+            // Arrange
+            ReportRow[] rows = SampleRows();
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            string[] header = [.. Enumerable.Range(1, 4).Select(column => sheet.Cell(1, column).GetFormattedString())];
+            header.Should().Equal("Member", "Date", "Hours", "Note");
+
+            sheet.Cell(2, 1).GetText().Should().Be("anna.rossi");
+            sheet.Cell(2, 2).GetValue<DateTime>().Should().Be(new DateTime(2026, 3, 15));
+            sheet.Cell(2, 3).GetValue<decimal>().Should().Be(7.5m);
+            sheet.Cell(3, 1).GetText().Should().Be("bruno.bianchi");
+            sheet.LastRowUsed()!.RowNumber().Should().Be(3, because: "a header row plus one row per item is expected");
+        }
+
+        [Fact]
+        public async Task WriteOnlyAttributedPropertiesSortedByOrderUnderTheirColumnNames()
+        {
+            // Arrange: Internal has no attribute, Name has no order (so it sorts by its declaration index, 2), Id and Code are ordered 5 and 1
+            AttributedWriteRow[] rows = [new() { Id = 7, Code = "R01", Name = "Anna", Internal = "hidden" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            string[] header = [.. Enumerable.Range(1, 3).Select(column => sheet.Cell(1, column).GetFormattedString())];
+            header.Should().Equal("Codice", "Name", "Id");
+            sheet.Cell(2, 1).GetText().Should().Be("R01");
+            sheet.Cell(2, 2).GetText().Should().Be("Anna");
+            sheet.Cell(2, 3).GetValue<int>().Should().Be(7);
+            sheet.LastColumnUsed()!.ColumnNumber().Should().Be(3);
+        }
+
+        [Fact]
+        public async Task ExcludeAttributedPropertiesByPropertyName()
+        {
+            // Arrange
+            AttributedWriteRow[] rows = [new() { Id = 7, Code = "R01", Name = "Anna" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output, propertiesToExclude: [nameof(AttributedWriteRow.Code)]);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            string[] header = [.. Enumerable.Range(1, 2).Select(column => sheet.Cell(1, column).GetFormattedString())];
+            header.Should().Equal("Name", "Id");
+        }
+
+        [Fact]
+        public async Task ThrowWhenTwoAttributedPropertiesDeclareTheSameOrder()
+        {
+            // Arrange
+            DuplicateOrderWriteRow[] rows = [new() { First = 1, Second = "x" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            (await writing.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'First'*'Second'*Order = 2*");
+        }
+
+#if NET6_0_OR_GREATER
+        [Fact]
+        public async Task WriteDateOnlyAsADateAndTimeOnlyAsATimeOfDay()
+        {
+            // Arrange
+            DateAndTimeRow[] rows = [new() { Day = new DateOnly(2026, 3, 15), Time = new TimeOnly(12, 0, 0) }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(2, 1).GetValue<DateTime>().Should().Be(new DateTime(2026, 3, 15));
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("yyyy-MM-dd");
+            sheet.Cell(2, 2).GetValue<double>().Should().BeApproximately(0.5, 1e-9, because: "Excel stores noon as half a day");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("HH:mm:ss");
+        }
+
+        [Theory]
+        [InlineData("dd/mm/yyyy", "h:mm AM/PM")]
+        [InlineData("dd/MM/yyyy", "HH:mm")]
+        public async Task FinishTheWriteWhenAnExcelNumberFormatIsNotAValidDotNetFormat(string dayFormat, string timeFormat)
+        {
+            // Arrange: "dd/mm/yyyy" is rejected by DateOnly.ToString and "h:mm AM/PM" by TimeOnly.ToString
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateOnly), dayFormat }, { typeof(TimeOnly), timeFormat } }
+            };
+            DateAndTimeRow[] rows = [new() { Day = new DateOnly(2026, 3, 15), Time = new TimeOnly(12, 0, 0) }];
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be(dayFormat);
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be(timeFormat);
+        }
+#endif
+
+        [Fact]
+        public async Task ApplyTheConfiguredNumberFormatToTypedCells()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" } }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy", because: "the custom format wins over the default one");
+            sheet.Cell(2, 3).Style.NumberFormat.Format.Should().Be("#,##0.00", because: "the default decimal format still applies");
+        }
+
+        public class NullableRow
+        {
+            public DateTime? Day { get; set; }
+            public decimal? Amount { get; set; }
+        }
+
+        [Fact]
+        public async Task ApplyTheConfiguredFormatOfAValueTypeToItsNullableColumn()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "0.0000" } }
+            };
+            NullableRow[] rows = [new() { Day = new DateTime(2026, 3, 15), Amount = 1.5m }];
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("0.0000");
+        }
+
+        [Fact]
+        public async Task FormatNullableDatesWithTheDefaultFormatWhenNoneIsConfigured()
+        {
+            // Arrange
+            NullableRow[] rows = [new() { Day = new DateTime(2026, 3, 15), Amount = 1.5m }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).Style.NumberFormat.Format.Should().Be("yyyy-MM-dd");
+        }
+
+        [Fact]
+        public async Task FormatObjectDeclaredDataTableColumnsByTheRuntimeTypeOfEachValue()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+            };
+            DataTable table = new();
+            table.Columns.Add("Amount", typeof(object));
+            table.Columns.Add("Day", typeof(object));
+            table.Rows.Add(7.5m, new DateTime(2026, 3, 15));
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
+        }
+
+        public class ObjectRow
+        {
+            public object? Amount { get; set; }
+            public object? Day { get; set; }
+        }
+
+        [Fact]
+        public async Task FormatObjectDeclaredPropertiesByTheRuntimeTypeOfEachValueAndTolerateNulls()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+            };
+            ObjectRow[] rows =
+            [
+                new() { Amount = 7.5m, Day = new DateTime(2026, 3, 15) },
+                new() { Amount = null, Day = "n/a" }
+            ];
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
+            sheet.Cell(3, 1).IsEmpty().Should().BeTrue(because: "a null value has no runtime type and stays an empty cell");
+            sheet.Cell(3, 2).GetText().Should().Be("n/a");
+        }
+
+        [Fact]
+        public async Task FormatUntypedRowsByTheRuntimeTypeOfEachValueAndWriteNullsAsEmptyCells()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            IAsyncEnumerable<object?[]> rows = UntypedRows(
+                [7.5m, new DateTime(2026, 3, 15)],
+                [null, "n/a"],
+                [DBNull.Value, DBNull.Value]);
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Amount", "Day"], rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0.00", because: "the decimal value's runtime type maps to the decimal format");
+            sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be("dd/MM/yyyy", because: "the DateTime value's runtime type maps to the date format");
+            sheet.Cell(3, 1).IsEmpty().Should().BeTrue(because: "a null value has no runtime type and stays an empty cell");
+            sheet.Cell(3, 2).GetText().Should().Be("n/a");
+            sheet.Cell(4, 1).IsEmpty().Should().BeTrue(because: "DBNull is written as an empty cell, as for a DataTable");
+            sheet.Cell(4, 2).IsEmpty().Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task StartDataAtTheFirstRowWhenTheHeaderRowIsDisabled()
+        {
+            // Arrange
+            ReportRow[] rows = SampleRows();
+            ExcelWriter writer = new(_options with { CreateHeaderRow = false });
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(1, 1).GetText().Should().Be("anna.rossi", because: "there must be no empty row above the data");
+            sheet.LastRowUsed()!.RowNumber().Should().Be(2);
+
+            ReportRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<ReportRow>(new MemoryStream(output.ToArray()), new ExcelWorksheetReadOptions { HeaderMode = HeaderMode.NoHeader });
+            readBack.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+        }
+
+        [Theory]
+        [InlineData("https://www.remira.com/", true)]
+        [InlineData("http://intranet.remira.local/page", true)]
+        [InlineData("see ticket #1234", false)]
+        [InlineData("ftp://server/file.txt", false)]
+        public async Task TurnAbsoluteWebUrlsAndNothingElseIntoHyperlinks(string cellText, bool expectHyperlink)
+        {
+            // Arrange
+            LinkRow[] rows = [new() { Link = cellText }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            if (expectHyperlink)
+            {
+                cell.FormulaA1.Should().Be($"HYPERLINK(\"{cellText}\",\"{cellText}\")", because: "the writer represents hyperlinks as a HYPERLINK() formula, not a hyperlink relationship");
+                cell.GetFormattedString().Should().Be(cellText, because: "the link must stay readable as plain text");
+            }
+            else
+            {
+                cell.FormulaA1.Should().BeEmpty();
+                cell.GetText().Should().Be(cellText);
+            }
+        }
+
+        [Theory]
+        [InlineData(255, true)]
+        [InlineData(256, false)]
+        public async Task WriteUrlsLongerThanTheHyperlinkLimitAsPlainTextInsteadOfFailing(int urlLength, bool expectHyperlink)
+        {
+            // Arrange
+            string url = "https://www.remira.com/" + new string('a', urlLength - "https://www.remira.com/".Length);
+            LinkRow[] rows = [new() { Link = url }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.GetFormattedString().Should().Be(url);
+            if (expectHyperlink)
+            {
+                cell.FormulaA1.Should().NotBeEmpty();
+            }
+            else
+            {
+                cell.FormulaA1.Should().BeEmpty();
+            }
+        }
+
+        [Fact]
+        public async Task LeaveCellsUnstyledInsteadOfFailingWhenRowStyleExceedsTheStyleLimit()
+        {
+            // Arrange: every row asks for a different background color, far more than the 256 styles a sheet supports
+            const int rowCount = 300;
+            ExcelWriterOptions options = _options with
+            {
+                RowStyle = row => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
+            };
+            LinkRow[] rows = Enumerable.Range(0, rowCount).Select(i => new LinkRow { Link = $"row {i}" }).ToArray();
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
+            sheet.Cell(rowCount + 1, 1).GetText().Should().Be($"row {rowCount - 1}");
+            sheet.Cell(2, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
+            sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
+        }
+
+        [Fact]
+        public async Task KeepEachRowStyleOnEveryCellWhenRowStylesAlternate()
+        {
+            // Arrange: three row styles cycle (two fills and no style), so each style's cached cell styles are revisited
+            ExcelStyle styleA = new(BackgroundColor: ExcelColor.FromHex("#E0E0E0"));
+            ExcelStyle styleB = new(BackgroundColor: ExcelColor.FromHex("#DCE6F1"));
+            ExcelWriterOptions options = _options with
+            {
+                RowStyle = row => (row % 3) switch { 0 => styleA, 1 => styleB, _ => null }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            ReportRow[] rows = Enumerable.Range(0, 9).Select(i => new ReportRow { Member = $"member {i}", Date = new DateTime(2026, 3, 1), Hours = i, Note = $"note {i}" }).ToArray();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            for (int row = 2; row <= rows.Length + 1; ++row)
+            {
+                for (int column = 1; column <= 4; ++column)
+                {
+                    IXLFill fill = sheet.Cell(row, column).Style.Fill;
+
+                    switch (row % 3)
+                    {
+                        case 0:
+                            fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: $"row {row} uses style A");
+                            break;
+                        case 1:
+                            fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#DCE6F1"), because: $"row {row} uses style B");
+                            break;
+                        default:
+                            fill.PatternType.Should().Be(XLFillPatternValues.None, because: $"row {row} has no RowStyle");
+                            break;
+                    }
+                }
+            }
+        }
+
+        [Fact]
+        public async Task ApplyHeaderStyleAndRowStyleBandingWithTheHeaderOnRowOne()
+        {
+            // Arrange: HeaderStyle marks the header bold with its own fill/font color; RowStyle bands every
+            // even data row (2, 4, ...) and leaves odd rows (3, 5, ...) untouched
+            ExcelStyle headerStyle = new(BackgroundColor: ExcelColor.FromHex("#FFCC00"), FontColor: ExcelColor.FromHex("#000080"), Bold: true);
+            ExcelStyle bandStyle = new(BackgroundColor: ExcelColor.FromHex("#E0E0E0"));
+            ExcelWriterOptions options = _options with
+            {
+                HeaderStyle = headerStyle,
+                RowStyle = row => row % 2 == 0 ? bandStyle : null
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(1, 1).Style.Font.Bold.Should().BeTrue(because: "the header row carries HeaderStyle.Bold");
+            sheet.Cell(1, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#FFCC00"));
+            sheet.Cell(1, 1).Style.Font.FontColor.Color.ToArgb().Should().Be(Argb("#000080"));
+
+            sheet.Cell(2, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: "row 2 is even, so RowStyle bands it");
+            sheet.Cell(3, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().NotBe(Argb("#E0E0E0"), because: "row 3 is odd, so RowStyle returns null for it");
+        }
+
+        [Fact]
+        public async Task ColorEachHeaderCellByItsColumnWhenCellStyleIsSet()
+        {
+            // Arrange: the header row is row 1 and its values are the column names, so the callback can pick a color by name
+            List<object?[]> headerValuesSeen = [];
+            ExcelWriterOptions options = _options with
+            {
+                CellStyle = (row, column, values) =>
+                {
+                    if (row != 1)
+                    {
+                        return null;
+                    }
+
+                    headerValuesSeen.Add([.. values]);
+                    return new ExcelStyle(BackgroundColor: ExcelColor.FromHex(column == 0 ? "#2E8B57" : "#6495ED"));
+                }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(1, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#2E8B57"));
+            sheet.Cell(1, 2).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#6495ED"));
+            sheet.Cell(1, 4).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#6495ED"));
+            sheet.Cell(2, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "the callback returns null for data rows");
+            headerValuesSeen.Should().HaveCount(4).And.AllSatisfy(values => values.Should().Equal("Member", "Date", "Hours", "Note"));
+        }
+
+        [Fact]
+        public async Task ColorACellFromTheValuesOfItsRow()
+        {
+            // Arrange: Hours (column 2) is red only on the rows where it exceeds 5; the other cells of those rows stay plain
+            ExcelStyle red = new(BackgroundColor: ExcelColor.FromHex("#FF0000"));
+            ExcelWriterOptions options = _options with
+            {
+                CellStyle = (row, column, values) => row > 1 && column == 2 && (decimal)values[2]! > 5m ? red : null
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert: SampleRows() has 7.5 hours on row 2 and 4 on row 3
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(2, 3).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#FF0000"));
+            sheet.Cell(2, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "only the Hours cell is styled");
+            sheet.Cell(3, 3).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "4 hours does not exceed the threshold");
+        }
+
+        [Fact]
+        public async Task LetCellStyleOverrideRowStyleAndHeaderStyleColorsButKeepTheirFlags()
+        {
+            // Arrange: CellStyle replaces the colors of the layers below it, while Bold/Italic are OR-ed with them
+            ExcelWriterOptions options = _options with
+            {
+                HeaderStyle = new ExcelStyle(BackgroundColor: ExcelColor.FromHex("#FFCC00"), Bold: true),
+                RowStyle = row => row == 2 ? new ExcelStyle(BackgroundColor: ExcelColor.FromHex("#E0E0E0"), Italic: true) : null,
+                CellStyle = (row, column, values) => column == 0 ? new ExcelStyle(BackgroundColor: ExcelColor.FromHex("#00AA00")) : null
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(1, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#00AA00"), because: "CellStyle wins over HeaderStyle");
+            sheet.Cell(1, 1).Style.Font.Bold.Should().BeTrue(because: "HeaderStyle's Bold survives");
+            sheet.Cell(1, 2).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#FFCC00"), because: "CellStyle returns null for the other columns");
+            sheet.Cell(2, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#00AA00"), because: "CellStyle wins over RowStyle");
+            sheet.Cell(2, 1).Style.Font.Italic.Should().BeTrue(because: "RowStyle's Italic survives");
+            sheet.Cell(2, 2).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: "RowStyle still applies where CellStyle adds nothing");
+        }
+
+        [Fact]
+        public async Task LeaveCellsUnstyledInsteadOfFailingWhenCellStyleExceedsTheStyleLimit()
+        {
+            // Arrange: every row asks for a different background color, far more than the 256 styles a sheet supports
+            const int rowCount = 300;
+            ExcelWriterOptions options = _options with
+            {
+                CellStyle = (row, column, values) => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
+            };
+            LinkRow[] rows = Enumerable.Range(0, rowCount).Select(i => new LinkRow { Link = $"row {i}" }).ToArray();
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
+            sheet.Cell(2, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
+            sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
+        }
+
+        [Theory]
+        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Left, XLAlignmentHorizontalValues.Left)]
+        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Center, XLAlignmentHorizontalValues.Center)]
+        [InlineData(Hector.Excel.ExcelHorizontalAlignment.Right, XLAlignmentHorizontalValues.Right)]
+        public async Task ApplyWrapTextAndHorizontalAlignmentFromTheRowStyle(
+            Hector.Excel.ExcelHorizontalAlignment alignment,
+            XLAlignmentHorizontalValues expected)
+        {
+            // Arrange: only row 2 carries the style, so row 3 proves the settings do not leak
+            ExcelStyle style = new(WrapText: true, HorizontalAlignment: alignment);
+            ExcelWriterOptions options = _options with { RowStyle = row => row == 2 ? style : null };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).Style.Alignment.WrapText.Should().BeTrue();
+            sheet.Cell(2, 1).Style.Alignment.Horizontal.Should().Be(expected);
+            sheet.Cell(3, 1).Style.Alignment.WrapText.Should().BeFalse();
+            sheet.Cell(3, 1).Style.Alignment.Horizontal.Should().Be(XLAlignmentHorizontalValues.General);
+        }
+
+        [Fact]
+        public async Task MergeWrapTextAndAlignmentOfTheHeaderAndRowOneStyles()
+        {
+            // Arrange: the header wraps and centers; RowStyle(1) right-aligns, which wins, while wrapping is kept
+            ExcelWriterOptions options = _options with
+            {
+                HeaderStyle = new ExcelStyle(WrapText: true, HorizontalAlignment: Hector.Excel.ExcelHorizontalAlignment.Center),
+                RowStyle = row => row == 1 ? new ExcelStyle(HorizontalAlignment: Hector.Excel.ExcelHorizontalAlignment.Right) : null
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell header = package.Worksheet(1).Cell(1, 1);
+            header.Style.Alignment.WrapText.Should().BeTrue();
+            header.Style.Alignment.Horizontal.Should().Be(XLAlignmentHorizontalValues.Right);
+        }
+
+        [Theory]
+        [InlineData(typeof(byte))]
+        [InlineData(typeof(sbyte))]
+        [InlineData(typeof(short))]
+        [InlineData(typeof(ushort))]
+        [InlineData(typeof(int))]
+        [InlineData(typeof(uint))]
+        [InlineData(typeof(long))]
+        [InlineData(typeof(ulong))]
+        public async Task ApplyTheIntegerGroupingFormatToEveryIntegralTypeWhenFormatIntegerValuesIsEnabled(Type integerType)
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with { FormatIntegerValues = true };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            DataTable table = new();
+            table.Columns.Add("Value", integerType);
+            table.Rows.Add(Convert.ChangeType(1, integerType));
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0");
+        }
+
+        [Fact]
+        public async Task LetAnExplicitTypeFormatOverrideTheIntegerGroupingFlag()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                FormatIntegerValues = true,
+                TypeFormatMap = new Dictionary<Type, string> { [typeof(int)] = "0000" }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            CountRow[] rows = [new() { Count = 1234567 }];
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).Style.NumberFormat.Format.Should().Be("0000");
+        }
+
+        [Fact]
+        public async Task MergeARowStyleAndACustomNumberFormatIntoTheSameCellStyle()
+        {
+            // Arrange: row 2 is banded by RowStyle *and* its Hours column carries a custom TypeFormatMap format -
+            // both effects must land on the same written cell, proving the two inputs merge into one cell style
+            ExcelStyle bandStyle = new(BackgroundColor: ExcelColor.FromHex("#CCFFCC"));
+            ExcelWriterOptions options = _options with
+            {
+                RowStyle = row => row == 2 ? bandStyle : null,
+                TypeFormatMap = new Dictionary<Type, string> { { typeof(decimal), "0.0000" } }
+            };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 3);
+            cell.Style.NumberFormat.Format.Should().Be("0.0000");
+            cell.Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#CCFFCC"));
+        }
+
+        [Fact]
+        public async Task LeaveUrlShapedTextAsPlainTextWhenHyperlinkDetectionIsDisabled()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with { DetectHyperlinks = false };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+            LinkRow[] rows = [new() { Link = "https://www.remira.com/" }];
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.FormulaA1.Should().BeEmpty();
+            cell.GetText().Should().Be("https://www.remira.com/");
+        }
+
+        [Fact]
+        public async Task RoundTripDataThroughTheStreamingApiAndTheReader()
+        {
+            // Arrange
+            ReportRow[] rows = SampleRows();
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows.ToAsyncEnumerable(), output);
+            ReportRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<ReportRow>(new MemoryStream(output.ToArray()));
+
+            // Assert
+            readBack.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+        }
+
+        [Fact]
+        public async Task RoundTripDataThroughTheUntypedStreamingApiAndTheReader()
+        {
+            // Arrange
+            ReportRow[] rows = SampleRows();
+            object?[][] untypedRows = [.. rows.Select(r => new object?[] { r.Member, r.Date, r.Hours, r.Note })];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Member", "Date", "Hours", "Note"], UntypedRows(untypedRows), output);
+            ReportRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<ReportRow>(new MemoryStream(output.ToArray()));
+
+            // Assert
+            readBack.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+        }
+
+        [Theory]
+        [InlineData(AutoFitMode.None)]
+        [InlineData(AutoFitMode.Sample)]
+        [InlineData(AutoFitMode.Exact)]
+        public async Task WriteEveryRowWhenTheProducerReusesOneArrayForEveryRow(AutoFitMode mode)
+        {
+            // Arrange: Sample buffers rows and Exact writes a temp file first, so both would show a writer that kept the array instead of converting it
+            ExcelWriter writer = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: mode) });
+            using MemoryStream output = new();
+
+            async IAsyncEnumerable<object?[]> ReusedBuffer()
+            {
+                object?[] buffer = new object?[2];
+                (string Text, int Number)[] values = [("a", 1), ("b", 2), ("c", 3)];
+
+                foreach ((string text, int number) in values)
+                {
+                    await Task.Yield();
+                    buffer[0] = text;
+                    buffer[1] = number;
+                    yield return buffer;
+                }
+            }
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Text", "Number"], ReusedBuffer(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).GetText().Should().Be("a");
+            sheet.Cell(2, 2).GetValue<int>().Should().Be(1);
+            sheet.Cell(3, 1).GetText().Should().Be("b");
+            sheet.Cell(3, 2).GetValue<int>().Should().Be(2);
+            sheet.Cell(4, 1).GetText().Should().Be("c");
+            sheet.Cell(4, 2).GetValue<int>().Should().Be(3);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("Bad/Name")]
+        [InlineData("Bad[Name]")]
+        [InlineData("Bad:Name")]
+        [InlineData("Bad\\Name")]
+        [InlineData("Bad?Name")]
+        [InlineData("Bad*Name")]
+        [InlineData("'Name")]
+        [InlineData("Name'")]
+        [InlineData("History")]
+        [InlineData("history")]
+        [InlineData("ThisSheetNameIsLongerThanThirtyOneCharacters")]
+        public async Task RejectASheetNameExcelWouldNotOpen(string sheetName)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync(sheetName, SampleRows(), output);
+
+            // Assert
+            (await writing.Should().ThrowAsync<ArgumentException>()).Which.ParamName.Should().Be("sheetName");
+        }
+
+        [Fact]
+        public async Task RejectACellLongerThanTheExcelLimit()
+        {
+            // Arrange
+            ReportRow[] rows = [new() { Member = new string('x', 32_768), Date = new DateTime(2026, 3, 15), Hours = 1m, Note = "after" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            (await writing.Should().ThrowAsync<InvalidOperationException>())
+                .WithMessage("*'Member'*row 2*32768*");
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        public async Task RejectAnUntypedRowWhoseLengthDiffersFromTheColumns(int length)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+            object?[] row = Enumerable.Repeat<object?>("x", length).ToArray();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", ["A", "B"], UntypedRows(row), output);
+
+            // Assert
+            await writing.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{length} values*2 columns*");
+        }
+
+        [Fact]
+        public async Task WriteACellOfExactlyTheExcelLimit()
+        {
+            // Arrange
+            const int ExcelCellLimit = 32_767;
+            ReportRow[] rows = [new() { Member = new string('x', ExcelCellLimit), Date = new DateTime(2026, 3, 15), Hours = 1m, Note = "after" }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(2, 1).GetText().Length.Should().Be(ExcelCellLimit);
+            sheet.Cell(2, 4).GetText().Should().Be("after");
+        }
+
+        [Fact]
+        public async Task WriteOnlyTheHeaderWhenTheSourceIsEmpty()
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", Array.Empty<ReportRow>(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(1, 1).GetText().Should().Be("Member");
+            sheet.LastRowUsed()!.RowNumber().Should().Be(1);
+        }
+
+        [Fact]
+        public async Task WriteOnlyTheGivenColumnNamesWhenAnUntypedSourceIsEmpty()
+        {
+            // Arrange: the header does not come from a type for this source, so it must still be written when no row ever arrives
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Member", "Hours"], UntypedRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(1, 1).GetText().Should().Be("Member");
+            sheet.Cell(1, 2).GetText().Should().Be("Hours");
+            sheet.LastRowUsed()!.RowNumber().Should().Be(1);
+        }
+
+        [Fact]
+        public async Task WriteAnEmptyWorksheetWhenTheSourceIsEmptyAndThereIsNoHeader()
+        {
+            // Arrange
+            ExcelWriter writer = new(_options with { CreateHeaderRow = false });
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", Array.Empty<ReportRow>(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).IsEmpty().Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task WriteTheAuthorTitleAndSubjectAsDocumentProperties()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with { Subject = "Monthly hours" };
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Properties.Author.Should().Be(options.Author);
+            package.Properties.Title.Should().Be(options.Title);
+            package.Properties.Subject.Should().Be("Monthly hours");
+        }
+    }
+
+#nullable disable
+
+    public class ReportRow
+    {
+        public string Member { get; set; }
+        public DateTime Date { get; set; }
+        public decimal Hours { get; set; }
+        public string Note { get; set; }
+    }
+
+    public class AttributedWriteRow
+    {
+        [ExcelField(5)]
+        public int Id { get; set; }
+
+        [ExcelField("Codice", Order = 1)]
+        public string Code { get; set; }
+
+        [ExcelField("Name")]
+        public string Name { get; set; }
+
+        public string Internal { get; set; }
+    }
+
+    public class DuplicateOrderWriteRow
+    {
+        [ExcelField(2)]
+        public int First { get; set; }
+
+        [ExcelField(2)]
+        public string Second { get; set; }
+    }
+
+    public class LinkRow
+    {
+        public string Link { get; set; }
+    }
+
+    public class CountRow
+    {
+        public int Count { get; set; }
+    }
+}

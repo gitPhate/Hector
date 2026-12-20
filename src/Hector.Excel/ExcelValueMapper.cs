@@ -1,0 +1,113 @@
+using SpreadCheetah;
+using SpreadCheetah.Styling;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Hector.Excel
+{
+    internal static class ExcelValueMapper
+    {
+        public static string? GetNumberFormat(Type declaredType, IReadOnlyDictionary<Type, string> typeFormatMap)
+        {
+            if (typeFormatMap.TryGetValue(declaredType, out string? format))
+            {
+                return format;
+            }
+
+            Type? underlyingType = Nullable.GetUnderlyingType(declaredType);
+            return underlyingType is not null && typeFormatMap.TryGetValue(underlyingType, out string? underlyingFormat)
+                ? underlyingFormat
+                : null;
+        }
+
+        // SpreadCheetah rejects hyperlink friendly names longer than this (the cell text is used as friendly name).
+        private const int MaxHyperlinkFriendlyNameLength = 255;
+
+        // Excel's hard limit on the text of a single cell; a longer cell makes the file unreadable.
+        public const int MaxCellTextLength = 32767;
+
+        public static void EnsureCellTextFits(string? text, string columnName, int rowNumber)
+        {
+            if (text is not null && text.Length > MaxCellTextLength)
+            {
+                throw new InvalidOperationException(
+                    $"Cell text in column '{columnName}', row {rowNumber} is {text.Length} characters long; Excel allows at most {MaxCellTextLength}.");
+            }
+        }
+
+        public static bool TryGetHyperlink(object? value, out Uri? uri)
+        {
+            if (value is string text
+                && text.Length <= MaxHyperlinkFriendlyNameLength
+                && (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                && Uri.TryCreate(text, UriKind.Absolute, out Uri? parsed)
+                && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+            {
+                uri = parsed;
+                return true;
+            }
+
+            uri = null;
+            return false;
+        }
+
+        public static Cell ToHyperlinkCell(string text, Uri uri, StyleId? styleId) =>
+            new(Formula.Hyperlink(uri, text), text, styleId);
+
+        public static Cell ToCell(object? value, StyleId? styleId)
+        {
+            switch (value)
+            {
+                case null:
+                case DBNull:
+                    return new Cell((string?)null, styleId);
+                case string s:
+                    return new Cell(s, styleId);
+                case int i:
+                    return new Cell(i, styleId);
+                case long l:
+                    return new Cell(l, styleId);
+                case float f:
+                    return new Cell(f, styleId);
+                case double d:
+                    return new Cell(d, styleId);
+                case decimal m:
+                    return new Cell(m, styleId);
+                case bool b:
+                    return new Cell(b, styleId);
+                case DateTime dt:
+                    return new Cell(dt, styleId);
+#if NET6_0_OR_GREATER
+                case DateOnly date:
+                    return new Cell(date.ToDateTime(TimeOnly.MinValue), styleId);
+                case TimeOnly time:
+                    // Excel stores a time of day as the fraction of a day
+                    return new Cell(time.ToTimeSpan().TotalDays, styleId);
+#endif
+                case short sh:
+                    return new Cell((int)sh, styleId);
+                case byte by:
+                    return new Cell((int)by, styleId);
+                case sbyte sb:
+                    return new Cell((int)sb, styleId);
+                case uint ui:
+                    return new Cell((long)ui, styleId);
+                case ulong ul:
+                    return new Cell((decimal)ul, styleId);
+                case Enum e:
+                    return new Cell(e.ToString(), styleId);
+                case Guid g:
+                    return new Cell(g.ToString(), styleId);
+                case TimeSpan ts:
+                    return new Cell(ts.ToString(null, CultureInfo.InvariantCulture), styleId);
+                case DateTimeOffset dto:
+                    return new Cell(dto.ToString(null, CultureInfo.InvariantCulture), styleId);
+                case char c:
+                    return new Cell(c.ToString(), styleId);
+                default:
+                    return new Cell(Convert.ToString(value, CultureInfo.InvariantCulture), styleId);
+            }
+        }
+    }
+}
