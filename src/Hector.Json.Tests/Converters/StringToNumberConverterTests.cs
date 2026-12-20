@@ -76,6 +76,64 @@ namespace Hector.Json.Tests.Converters
             result.Should().Be(expected);
         }
 
+        // Read: failure paths
+
+        [Theory]
+        [InlineData("\"abc\"")]
+        [InlineData("\"\"")]
+        [InlineData("\"1,5\"")]
+        public void Read_NonNumericString_ThrowsJsonExceptionWithFormatExceptionInner(string json)
+        {
+            Action act = () => Read<StringToInt32Converter, int>(json);
+
+            act.Should().Throw<JsonException>().WithInnerException<FormatException>();
+        }
+
+        [Theory]
+        [InlineData("40000")]
+        [InlineData("\"40000\"")]
+        [InlineData("-40000")]
+        public void Read_Int16_ValueOutOfRange_ThrowsJsonExceptionWithOverflowExceptionInner(string json)
+        {
+            Action act = () => Read<StringToInt16Converter, short>(json);
+
+            act.Should().Throw<JsonException>().WithInnerException<OverflowException>();
+        }
+
+        [Theory]
+        [InlineData("2147483648")]
+        [InlineData("\"2147483648\"")]
+        [InlineData("-2147483649")]
+        public void Read_Int32_ValueOutOfRange_ThrowsJsonExceptionWithOverflowExceptionInner(string json)
+        {
+            Action act = () => Read<StringToInt32Converter, int>(json);
+
+            act.Should().Throw<JsonException>().WithInnerException<OverflowException>();
+        }
+
+        [Theory]
+        [InlineData("\"9223372036854775808\"")]
+        [InlineData("\"-9223372036854775809\"")]
+        public void Read_Int64_ValueOutOfRange_ThrowsJsonExceptionWithOverflowExceptionInner(string json)
+        {
+            Action act = () => Read<StringToInt64Converter, long>(json);
+
+            act.Should().Throw<JsonException>().WithInnerException<OverflowException>();
+        }
+
+        [Theory]
+        [InlineData("null")]
+        [InlineData("true")]
+        [InlineData("false")]
+        [InlineData("{}")]
+        [InlineData("[1]")]
+        public void Read_UnsupportedToken_ThrowsJsonException(string json)
+        {
+            Action act = () => Read<StringToInt32Converter, int>(json);
+
+            act.Should().Throw<JsonException>();
+        }
+
         // Write
 
         [Theory]

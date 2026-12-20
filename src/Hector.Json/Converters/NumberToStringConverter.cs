@@ -11,7 +11,7 @@ namespace Hector.Json.Converters
             {
                 JsonTokenType.Number => reader.GetRawNumberText(),
                 JsonTokenType.String => reader.GetString(),
-                _ => throw new NotSupportedException($"Cannot handle the current value")
+                _ => throw new JsonException($"Cannot read a {reader.TokenType} token as a string.")
             };
 
         public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)

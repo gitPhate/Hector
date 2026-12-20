@@ -92,6 +92,20 @@ namespace Hector.Json.Tests.Converters
             result.Should().BeNull();
         }
 
+        // Read: failure paths
+
+        [Theory]
+        [InlineData("true")]
+        [InlineData("false")]
+        [InlineData("{}")]
+        [InlineData("[1]")]
+        public void Read_UnsupportedToken_ThrowsJsonException(string json)
+        {
+            Action act = () => Read(json);
+
+            act.Should().Throw<JsonException>();
+        }
+
         // Write
 
         [Fact]

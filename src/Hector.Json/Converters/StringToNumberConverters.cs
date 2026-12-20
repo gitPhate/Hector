@@ -18,13 +18,24 @@ namespace Hector.Json.Converters
 
     public abstract class StringToNumberConverter<T> : JsonConverter<T> where T : struct
     {
-        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            reader.TokenType switch
+        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            object text = reader.TokenType switch
             {
-                JsonTokenType.Number => GetRawNumberValue(reader).ConvertTo<T>(),
-                JsonTokenType.String => (reader.GetString() ?? string.Empty).ConvertTo<T>(),
-                _ => throw new NotSupportedException($"Cannot handle the current value")
+                JsonTokenType.Number => GetRawNumberValue(reader),
+                JsonTokenType.String => reader.GetString() ?? string.Empty,
+                _ => throw new JsonException($"Cannot read a {reader.TokenType} token as {typeof(T).Name}.")
             };
+
+            try
+            {
+                return text.ConvertTo<T>();
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            {
+                throw new JsonException($"Cannot convert the JSON value to {typeof(T).Name}.", ex);
+            }
+        }
 
         public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
         {
