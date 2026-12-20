@@ -39,6 +39,12 @@ namespace Hector.IO
 
         public static async Task<ProcessResult> RunUserInteractiveProcessAsync(string application, string commandLine, string? workingDirectory, string[]? stdInCmdList = null, int? timeoutInMs = null)
         {
+            // A shell-executed process cannot have its input redirected, so commands for stdin can never be delivered
+            if (stdInCmdList is { Length: > 0 })
+            {
+                throw new ArgumentException("Commands on standard input are not supported for a user interactive process.", nameof(stdInCmdList));
+            }
+
             ProcessStartInfo startInfo = new()
             {
                 FileName = application,

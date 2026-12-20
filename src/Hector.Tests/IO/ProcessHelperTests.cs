@@ -17,6 +17,14 @@ namespace Hector.Tests.IO
         public void Dispose() => Directory.Delete(_tempDir, recursive: true);
 
         [Fact]
+        public async Task RunUserInteractiveProcessAsync_StdInCommands_ThrowsArgumentException()
+        {
+            Func<Task> act = () => ProcessHelper.RunUserInteractiveProcessAsync("cmd.exe", "/c exit", _tempDir, stdInCmdList: new[] { "exit" });
+
+            (await act.Should().ThrowAsync<ArgumentException>()).WithParameterName("stdInCmdList");
+        }
+
+        [Fact]
         public async Task RunAsync_EchoCommand_ReturnsOutputAndNoError()
         {
             ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c echo lol");
