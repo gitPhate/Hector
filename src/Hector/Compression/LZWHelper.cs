@@ -10,6 +10,11 @@ namespace Hector.Compression
     {
         public static byte[] Compress(string input)
         {
+            if (input.Length == 0)
+            {
+                return [];
+            }
+
             LZWHelper lzw = new();
             int[] output = lzw.CompressString(input);
             return lzw.OutputToBytes(output);
@@ -17,6 +22,11 @@ namespace Hector.Compression
 
         public static string Decompress(byte[] input)
         {
+            if (input.Length == 0)
+            {
+                return string.Empty;
+            }
+
             LZWHelper lzw = new();
             int[] output = lzw.BytesToOutput(input);
             string str = lzw.DecompressString(output);
