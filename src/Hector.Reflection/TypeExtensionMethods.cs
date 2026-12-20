@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
@@ -42,7 +43,15 @@ namespace Hector.Reflection
             return false;
         }
 
-        public static bool IsNumericType(this Type? type) => (uint)(Type.GetTypeCode(type) - 4) <= 11u;
+        public static bool IsNumericType(this Type? type)
+        {
+            if (type is null)
+            {
+                return false;
+            }
+
+            return (uint)(Type.GetTypeCode(type.GetNonNullableType()) - 4) <= 11u;
+        }
 
         public static bool IsTupleType(this Type type)
         {
@@ -86,55 +95,20 @@ namespace Hector.Reflection
             return true;
         }
 
-        private static bool IsTupleOfSimpleTypes(this Type type)
-        {
-            Type[] typeArguments = type.GenericTypeArguments;
-
-            return
-                typeArguments.All(x => x.IsSimpleType())
-                && type.IsTupleType();
-        }
-
-        private static bool IsValueTupleOfSimpleTypes(this Type type)
-        {
-            Type[] typeArguments = type.GenericTypeArguments;
-
-            return
-                typeArguments.All(x => x.IsSimpleType())
-                && type.IsValueTupleType();
-        }
-
-        private static bool IsTupleOfMixedTypes(this Type type)
-        {
-            Type[] typeArguments = type.GenericTypeArguments;
-
-            return
-                type.IsTupleType()
-                && typeArguments.Any(x => x.IsSimpleType())
-                && typeArguments.Any(x => !x.IsSimpleType());
-        }
-
-        private static bool IsValueTupleOfMixedTypes(Type type)
-        {
-            Type[] typeArguments = type.GenericTypeArguments;
-
-            return
-                type.IsValueTupleType()
-                && typeArguments.Any(x => x.IsSimpleType())
-                && typeArguments.Any(x => !x.IsSimpleType());
-        }
-
-        private static bool IsTupleOrValueTupleOfComplexTypes(Type type)
-        {
-            Type[] typeArguments = type.GenericTypeArguments;
-
-            return
-                (type.IsTupleType() || type.IsValueTupleType())
-                && typeArguments.All(x => !x.IsSimpleType());
-        }
-
         public static bool IsDictionaryType(this Type type) =>
-            type.IsDerivedType<IDictionary>();
+            type.IsDerivedType<IDictionary>()
+            || type.GetInterfaces().Append(type).Any(IsGenericDictionaryInterface);
+
+        private static bool IsGenericDictionaryInterface(Type type)
+        {
+            if (!type.IsInterface || !type.IsGenericType)
+            {
+                return false;
+            }
+
+            Type definition = type.GetGenericTypeDefinition();
+            return definition == typeof(IDictionary<,>) || definition == typeof(IReadOnlyDictionary<,>);
+        }
 
         public static bool IsDerivedType<T>(this Type type) =>
             typeof(T).IsAssignableFrom(type);
