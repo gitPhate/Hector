@@ -169,6 +169,12 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
+        public void AsArray_SizeZero_ReturnsEmptyArray()
+        {
+            7.AsArray(0).Should().BeEmpty();
+        }
+
+        [Fact]
         public void AsArrayOrNull_NullAndValue_ReturnsNullOrSingleItemArray()
         {
             ((int?)null).AsArrayOrNull().Should().BeNull();

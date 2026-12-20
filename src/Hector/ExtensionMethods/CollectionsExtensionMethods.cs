@@ -66,7 +66,12 @@ namespace Hector
         public static T[] AsArray<T>(this T item, int size = 1, bool setValueInAll = false)
         {
             T[] array = new T[size];
-            array[0] = item;
+
+            if (size > 0)
+            {
+                array[0] = item;
+            }
+
             for (int i = 1; i < size && setValueInAll; ++i)
             {
                 array[i] = item;

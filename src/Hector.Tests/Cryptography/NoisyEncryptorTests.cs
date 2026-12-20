@@ -30,7 +30,7 @@ namespace Hector.Tests.Cryptography
         }
 
         [Fact]
-        public void Encode_WithNoise_AddsSymbolsWithoutBreakingDecode()
+        public void Encode_WithNoise_AddsSymbolsBeyondOnePerBit()
         {
             string encoded = NoisyEncryptor.Encode(new string('x', 200), 100);
 

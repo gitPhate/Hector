@@ -98,45 +98,44 @@ namespace Hector.Tests.ExtensionMethods
 
         [Theory]
         [InlineData("123", typeof(byte), (byte)123)]
-        [InlineData("abc", typeof(byte), null)]
-        [InlineData("256", typeof(byte), null)]
         [InlineData("  -123.45  ", typeof(decimal), -123.45)]
-        [InlineData("abc", typeof(decimal), null)]
         [InlineData("-9999.99", typeof(double), -9999.99)]
-        [InlineData("abc", typeof(double), null)]
         [InlineData("123", typeof(short), (short)123)]
-        [InlineData("abc", typeof(short), null)]
         [InlineData("123", typeof(int), 123)]
-        [InlineData("abc", typeof(int), null)]
         [InlineData("123", typeof(long), 123L)]
-        [InlineData("abc", typeof(long), null)]
         [InlineData("123", typeof(sbyte), (sbyte)123)]
-        [InlineData("abc", typeof(sbyte), null)]
         [InlineData("-9999.99", typeof(float), -9999.99f)]
-        [InlineData("abc", typeof(float), null)]
         [InlineData("123", typeof(ushort), (ushort)123)]
-        [InlineData("abc", typeof(ushort), null)]
         [InlineData("123", typeof(uint), 123U)]
-        [InlineData("abc", typeof(uint), null)]
         [InlineData("123", typeof(ulong), 123UL)]
-        [InlineData("abc", typeof(ulong), null)]
-        [InlineData("123", typeof(string), null)]
         [InlineData("1,234.56", typeof(double), 1234.56)]
         [InlineData("(123.45)", typeof(decimal), -123.45)]
-        [InlineData("", typeof(int), null)]
-        [InlineData(null, typeof(int), null)]
-        public void ToNumber_InputAndType_ReturnsParsedValueOrNull(string? input, Type type, object? expected)
+        public void ToNumber_ValidInput_ReturnsParsedValue(string input, Type type, object expected)
         {
             object? result = input.ToNumber(type);
 
-            if (expected is null)
-            {
-                result.Should().BeNull();
-            }
-            else
-            {
-                result.Should().BeOfType(type).And.Be(Convert.ChangeType(expected, type, CultureInfo.InvariantCulture));
-            }
+            result.Should().BeOfType(type).And.Be(Convert.ChangeType(expected, type, CultureInfo.InvariantCulture));
+        }
+
+        [Theory]
+        [InlineData("abc", typeof(byte))]
+        [InlineData("256", typeof(byte))]
+        [InlineData("abc", typeof(decimal))]
+        [InlineData("abc", typeof(double))]
+        [InlineData("abc", typeof(short))]
+        [InlineData("abc", typeof(int))]
+        [InlineData("abc", typeof(long))]
+        [InlineData("abc", typeof(sbyte))]
+        [InlineData("abc", typeof(float))]
+        [InlineData("abc", typeof(ushort))]
+        [InlineData("abc", typeof(uint))]
+        [InlineData("abc", typeof(ulong))]
+        [InlineData("123", typeof(string))]
+        [InlineData("", typeof(int))]
+        [InlineData(null, typeof(int))]
+        public void ToNumber_InvalidOrMissingInput_ReturnsNull(string? input, Type type)
+        {
+            input.ToNumber(type).Should().BeNull();
         }
 
         [Fact]

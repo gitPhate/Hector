@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -45,6 +46,16 @@ namespace Hector.Tests.ExtensionMethods
             IEnumerable<int> results = await tasks!.WhenAllAsync();
 
             results.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task WhenAllAsync_FaultedTask_ThrowsItsException()
+        {
+            Task<int>[] tasks = [Task.FromResult(1), Task.FromException<int>(new InvalidOperationException("boom"))];
+
+            Func<Task> act = async () => await tasks.WhenAllAsync();
+
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("boom");
         }
     }
 }

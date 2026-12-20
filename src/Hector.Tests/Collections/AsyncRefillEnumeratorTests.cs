@@ -41,7 +41,7 @@ namespace Hector.Tests.Collections
         }
 
         [Fact]
-        public async Task GetNextValueAsync_FactoryReceivesWindowSize()
+        public async Task GetNextValueAsync_Called_PassesWindowSizeToFactory()
         {
             int? receivedWindowSize = null;
             AsyncRefillEnumerator<int> enumerator = new(n =>
