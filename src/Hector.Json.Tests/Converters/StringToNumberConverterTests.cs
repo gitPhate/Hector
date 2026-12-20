@@ -1,0 +1,111 @@
+using System;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Hector.Json.Converters;
+
+namespace Hector.Json.Tests.Converters
+{
+    public class StringToNumberConverterTests
+    {
+        private static T Read<TConverter, T>(string json)
+            where TConverter : StringToNumberConverter<T>, new()
+            where T : struct
+        {
+            Utf8JsonReader reader = new(Encoding.UTF8.GetBytes(json));
+            reader.Read();
+            return new TConverter().Read(ref reader, typeof(T), new JsonSerializerOptions());
+        }
+
+        private static string Write<TConverter, T>(T value)
+            where TConverter : StringToNumberConverter<T>, new()
+            where T : struct
+        {
+            JsonSerializerOptions options = new() { Converters = { new TConverter() } };
+            return JsonSerializer.Serialize(value, options);
+        }
+
+        // Read: Int16
+
+        [Theory]
+        [InlineData("42", 42)]
+        [InlineData("-7", -7)]
+        [InlineData("32767", short.MaxValue)]
+        [InlineData("-32768", short.MinValue)]
+        [InlineData("\"42\"", 42)]
+        [InlineData("\"-7\"", -7)]
+        [InlineData("\"32767\"", short.MaxValue)]
+        public void Read_Int16_NumberOrNumericString_ReturnsValue(string json, short expected)
+        {
+            short result = Read<StringToInt16Converter, short>(json);
+
+            result.Should().Be(expected);
+        }
+
+        // Read: Int32
+
+        [Theory]
+        [InlineData("42", 42)]
+        [InlineData("-7", -7)]
+        [InlineData("2147483647", int.MaxValue)]
+        [InlineData("-2147483648", int.MinValue)]
+        [InlineData("\"42\"", 42)]
+        [InlineData("\"-7\"", -7)]
+        [InlineData("\"2147483647\"", int.MaxValue)]
+        public void Read_Int32_NumberOrNumericString_ReturnsValue(string json, int expected)
+        {
+            int result = Read<StringToInt32Converter, int>(json);
+
+            result.Should().Be(expected);
+        }
+
+        // Read: Int64
+
+        [Theory]
+        [InlineData("42", 42L)]
+        [InlineData("-7", -7L)]
+        [InlineData("2147483648", 2147483648L)]
+        [InlineData("9223372036854775807", long.MaxValue)]
+        [InlineData("-9223372036854775808", long.MinValue)]
+        [InlineData("\"42\"", 42L)]
+        [InlineData("\"9223372036854775807\"", long.MaxValue)]
+        public void Read_Int64_NumberOrNumericString_ReturnsValue(string json, long expected)
+        {
+            long result = Read<StringToInt64Converter, long>(json);
+
+            result.Should().Be(expected);
+        }
+
+        // Write
+
+        [Theory]
+        [InlineData((short)42, "42")]
+        [InlineData((short)-42, "-42")]
+        public void Write_Int16_WritesUnquotedNumber(short value, string expected)
+        {
+            string json = Write<StringToInt16Converter, short>(value);
+
+            json.Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData(42, "42")]
+        [InlineData(-42, "-42")]
+        public void Write_Int32_WritesUnquotedNumber(int value, string expected)
+        {
+            string json = Write<StringToInt32Converter, int>(value);
+
+            json.Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData(9223372036854775807L, "9223372036854775807")]
+        [InlineData(-9223372036854775808L, "-9223372036854775808")]
+        public void Write_Int64_WritesUnquotedNumber(long value, string expected)
+        {
+            string json = Write<StringToInt64Converter, long>(value);
+
+            json.Should().Be(expected);
+        }
+    }
+}
