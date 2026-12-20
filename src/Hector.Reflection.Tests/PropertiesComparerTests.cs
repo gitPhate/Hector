@@ -6,18 +6,205 @@ namespace Hector.Reflection.Tests
 {
     public class PropertiesComparerTests
     {
-        [Fact]
-        public void CompareProperties_SameValuesWithExclusion_ReturnsTrue()
+        private class Basic
         {
-            DateTime date = new(2024, 5, 17);
-            Entity obj = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = date };
-            Entity2 obj2 = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = date };
+            public int Id { get; set; }
+            public string? Name { get; set; }
+        }
 
-            bool equals = PropertiesComparer.CompareProperties(obj, obj2);
-            equals.Should().BeTrue();
+        private class BasicWithExtra
+        {
+            public int Id { get; set; }
+            public string? Name { get; set; }
+            public string? Extra { get; set; }
+        }
 
-            equals = PropertiesComparer.CompareProperties(obj, obj2, ["Dosage", "Drug"]);
-            equals.Should().BeTrue();
+        private class NullableCount
+        {
+            public int? Count { get; set; }
+        }
+
+        private class PlainCount
+        {
+            public int Count { get; set; }
+        }
+
+        private class TextCount
+        {
+            public string? Count { get; set; }
+        }
+
+        private static readonly DateTime SampleDate = new(2024, 5, 17);
+
+        [Fact]
+        public void CompareProperties_SameValues_ReturnsTrue()
+        {
+            Entity obj = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = SampleDate };
+            Entity2 obj2 = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = SampleDate };
+
+            PropertiesComparer.CompareProperties(obj, obj2).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_DifferentValues_ReturnsFalse()
+        {
+            Entity obj = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = SampleDate };
+            Entity2 obj2 = new() { Dosage = 50, Drug = "Drug A", Diagnosis = "Problem Z", Date = SampleDate };
+
+            PropertiesComparer.CompareProperties(obj, obj2).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_NullPropertyOnOneSide_ReturnsFalse()
+        {
+            Entity obj = new() { Dosage = 50, Drug = "Drug Z" };
+            Entity2 obj2 = new() { Dosage = 50, Drug = null };
+
+            PropertiesComparer.CompareProperties(obj, obj2).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_NullPropertyOnBothSides_ReturnsTrue()
+        {
+            Entity obj = new() { Dosage = 50, Drug = null };
+            Entity2 obj2 = new() { Dosage = 50, Drug = null };
+
+            PropertiesComparer.CompareProperties(obj, obj2).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_DifferentPropertyTypes_ReturnsFalse()
+        {
+            PlainCount obj = new() { Count = 5 };
+            TextCount obj2 = new() { Count = "5" };
+
+            PropertiesComparer.CompareProperties(obj, obj2).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_FirstNull_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<Basic, Basic>(null!, new Basic()).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_SecondNull_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<Basic, Basic>(new Basic(), null!).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_BothNull_ReturnsTrue() =>
+            PropertiesComparer.CompareProperties<Basic, Basic>(null!, null!).Should().BeTrue();
+
+        [Fact]
+        public void CompareProperties_OrderedPropertiesWithSameValues_ReturnsTrue()
+        {
+            Basic obj = new() { Id = 1, Name = "a" };
+            Basic obj2 = new() { Id = 1, Name = "a" };
+
+            PropertiesComparer.CompareProperties(obj, obj2, [nameof(Basic.Id)]).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_DifferenceOutsideOrderedProperties_IsIgnored()
+        {
+            Basic obj = new() { Id = 1, Name = "a" };
+            Basic obj2 = new() { Id = 1, Name = "b" };
+
+            PropertiesComparer.CompareProperties(obj, obj2, [nameof(Basic.Id)]).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_DifferenceInsideOrderedProperties_ReturnsFalse()
+        {
+            Basic obj = new() { Id = 1, Name = "a" };
+            Basic obj2 = new() { Id = 1, Name = "b" };
+
+            PropertiesComparer.CompareProperties(obj, obj2, [nameof(Basic.Id), nameof(Basic.Name)]).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_NullableAgainstPlainWithUnderlyingTypes_ComparesValues()
+        {
+            NullableCount obj = new() { Count = 5 };
+            PlainCount obj2 = new() { Count = 5 };
+
+            PropertiesComparer.CompareProperties(obj, obj2).Should().BeTrue();
+            PropertiesComparer.CompareProperties(obj2, obj).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_NullableAgainstPlainWithUnderlyingTypes_ReturnsFalseForDifferentValues()
+        {
+            NullableCount obj = new() { Count = 5 };
+            PlainCount obj2 = new() { Count = 6 };
+
+            PropertiesComparer.CompareProperties(obj, obj2).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_NullableAgainstPlainWithoutUnderlyingTypes_ReturnsFalse()
+        {
+            NullableCount obj = new() { Count = 5 };
+            PlainCount obj2 = new() { Count = 5 };
+
+            PropertiesComparer.CompareProperties(obj, obj2, useUnderlyingTypeForNullables: false).Should().BeFalse();
+            PropertiesComparer.CompareProperties(obj2, obj, useUnderlyingTypeForNullables: false).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_SameNullableTypeWithoutUnderlyingTypes_ComparesValues()
+        {
+            NullableCount obj = new() { Count = 5 };
+            NullableCount obj2 = new() { Count = 5 };
+
+            PropertiesComparer.CompareProperties(obj, obj2, useUnderlyingTypeForNullables: false).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_ExtraPropertyOnFirstType_ReturnsFalse()
+        {
+            BasicWithExtra obj = new() { Id = 1, Name = "a" };
+            Basic obj2 = new() { Id = 1, Name = "a" };
+
+            PropertiesComparer.CompareProperties(obj, obj2).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_ExtraPropertyOnSecondType_ReturnsFalse()
+        {
+            Basic obj = new() { Id = 1, Name = "a" };
+            BasicWithExtra obj2 = new() { Id = 1, Name = "a" };
+
+            PropertiesComparer.CompareProperties(obj, obj2).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_ExtraPropertyNotInOrderedProperties_ComparesListedOnly()
+        {
+            Basic obj = new() { Id = 1, Name = "a" };
+            BasicWithExtra obj2 = new() { Id = 1, Name = "a", Extra = "x" };
+
+            PropertiesComparer.CompareProperties(obj, obj2, [nameof(Basic.Id), nameof(Basic.Name)]).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_OrderedPropertyMissingOnFirstType_ThrowsArgumentException()
+        {
+            Basic obj = new();
+            BasicWithExtra obj2 = new();
+
+            Action act = () => PropertiesComparer.CompareProperties(obj, obj2, [nameof(BasicWithExtra.Extra)]);
+
+            act.Should().Throw<ArgumentException>().WithMessage("*Extra*");
+        }
+
+        [Fact]
+        public void CompareProperties_OrderedPropertyMissingOnSecondType_ThrowsArgumentException()
+        {
+            BasicWithExtra obj = new();
+            Basic obj2 = new();
+
+            Action act = () => PropertiesComparer.CompareProperties(obj, obj2, [nameof(BasicWithExtra.Extra)]);
+
+            act.Should().Throw<ArgumentException>().WithMessage("*Extra*");
         }
     }
 }

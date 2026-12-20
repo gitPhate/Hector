@@ -9,6 +9,16 @@ namespace Hector.Reflection
     {
         public static bool CompareProperties<T, R>(T x, R y, string[]? orderedProperties = null, bool useUnderlyingTypeForNullables = true)
         {
+            if (x is null && y is null)
+            {
+                return true;
+            }
+
+            if (x is null || y is null)
+            {
+                return false;
+            }
+
             TypeAccessor TTypeAccessor = TypeAccessor.Create(typeof(T));
             TypeAccessor RTypeAccessor = TypeAccessor.Create(typeof(R));
 
@@ -22,20 +32,40 @@ namespace Hector.Reflection
                     .GetMemberList()
                     .ToDictionary(x => x.Name);
 
-            foreach (string property in orderedProperties.ToNullIfEmpty() ?? TmemberDict.Keys)
-            {
-                Member? TMember =
-                    TmemberDict
-                        .GetValueOrDefault(property)
-                        .GetNonNullOrThrow();
+            IEnumerable<string>? properties = orderedProperties.ToNullIfEmpty();
 
-                Member? RMember =
-                    RmemberDict
-                        .GetValueOrDefault(property)
-                        .GetNonNullOrThrow();
+            if (properties is null)
+            {
+                if (!TmemberDict.Keys.ToHashSet().SetEquals(RmemberDict.Keys))
+                {
+                    return false;
+                }
+
+                properties = TmemberDict.Keys.ToArray();
+            }
+            else
+            {
+                foreach (string property in properties)
+                {
+                    if (!TmemberDict.ContainsKey(property))
+                    {
+                        throw new ArgumentException($"Property '{property}' not found on type {typeof(T).FullName}", nameof(orderedProperties));
+                    }
+
+                    if (!RmemberDict.ContainsKey(property))
+                    {
+                        throw new ArgumentException($"Property '{property}' not found on type {typeof(R).FullName}", nameof(orderedProperties));
+                    }
+                }
+            }
+
+            foreach (string property in properties)
+            {
+                Member TMember = TmemberDict[property];
+                Member RMember = RmemberDict[property];
 
                 Type tMemberType = useUnderlyingTypeForNullables ? Nullable.GetUnderlyingType(TMember.Type) ?? TMember.Type : TMember.Type;
-                Type rMemberType = useUnderlyingTypeForNullables ? Nullable.GetUnderlyingType(RMember.Type) ?? RMember.Type : TMember.Type;
+                Type rMemberType = useUnderlyingTypeForNullables ? Nullable.GetUnderlyingType(RMember.Type) ?? RMember.Type : RMember.Type;
 
                 if (tMemberType != rMemberType)
                 {
