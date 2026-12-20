@@ -28,7 +28,7 @@ Guidelines for the .NET tests of the Hector libraries. No frontend, no CI pipeli
 - **Unit** (default): hermetic, no external I/O (no database, network, Docker, credentials). A per-test temp folder is the one exception. Isolate infrastructure behind an NSubstitute substitute and write a unit test; integration is the fallback.
 - **Integration**: needs a real database, service or credential. It lives in the same test project as the unit tests, in an `IntegrationTests/` folder (`<Class>IntegrationTests`), and the class carries `[Trait("Category", "Integration")]`.
 - Unit tests carry no trait: an unmarked test is a unit test. xUnit traits are multi-valued, so an assembly-wide `Unit` trait would also match the integration classes.
-- Select with the trait filter: `dotnet test --filter "Category!=Integration"` runs the unit tests (the default suite, always green), `--filter "Category=Integration"` only the integration ones.
+- Select with the trait filter (xunit.v3 on Microsoft.Testing.Platform): `dotnet test --filter-not-trait "Category=Integration"` runs the unit tests (the default suite, always green), `--filter-trait "Category=Integration"` only the integration ones.
 - No skip when the infrastructure is unreachable: the test fails.
 
 ## Writing tests
