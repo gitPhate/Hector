@@ -2,11 +2,6 @@
 
   <Import Project="..\Hector.Tests.props" />
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
-    <PackageReference Include="System.Text.Json" Version="9.0.1" />
-    <PackageReference Include="Microsoft.Bcl.HashCode" Version="6.0.0" />
-  </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\Hector.Reflection\Hector.Reflection.csproj" />
   </ItemGroup>

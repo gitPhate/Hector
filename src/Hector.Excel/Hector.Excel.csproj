@@ -1,26 +1,12 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
-
-  <PropertyGroup>
-    <TargetFrameworks>netstandard2.0;net6.0;net8.0</TargetFrameworks>
-    <Nullable>enable</Nullable>
-    <LangVersion>13</LangVersion>
-  </PropertyGroup>
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <PackageReference Include="SpreadCheetah" Version="1.28.0" />
-    <PackageReference Include="Sylvan.Data.Excel" Version="0.5.8" />
-    <PackageReference Include="PolySharp" Version="1.15.0" Condition="'$(TargetFramework)' == 'netstandard2.0'">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
+    <PackageReference Include="SpreadCheetah" />
+    <PackageReference Include="Sylvan.Data.Excel" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Hector.Excel.Tests" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Compile Include="..\Hector\ExtensionMethods\NetCoreExtensionMethods.cs" Link="NetCoreExtensionMethods.cs" />
   </ItemGroup>
 
   <ItemGroup>

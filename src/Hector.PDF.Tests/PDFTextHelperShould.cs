@@ -1,6 +1,8 @@
+using System;
+using System.IO;
+using System.Text;
 using FluentAssertions;
 using Hector.PDF;
-using System.Text;
 using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Fonts.Standard14Fonts;
 using UglyToad.PdfPig.Writer;

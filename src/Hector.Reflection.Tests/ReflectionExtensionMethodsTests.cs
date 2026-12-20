@@ -1,11 +1,14 @@
-﻿using FastMember;
+﻿using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+using System.Text.Json.Serialization;
+using FastMember;
 using FluentAssertions;
 using Hector;
 using Hector.Reflection;
-using System.Data;
-using System.Diagnostics;
-using System.Reflection;
-using System.Text.Json.Serialization;
 
 namespace Hector.Reflection.Tests
 {

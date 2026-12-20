@@ -1,4 +1,5 @@
-﻿using MailKit.Security;
+﻿using MailKit;
+using MailKit.Security;
 using MimeKit;
 using System;
 using System.Net.Mail;

@@ -1,3 +1,4 @@
+using System;
 using FluentAssertions;
 
 namespace Hector.Tests.ExtensionMethods
