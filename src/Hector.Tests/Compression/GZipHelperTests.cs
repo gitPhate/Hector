@@ -70,6 +70,34 @@ namespace Hector.Tests.Compression
         }
 
         [Fact]
+        public async Task CompressAsync_Streams_LeavesBothStreamsOpenAndOutputComplete()
+        {
+            byte[] data = Encoding.UTF8.GetBytes("hector is cool");
+            using MemoryStream input = new(data);
+            using MemoryStream output = new();
+
+            await GZipHelper.CompressAsync(input, output);
+
+            input.CanRead.Should().BeTrue();
+            output.CanWrite.Should().BeTrue();
+            (await GZipHelper.DecompressBytesAsync(output.ToArray())).Should().Equal(data);
+        }
+
+        [Fact]
+        public async Task DecompressAsync_Streams_LeavesBothStreamsOpen()
+        {
+            byte[] data = Encoding.UTF8.GetBytes("hector is cool");
+            using MemoryStream input = new(await GZipHelper.CompressBytesAsync(data));
+            using MemoryStream output = new();
+
+            await GZipHelper.DecompressAsync(input, output);
+
+            input.CanRead.Should().BeTrue();
+            output.CanWrite.Should().BeTrue();
+            output.ToArray().Should().Equal(data);
+        }
+
+        [Fact]
         public async Task DecompressBytesAsync_InvalidData_ThrowsInvalidDataException()
         {
             await FluentActions
