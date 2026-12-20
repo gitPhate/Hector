@@ -34,15 +34,3 @@ A weak test is rewritten against the behaviour, not patched.
   it goes in the *Open decisions* list of the library file and is decided separately.
 - Source changes stay minimal and tied to a finding.
 - One commit per test class, together with the source change it needs.
-
-## Libraries
-
-| Library | Spec | State of the analysis |
-|---|---|---|
-| `Hector` | [01-hector.md](01-hector.md) | Done |
-| `Hector.Json`, `Hector.Reflection` | | To analyse (smallest, next) |
-| `Hector.Data` and providers | | To analyse |
-| `Hector.Excel` | | To analyse |
-| Other libraries under `src/` | | To analyse |
-
-Each remaining library gets its own numbered file with the same structure as `01-hector.md`.
