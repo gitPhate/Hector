@@ -354,15 +354,269 @@ namespace Hector.Reflection.Tests
         public void GetAllAttributesOfType_NoAttributes_ReturnsEmptyArray() =>
             typeof(Entity).GetAllAttributesOfType<TagAttribute>().Should().BeEmpty();
 
+        public class UpperCaseName
+        {
+            public string? Drug { get; set; }
+        }
+
+        public class LowerCaseName
+        {
+            public string? drug { get; set; }
+        }
+
+        public class NullableValue
+        {
+            public int? Value { get; set; }
+        }
+
+        public class IntValue
+        {
+            public int Value { get; set; }
+        }
+
+        public class LongValue
+        {
+            public long Value { get; set; }
+        }
+
+        public class StringValue
+        {
+            public string? Value { get; set; }
+        }
+
+        public class DateValue
+        {
+            public DateTime Value { get; set; }
+        }
+
+        public class GetOnlyValue
+        {
+            public int Value { get; } = 1;
+        }
+
+        public class GetOnlySource
+        {
+            public int Value { get; } = 5;
+        }
+
+        public class DerivedHolder
+        {
+            public ParentEntity? Item { get; set; }
+        }
+
+        public class BaseHolder
+        {
+            public GrandparentEntity? Item { get; set; }
+        }
+
+        public class FieldHolder
+        {
+            public int Field;
+            public int Prop { get; set; }
+        }
+
+        public class OnlyDosage
+        {
+            public int Dosage { get; set; }
+        }
+
         [Fact]
         public void CopyPropertyValues_ExcludedProperty_CopiesOtherValues()
         {
-            Entity2 source = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = new DateTime(2024, 5, 17) };
+            Entity2 source = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = SampleDate };
             Entity3 dest = new();
+
             source.CopyPropertyValues(dest, propertiesToExclude: nameof(Entity.Date).AsArray());
 
-            source.Date = null;
-            dest.Should().BeEquivalentTo(source);
+            dest.Should().BeEquivalentTo(new Entity3 { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = null });
+        }
+
+        [Fact]
+        public void CopyPropertyValues_ExcludedPropertyWithDifferentCase_IsExcluded()
+        {
+            Entity2 source = new() { Dosage = 50, Date = SampleDate };
+            Entity3 dest = new();
+
+            source.CopyPropertyValues(dest, propertiesToExclude: "date".AsArray());
+
+            dest.Should().BeEquivalentTo(new Entity3 { Dosage = 50 });
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NullSource_LeavesDestinationUnchanged()
+        {
+            Entity3 dest = new() { Dosage = 3 };
+
+            ((object?)null).CopyPropertyValues(dest);
+
+            dest.Dosage.Should().Be(3);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NullDestination_DoesNotThrow()
+        {
+            Entity2 source = new() { Dosage = 3 };
+
+            Action act = () => source.CopyPropertyValues(null);
+
+            act.Should().NotThrow();
+        }
+
+        [Fact]
+        public void CopyPropertyValues_IntToString_CopiesStringRepresentation()
+        {
+            IntValue source = new() { Value = 42 };
+            StringValue dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be("42");
+        }
+
+        [Fact]
+        public void CopyPropertyValues_StringToInt_ConvertsValue()
+        {
+            StringValue source = new() { Value = "5" };
+            IntValue dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(5);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_IntToLong_ConvertsValue()
+        {
+            IntValue source = new() { Value = 5 };
+            LongValue dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(5L);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_IntToNullableInt_CopiesValue()
+        {
+            IntValue source = new() { Value = 5 };
+            NullableValue dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(5);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_DerivedToBase_CopiesTheReference()
+        {
+            ChildEntity item = new() { ChildProp = "c" };
+            DerivedHolder source = new() { Item = item };
+            BaseHolder dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Item.Should().BeSameAs(item);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NonConvertibleTypes_ThrowsInvalidCastException()
+        {
+            DateValue source = new() { Value = SampleDate };
+            IntValue dest = new();
+
+            Action act = () => source.CopyPropertyValues(dest);
+
+            act.Should().Throw<InvalidCastException>();
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NamesDifferingInCase_CopiesValueToDestinationMember()
+        {
+            UpperCaseName source = new() { Drug = "Drug Z" };
+            LowerCaseName dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.drug.Should().Be("Drug Z");
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NullIntoNonNullableValueType_WritesDefaultOfDestinationType()
+        {
+            NullableValue source = new() { Value = null };
+            IntValue dest = new() { Value = 9 };
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(0);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NullIntoReferenceType_WritesNull()
+        {
+            StringValue source = new() { Value = null };
+            StringValue dest = new() { Value = "x" };
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().BeNull();
+        }
+
+        [Fact]
+        public void CopyPropertyValues_GetOnlySourceProperty_IsCopied()
+        {
+            GetOnlySource source = new();
+            IntValue dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(5);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_GetOnlyDestinationProperty_IsSkipped()
+        {
+            IntValue source = new() { Value = 5 };
+            GetOnlyValue dest = new();
+
+            Action act = () => source.CopyPropertyValues(dest);
+
+            act.Should().NotThrow();
+            dest.Value.Should().Be(1);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_PublicFields_AreNotCopied()
+        {
+            FieldHolder source = new() { Field = 3, Prop = 4 };
+            FieldHolder dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Prop.Should().Be(4);
+            dest.Field.Should().Be(0);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_PropertyMissingOnDestination_IsLeftAlone()
+        {
+            Entity2 source = new() { Dosage = 50, Drug = "Drug Z" };
+            OnlyDosage dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Dosage.Should().Be(50);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_ExplicitTypeAccessors_CopiesValues()
+        {
+            Entity2 source = new() { Dosage = 50, Drug = "Drug Z" };
+            Entity3 dest = new();
+
+            source.CopyPropertyValues(dest, FastMember.TypeAccessor.Create(typeof(Entity2)), FastMember.TypeAccessor.Create(typeof(Entity3)));
+
+            dest.Should().BeEquivalentTo(new Entity3 { Dosage = 50, Drug = "Drug Z" });
         }
     }
 }

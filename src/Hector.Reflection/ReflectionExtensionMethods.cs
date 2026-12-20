@@ -214,12 +214,14 @@ namespace Hector.Reflection
                 return;
             }
 
+            // public fields are skipped because FastMember cannot read or write them: CanRead()/CanWrite() are false
             TypeAccessor srcAcc = srcTypeAccessor ?? TypeAccessor.Create(src.GetType());
             TypeAccessor dstAcc = dstTypeAccessor ?? TypeAccessor.Create(dst.GetType());
 
             Dictionary<string, Member> dstPropsDict =
                 dstAcc
                     .GetMemberList(propertiesToExclude)
+                    .Where(x => x.CanWrite())
                     .ToDictionary(x => x.Name, StringComparer.InvariantCultureIgnoreCase);
 
             Member[] props = srcAcc.GetMemberList(propertiesToExclude);
@@ -227,24 +229,27 @@ namespace Hector.Reflection
             {
                 Member? dstProp = dstPropsDict.GetValueOrDefault(p.Name);
 
-                if (!p.CanWrite() || !p.CanRead() || dstProp is null)
+                if (dstProp is null || !p.CanRead())
                 {
                     continue;
                 }
 
                 object? value = srcAcc[src, p.Name];
 
-                if (dstProp.Type == typeof(string) && value is not null)
+                if (value is null)
+                {
+                    value = dstProp.Type.GetDefaultValue();
+                }
+                else if (dstProp.Type == typeof(string))
                 {
                     value = value.ToString();
                 }
-
-                if (p.Type == typeof(string))
+                else if (!dstProp.Type.IsInstanceOfType(value))
                 {
-                    value = value?.ConvertTo(dstProp.Type);
+                    value = value.ConvertTo(dstProp.Type);
                 }
 
-                dstAcc[dst, p.Name] = value ?? p.Type.GetDefaultValue();
+                dstAcc[dst, dstProp.Name] = value;
             }
         }
     }
