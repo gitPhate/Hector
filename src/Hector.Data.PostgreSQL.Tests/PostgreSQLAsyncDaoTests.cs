@@ -1,3 +1,5 @@
+using System;
+using System.Threading.Tasks;
 using FluentAssertions;
 using Hector.Data;
 using Hector.Data.PostgreSQL;

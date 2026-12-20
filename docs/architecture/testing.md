@@ -19,8 +19,8 @@ Guidelines for the .NET tests of the Hector libraries. No frontend, no CI pipeli
 ## Projects
 
 - One test project per library: `src/Hector.<Lib>.Tests` tests `Hector.<Lib>` and references only it (plus the packages its tests need), so an undeclared dependency on another library breaks the build.
-- Every test project is SDK-style and multi-targets a modern runtime and `net48` (`<TargetFrameworks>net10.0;net48</TargetFrameworks>`): the libraries target `netstandard2.0`, and the `net48` run is what proves them on .NET Framework. There is no separate .NET Framework test project.
-- On `net48` the project is an `Exe` with `LangVersion` `latest`; packages and common properties live in one shared props file imported by each test csproj, which stays minimal.
+- Every test project is SDK-style and targets `net10.0`, like the libraries. There is no separate .NET Framework test project.
+- Packages and common properties live in one shared props file (`src/Hector.Tests.props`) imported by each test csproj, which stays minimal. Package versions are managed centrally in `src/Directory.Packages.props`.
 - Run one library with `dotnet test src/Hector.<Lib>.Tests`, everything with `dotnet test` from `src`.
 
 ## Unit and integration

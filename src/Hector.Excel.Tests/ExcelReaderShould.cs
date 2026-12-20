@@ -1,7 +1,13 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Excel;
-using System.Globalization;
 
 namespace Hector.Excel.Tests
 {

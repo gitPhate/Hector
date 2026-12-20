@@ -1,3 +1,4 @@
+using System.Linq;
 using FluentAssertions;
 using Hector.Data;
 using Hector.Data.Entities;

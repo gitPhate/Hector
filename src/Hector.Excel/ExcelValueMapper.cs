@@ -78,13 +78,11 @@ namespace Hector.Excel
                     return new Cell(b, styleId);
                 case DateTime dt:
                     return new Cell(dt, styleId);
-#if NET6_0_OR_GREATER
                 case DateOnly date:
                     return new Cell(date.ToDateTime(TimeOnly.MinValue), styleId);
                 case TimeOnly time:
                     // Excel stores a time of day as the fraction of a day
                     return new Cell(time.ToTimeSpan().TotalDays, styleId);
-#endif
                 case short sh:
                     return new Cell((int)sh, styleId);
                 case byte by:

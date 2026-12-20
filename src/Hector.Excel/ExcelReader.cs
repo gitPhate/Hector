@@ -265,7 +265,6 @@ namespace Hector.Excel
                 return ValueKind.DateTimeOffset;
             }
 
-#if NET6_0_OR_GREATER
             if (underlyingType == typeof(DateOnly))
             {
                 return ValueKind.DateOnly;
@@ -275,7 +274,6 @@ namespace Hector.Excel
             {
                 return ValueKind.TimeOnly;
             }
-#endif
 
             return underlyingType.IsEnum ? ValueKind.Enum : ValueKind.Convert;
         }
@@ -329,7 +327,6 @@ namespace Hector.Excel
                         return TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
                     case ValueKind.DateTimeOffset:
                         return DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
-#if NET6_0_OR_GREATER
                     case ValueKind.DateOnly:
                         return cellValue switch
                         {
@@ -345,7 +342,6 @@ namespace Hector.Excel
                             double fraction => TimeOnly.FromTimeSpan(TimeSpan.FromDays(fraction)),
                             _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                         };
-#endif
                     case ValueKind.Enum:
                         return Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
                     default:

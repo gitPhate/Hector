@@ -1,9 +1,14 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Excel;
 using Hector.Excel.Tests.IntegrationTests;
-using System.Data;
-using System.Drawing;
 
 namespace Hector.Excel.Tests
 {
@@ -112,7 +117,6 @@ namespace Hector.Excel.Tests
             (await writing.Should().ThrowAsync<NotSupportedException>()).WithMessage("*'First'*'Second'*Order = 2*");
         }
 
-#if NET6_0_OR_GREATER
         [Fact]
         public async Task CreateExcelFileAsync_DateOnlyAndTimeOnly_WritesDateAndTimeOfDay()
         {
@@ -157,7 +161,6 @@ namespace Hector.Excel.Tests
             sheet.Cell(2, 1).Style.NumberFormat.Format.Should().Be(dayFormat);
             sheet.Cell(2, 2).Style.NumberFormat.Format.Should().Be(timeFormat);
         }
-#endif
 
         [Fact]
         public async Task CreateExcelFileAsync_ConfiguredNumberFormat_AppliesToTypedCells()

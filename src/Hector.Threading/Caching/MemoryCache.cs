@@ -32,10 +32,6 @@ namespace Hector.Threading.Caching
         private readonly ConcurrentQueue<TKey> _accessedItemsQueue = new(); // Tracks accessed keys that might expire
         private readonly CancellationTokenSource _cancellationTokenSource;
         private readonly AsyncLock _evictionLock = new();
-#if NET5_0_OR_GREATER
-#else
-        private readonly AsyncLock _clearLock = new();
-#endif
         private readonly Task _backgroundTask;
 
         public readonly int Capacity;
@@ -135,24 +131,8 @@ namespace Hector.Threading.Caching
             await CleanChannelPoolAsync().ConfigureAwait(false);
             _cache.Clear();
 
-#if NET5_0_OR_GREATER
             _accessedItemsQueue.Clear();
             _addedItemsQueue.Clear();
-#else
-            using (await _clearLock.LockAsync(_cancellationTokenSource.Token).ConfigureAwait(false))
-            {
-                ClearQueueNetStandard(_accessedItemsQueue);
-                ClearQueueNetStandard(_addedItemsQueue);
-            }
-#endif
-        }
-
-        private static void ClearQueueNetStandard(ConcurrentQueue<TKey> queue)
-        {
-            while (queue.TryPeek(out _))
-            {
-                queue.TryDequeue(out _);
-            }
         }
 
         public bool TryAdd(TKey key, TValue value)

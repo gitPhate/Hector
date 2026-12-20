@@ -1,9 +1,15 @@
-using ClosedXML.Excel;
-using FluentAssertions;
-using Hector.Excel;
+using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using ClosedXML.Excel;
+using FluentAssertions;
+using Hector.Excel;
 
 namespace Hector.Excel.Tests.IntegrationTests
 {
@@ -94,7 +100,6 @@ namespace Hector.Excel.Tests.IntegrationTests
             readBack.Should().BeEquivalentTo(rows);
         }
 
-#if NET6_0_OR_GREATER
         [Fact]
         public async Task CreateExcelFileAsync_DateOnlyAndTimeOnly_ReadsBackThroughReader()
         {
@@ -114,7 +119,6 @@ namespace Hector.Excel.Tests.IntegrationTests
             // Assert
             readBack.Should().BeEquivalentTo(rows);
         }
-#endif
 
         [Theory]
         [InlineData(false)]
@@ -285,10 +289,8 @@ namespace Hector.Excel.Tests.IntegrationTests
             At(sheet, 4, "Text").Style.Alignment.Horizontal.Should().Be(XLAlignmentHorizontalValues.Left);
             At(sheet, 4, "Link").FormulaA1.Should().NotBeEmpty();
 
-#if NET6_0_OR_GREATER
             At(sheet, 2, "Day").Style.NumberFormat.Format.Should().Be("yyyy-MM-dd");
             At(sheet, 2, "Time").Style.NumberFormat.Format.Should().Be("HH:mm:ss");
-#endif
 
             sheet.Column(HeaderColumn(sheet, "Note")).Width.Should().BeGreaterThan(sheet.Column(HeaderColumn(sheet, "Bool")).Width, because: "Exact widths follow each column's widest content");
             sheet.Column(HeaderColumn(sheet, "Note")).Width.Should().BeLessThanOrEqualTo(60);
@@ -600,7 +602,6 @@ namespace Hector.Excel.Tests.IntegrationTests
         public string Note { get; set; }
     }
 
-#if NET6_0_OR_GREATER
     public class DateAndTimeRow
     {
         public DateOnly Day { get; set; }
@@ -608,7 +609,6 @@ namespace Hector.Excel.Tests.IntegrationTests
         public DateOnly? OptionalDay { get; set; }
         public TimeOnly? OptionalTime { get; set; }
     }
-#endif
 
     public class StreamRow
     {
@@ -642,10 +642,8 @@ namespace Hector.Excel.Tests.IntegrationTests
         public char Initial { get; set; }
         public string Link { get; set; }
         public string Note { get; set; }
-#if NET6_0_OR_GREATER
         public DateOnly Day { get; set; }
         public TimeOnly Time { get; set; }
-#endif
     }
 
     public class CatalogRow

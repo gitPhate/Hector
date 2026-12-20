@@ -157,25 +157,4 @@ namespace Hector.IO
             return success;
         }
     }
-
-    static class Ext
-    {
-#if NET5_0_OR_GREATER
-#else
-
-        public static Task WaitForExitAsync(this Process process, CancellationToken cancellationToken)
-        {
-            TaskCompletionSource<object> tcs = new();
-            process.EnableRaisingEvents = true;
-            process.Exited += (sender, args) => tcs.TrySetResult(null!);
-            if (cancellationToken != default)
-            {
-                cancellationToken.Register(() => tcs.SetCanceled());
-            }
-
-            return process.HasExited ? Task.CompletedTask : tcs.Task;
-        }
-
-#endif
-    }
 }
