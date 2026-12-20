@@ -7,11 +7,21 @@ using System.Threading.Tasks;
 
 namespace Hector.IO
 {
+    public sealed record ProcessResult(string Output, string Error, int ExitCode)
+    {
+        /// <summary>Keeps the <c>(output, error)</c> deconstruction working alongside the full one.</summary>
+        public void Deconstruct(out string output, out string error)
+        {
+            output = Output;
+            error = Error;
+        }
+    }
+
     public class ProcessHelper
     {
         private static readonly string[] _newLines = ["\n", "\r\n"];
 
-        public static async Task<(string Output, string Error)> RunAsync(string application, string? commandLine = null, string? workingDirectory = null, string[]? stdInCmdList = null, int? timeoutInMs = null)
+        public static async Task<ProcessResult> RunAsync(string application, string? commandLine = null, string? workingDirectory = null, string[]? stdInCmdList = null, int? timeoutInMs = null)
         {
             ProcessStartInfo startInfo = new()
             {
@@ -27,20 +37,21 @@ namespace Hector.IO
             return await RunGenericProcessAsync(startInfo, stdInCmdList, timeoutInMs).ConfigureAwait(false);
         }
 
-        public static async Task<(string Output, string Error)> RunUserInteractiveProcessAsync(string application, string commandLine, string workingDirectory, string[]? stdInCmdList = null, int? timeoutInMs = null)
+        public static async Task<ProcessResult> RunUserInteractiveProcessAsync(string application, string commandLine, string? workingDirectory, string[]? stdInCmdList = null, int? timeoutInMs = null)
         {
             ProcessStartInfo startInfo = new()
             {
                 FileName = application,
                 Arguments = commandLine,
-                WorkingDirectory = workingDirectory,
+                WorkingDirectory = workingDirectory ?? string.Empty,
                 UseShellExecute = true
             };
 
-            return await RunGenericProcessAsync(startInfo, stdInCmdList, timeoutInMs).ConfigureAwait(false);
+            // A user-driven terminal has no sensible time limit, so unless one is requested it is never timed out or killed
+            return await RunGenericProcessAsync(startInfo, stdInCmdList, timeoutInMs ?? Timeout.Infinite).ConfigureAwait(false);
         }
 
-        private static async Task<(string Output, string Error)> RunGenericProcessAsync(ProcessStartInfo startInfo, string[]? stdInCmdList = null, int? timeoutInMs = null)
+        private static async Task<ProcessResult> RunGenericProcessAsync(ProcessStartInfo startInfo, string[]? stdInCmdList = null, int? timeoutInMs = null)
         {
             bool hasStdInCommands = stdInCmdList is not null && stdInCmdList.Length > 0;
             startInfo.RedirectStandardInput = hasStdInCommands;
@@ -116,7 +127,23 @@ namespace Hector.IO
             }
 
             using CancellationTokenSource cts = new(timeoutInMs ?? 300000);
-            await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            try
+            {
+                await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                    // The process exited on its own right after the timeout
+                }
+
+                throw new TimeoutException($"The process timed out and was killed: {startInfo.FileName} {startInfo.Arguments}");
+            }
 
             string errorMsg = errorBuilder.ToString();
             if (!string.IsNullOrEmpty(errorMsg)
@@ -125,7 +152,7 @@ namespace Hector.IO
                 errorMsg = errorMsg.Remove(errorMsg.Length - 2, 2);
             }
 
-            return (outputBuilder.ToString(), errorMsg);
+            return new ProcessResult(outputBuilder.ToString(), errorMsg, process.ExitCode);
         }
 
         public static bool DetectRunningProcess(string processName) => Process.GetProcessesByName(processName).Any(p => p.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
@@ -144,9 +171,13 @@ namespace Hector.IO
                         continue;
                     }
 
-                    using CancellationTokenSource cts = new(timeoutInMs ?? 5);
-                    proc.Kill();
+                    using CancellationTokenSource cts = new(timeoutInMs ?? 5000);
+                    proc.Kill(entireProcessTree: true);
                     await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException)
+                {
+                    // The process has already exited, which is the outcome we want
                 }
                 catch
                 {
