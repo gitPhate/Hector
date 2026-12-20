@@ -104,7 +104,12 @@ namespace Hector.Json.Converters
                         {
                             string key = reader.GetString()!;
                             reader.Read();
-                            dict.Add(key, Read(ref reader, typeof(object), options));
+                            if (!options.AllowDuplicateProperties && dict.ContainsKey(key))
+                            {
+                                throw new JsonException($"Duplicate property '{key}'.");
+                            }
+
+                            dict[key] = Read(ref reader, typeof(object), options);
                         }
                         break;
 

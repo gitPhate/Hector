@@ -340,6 +340,32 @@ namespace Hector.Json.Tests.Converters
             items[0]["id"].Should().Be(1);
         }
 
+        [Theory]
+        [InlineData(ObjectFormat.Expando)]
+        [InlineData(ObjectFormat.Dictionary)]
+        public void Read_ObjectWithDuplicateKey_DefaultOptions_LastValueWins(ObjectFormat objectFormat)
+        {
+            ExpandoObjectConverter converter = new(FloatFormat.Double, UnknownNumberFormat.Error, objectFormat);
+
+            object? result = Read("""{"a":1,"a":2}""", converter);
+
+            result.Should().BeAssignableTo<IDictionary<string, object>>()
+                .Which.Should().BeEquivalentTo(new Dictionary<string, object> { ["a"] = 2 });
+        }
+
+        [Theory]
+        [InlineData(ObjectFormat.Expando)]
+        [InlineData(ObjectFormat.Dictionary)]
+        public void Read_ObjectWithDuplicateKey_AllowDuplicatePropertiesFalse_ThrowsJsonException(ObjectFormat objectFormat)
+        {
+            JsonSerializerOptions options = CreateOptions(new ExpandoObjectConverter(FloatFormat.Double, UnknownNumberFormat.Error, objectFormat));
+            options.AllowDuplicateProperties = false;
+
+            Action act = () => JsonSerializer.Deserialize<object>("""{"a":1,"a":2}""", options);
+
+            act.Should().Throw<JsonException>();
+        }
+
         // Read: failure paths
 
         [Fact]
