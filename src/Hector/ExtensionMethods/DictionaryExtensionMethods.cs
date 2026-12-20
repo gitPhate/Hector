@@ -35,7 +35,7 @@ namespace Hector
 
             foreach (KeyValuePair<K, V> p in allData)
             {
-                if (!me.TryGetValue(p.Key, out V? value))
+                if (!newMap.TryGetValue(p.Key, out V? value))
                 {
                     newMap[p.Key] = p.Value;
                 }
