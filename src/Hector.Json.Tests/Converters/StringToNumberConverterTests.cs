@@ -122,6 +122,29 @@ namespace Hector.Json.Tests.Converters
         }
 
         [Theory]
+        [InlineData("1.5")]
+        [InlineData("\"1.5\"")]
+        [InlineData("-0.25")]
+        [InlineData("1e2")]
+        public void Read_NonIntegerNumber_ThrowsJsonExceptionWithFormatExceptionInner(string json)
+        {
+            Action act = () => Read<StringToInt32Converter, int>(json);
+
+            act.Should().Throw<JsonException>().WithInnerException<FormatException>();
+        }
+
+        [Theory]
+        [InlineData("9223372036854775808")]
+        [InlineData("-9223372036854775809")]
+        [InlineData("99999999999999999999")]
+        public void Read_Int64_NumberTokenOutOfRange_ThrowsJsonExceptionWithOverflowExceptionInner(string json)
+        {
+            Action act = () => Read<StringToInt64Converter, long>(json);
+
+            act.Should().Throw<JsonException>().WithInnerException<OverflowException>();
+        }
+
+        [Theory]
         [InlineData("null")]
         [InlineData("true")]
         [InlineData("false")]
