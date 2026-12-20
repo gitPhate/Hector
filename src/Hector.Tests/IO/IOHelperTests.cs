@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using FluentAssertions;
 using Hector.IO;
 
@@ -9,6 +10,8 @@ namespace Hector.Tests.IO
     {
         private readonly string _baseDirPath = Path.Combine(Path.GetTempPath(), "Hector.Tests", Guid.NewGuid().ToString("N"));
 
+        public IOHelperTests() => Directory.CreateDirectory(_baseDirPath);
+
         public void Dispose()
         {
             if (Directory.Exists(_baseDirPath))
@@ -17,53 +20,253 @@ namespace Hector.Tests.IO
             }
         }
 
-        [Fact]
-        public void GetDirectoryName_PathWithParentAndRoot_ReturnsDirectoryOrThrowsForRoot()
+        private string CreateDir(params string[] segments)
         {
-            IOHelper.GetDirectoryName("C:\\MyDir").Should().NotBeNullOrWhiteSpace();
-            Func<string> act = () => IOHelper.GetDirectoryName("C:\\");
+            string path = _baseDirPath.CombinePaths(segments);
+            Directory.CreateDirectory(path);
+            return path;
+        }
+
+        [Fact]
+        public void GetDirectoryName_PathWithParent_ReturnsParentDirectory()
+        {
+            IOHelper.GetDirectoryName(Path.Combine(_baseDirPath, "file.txt")).Should().Be(_baseDirPath);
+        }
+
+        [Fact]
+        public void GetDirectoryName_RootPath_ThrowsDirectoryNotFoundException()
+        {
+            string root = Path.GetPathRoot(_baseDirPath)!;
+
+            Func<string> act = () => IOHelper.GetDirectoryName(root);
+
             act.Should().Throw<DirectoryNotFoundException>();
         }
 
         [Fact]
-        public void DeleteFolders_ExcludesAndFilters_DeletesMatchingFolders()
+        public void DeleteFolders_NoFilters_DeletesAllSubfoldersButNotTheBase()
         {
-            string baseDirPath = _baseDirPath;
+            string dir1a = CreateDir("Folder1", "a");
+            string dir2 = CreateDir("Folder2");
 
-            Directory.CreateDirectory(baseDirPath);
+            IOHelper.DeleteFolders(_baseDirPath);
 
-            string dir1 = baseDirPath.CombinePaths("Folder1");
-            string dir1a = dir1.CombinePaths("a");
-            string dir1b = dir1.CombinePaths("b");
-            string dir2 = baseDirPath.CombinePaths("Folder2");
-            string dir2a = dir2.CombinePaths("a");
+            Directory.Exists(dir1a).Should().BeFalse();
+            Directory.Exists(dir2).Should().BeFalse();
+            Directory.Exists(_baseDirPath).Should().BeTrue();
+        }
 
-            Directory.CreateDirectory(dir1);
-            Directory.CreateDirectory(dir1a);
-            Directory.CreateDirectory(dir1b);
+        [Fact]
+        public void DeleteFolders_DirsToDelete_DeletesOnlyMatchingFoldersAtAnyDepth()
+        {
+            string dir1a = CreateDir("Folder1", "a");
+            string dir1b = CreateDir("Folder1", "b");
+            string dir2b = CreateDir("Folder2", "deep", "b");
 
-            IOHelper.DeleteFolders(baseDirPath, ["b"]);
+            IOHelper.DeleteFolders(_baseDirPath, ["b"]);
 
             Directory.Exists(dir1a).Should().BeTrue();
             Directory.Exists(dir1b).Should().BeFalse();
+            Directory.Exists(dir2b).Should().BeFalse();
+            Directory.Exists(Path.GetDirectoryName(dir2b)).Should().BeTrue();
+        }
 
-            Directory.CreateDirectory(dir1);
-            Directory.CreateDirectory(dir1a);
-            Directory.CreateDirectory(dir2);
-            Directory.CreateDirectory(dir2a);
+        [Fact]
+        public void DeleteFolders_DirsToDelete_MatchesNamesIgnoringCase()
+        {
+            string dir = CreateDir("Folder1", "BIN");
 
-            IOHelper.DeleteFolders(baseDirPath, ["a"], ["Folder1"]);
+            IOHelper.DeleteFolders(_baseDirPath, ["bin"]);
+
+            Directory.Exists(dir).Should().BeFalse();
+        }
+
+        [Fact]
+        public void DeleteFolders_DirsToDelete_DoesNotMatchPartialNames()
+        {
+            string dir = CreateDir("Folder1", "binary");
+
+            IOHelper.DeleteFolders(_baseDirPath, ["bin"]);
+
+            Directory.Exists(dir).Should().BeTrue();
+        }
+
+        [Fact]
+        public void DeleteFolders_PathTokensToExclude_KeepsFoldersInsideExcludedOnes()
+        {
+            string dir1a = CreateDir("Folder1", "a");
+            string dir2a = CreateDir("Folder2", "a");
+
+            IOHelper.DeleteFolders(_baseDirPath, ["a"], ["Folder1"]);
 
             Directory.Exists(dir1a).Should().BeTrue();
             Directory.Exists(dir2a).Should().BeFalse();
+        }
 
-            string fileName = baseDirPath.CombinePaths("a.txt");
-            File.WriteAllText(fileName, "a");
+        [Fact]
+        public void DeleteFolders_PathTokensToExclude_MatchesNamesIgnoringCase()
+        {
+            string dir1a = CreateDir("Folder1", "a");
 
-            IOHelper.DeleteFolders(baseDirPath, deleteFiles: true);
+            IOHelper.DeleteFolders(_baseDirPath, ["a"], ["FOLDER1"]);
 
-            File.Exists(fileName).Should().BeFalse();
-            Directory.Exists(dir1).Should().BeFalse();
+            Directory.Exists(dir1a).Should().BeTrue();
+        }
+
+        [Fact]
+        public void DeleteFolders_DefaultDeleteFiles_KeepsFilesInTheBaseFolder()
+        {
+            string file = _baseDirPath.CombinePaths("a.txt");
+            File.WriteAllText(file, "a");
+            CreateDir("Folder1");
+
+            IOHelper.DeleteFolders(_baseDirPath);
+
+            File.Exists(file).Should().BeTrue();
+        }
+
+        [Fact]
+        public void DeleteFolders_DeleteFiles_RemovesFilesOfTheBaseFolder()
+        {
+            string file = _baseDirPath.CombinePaths("a.txt");
+            File.WriteAllText(file, "a");
+            string dir = CreateDir("Folder1");
+
+            IOHelper.DeleteFolders(_baseDirPath, deleteFiles: true);
+
+            File.Exists(file).Should().BeFalse();
+            Directory.Exists(dir).Should().BeFalse();
+        }
+
+        [Fact]
+        public void DeleteFolders_DeleteFilesWithFilter_RemovesBaseFilesAndOnlyMatchingFolders()
+        {
+            string file = _baseDirPath.CombinePaths("a.txt");
+            File.WriteAllText(file, "a");
+            string kept = CreateDir("keep");
+            string removed = CreateDir("remove");
+
+            IOHelper.DeleteFolders(_baseDirPath, ["remove"], deleteFiles: true);
+
+            File.Exists(file).Should().BeFalse();
+            Directory.Exists(kept).Should().BeTrue();
+            Directory.Exists(removed).Should().BeFalse();
+        }
+
+        [Fact]
+        public void DeleteFolders_NonExistentPath_ThrowsDirectoryNotFoundException()
+        {
+            Action act = () => IOHelper.DeleteFolders(_baseDirPath.CombinePaths("missing"));
+
+            act.Should().Throw<DirectoryNotFoundException>();
+        }
+
+        [Fact]
+        public void FindFilesInDirectoryTree_FileInStartFolder_ReturnsIt()
+        {
+            string dir = CreateDir("a", "b");
+            string file = Path.Combine(dir, "target.txt");
+            File.WriteAllText(file, "x");
+
+            IOHelper.FindFilesInDirectoryTree(dir, f => Path.GetFileName(f) == "target.txt").Should().Be(file);
+        }
+
+        [Fact]
+        public void FindFilesInDirectoryTree_FileInAncestor_ReturnsIt()
+        {
+            string dir = CreateDir("a", "b", "c");
+            string file = _baseDirPath.CombinePaths("a", "target.txt");
+            File.WriteAllText(file, "x");
+
+            IOHelper.FindFilesInDirectoryTree(dir, f => Path.GetFileName(f) == "target.txt").Should().Be(file);
+        }
+
+        [Fact]
+        public void FindFilesInDirectoryTree_FileInStartAndAncestor_ReturnsTheClosest()
+        {
+            string dir = CreateDir("a", "b");
+            string near = Path.Combine(dir, "target.txt");
+            File.WriteAllText(near, "x");
+            File.WriteAllText(_baseDirPath.CombinePaths("a", "target.txt"), "x");
+
+            IOHelper.FindFilesInDirectoryTree(dir, f => Path.GetFileName(f) == "target.txt").Should().Be(near);
+        }
+
+        [Fact]
+        public void FindFilesInDirectoryTree_FileInSiblingOrChildFolder_IsNotFound()
+        {
+            string fileName = "hector-" + Guid.NewGuid().ToString("N") + ".txt";
+            string dir = CreateDir("a", "b");
+            CreateDir("a", "sibling");
+            File.WriteAllText(_baseDirPath.CombinePaths("a", "sibling", fileName), "x");
+            Directory.CreateDirectory(Path.Combine(dir, "child"));
+            File.WriteAllText(Path.Combine(dir, "child", fileName), "x");
+
+            IOHelper.FindFilesInDirectoryTree(dir, f => Path.GetFileName(f) == fileName).Should().BeNull();
+        }
+
+        [Fact]
+        public void FindFilesInDirectoryTree_NoMatch_ReturnsNull()
+        {
+            string dir = CreateDir("a");
+
+            IOHelper.FindFilesInDirectoryTree(dir, f => Path.GetFileName(f) == "hector-does-not-exist.txt").Should().BeNull();
+        }
+
+        [Fact]
+        public async Task MatchStringInFileAsync_TokenPresent_ReturnsTrue()
+        {
+            string file = WriteFile("first line\nhector is cool\nlast line");
+
+            (await IOHelper.MatchStringInFileAsync(file, "is cool")).Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task MatchStringInFileAsync_DifferentCase_Matches()
+        {
+            string file = WriteFile("Hector is Cool");
+
+            (await IOHelper.MatchStringInFileAsync(file, "HECTOR")).Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task MatchStringInFileAsync_TokenMissing_ReturnsFalse()
+        {
+            string file = WriteFile("first line\nsecond line");
+
+            (await IOHelper.MatchStringInFileAsync(file, "missing")).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task MatchStringInFileAsync_RevertedLogic_InvertsTheResult()
+        {
+            string file = WriteFile("hector");
+
+            (await IOHelper.MatchStringInFileAsync(file, "hector", revertBooleanLogic: true)).Should().BeFalse();
+            (await IOHelper.MatchStringInFileAsync(file, "missing", revertBooleanLogic: true)).Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task MatchStringInFileAsync_EmptyFile_ReturnsFalse()
+        {
+            string file = WriteFile(string.Empty);
+
+            (await IOHelper.MatchStringInFileAsync(file, "hector")).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task MatchStringInFileAsync_MissingFile_ThrowsFileNotFoundException()
+        {
+            Func<Task> act = () => IOHelper.MatchStringInFileAsync(_baseDirPath.CombinePaths("missing.txt"), "x");
+
+            await act.Should().ThrowAsync<FileNotFoundException>();
+        }
+
+        private string WriteFile(string content)
+        {
+            string file = _baseDirPath.CombinePaths(Guid.NewGuid().ToString("N") + ".txt");
+            File.WriteAllText(file, content);
+            return file;
         }
     }
 }
