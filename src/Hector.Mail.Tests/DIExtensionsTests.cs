@@ -18,32 +18,21 @@ namespace Hector.Mail.Tests
             return services.BuildServiceProvider();
         }
 
-        [Fact]
-        public void AddMailClient_OptionsPassed_ResolvesAMailKitMailClient()
+        private static Dictionary<string, string?> SmtpConfiguration() => new()
         {
-            SMTPOptions options = new("smtp.x.it", 25, "user", "password", "sender@x.it");
-            using ServiceProvider provider = BuildProvider(services => services.AddMailClient(options));
-
-            IMailClient client = provider.GetRequiredService<IMailClient>();
-
-            client.Should().BeOfType<MailKitMailClient>();
-            provider.GetRequiredService<SMTPOptions>().Should().BeSameAs(options);
-        }
+            ["SMTPOptions:Host"] = "smtp.x.it",
+            ["SMTPOptions:Port"] = "587",
+            ["SMTPOptions:Username"] = "user",
+            ["SMTPOptions:Password"] = "password",
+            ["SMTPOptions:Security"] = "StartTls",
+            ["SMTPOptions:Authenticate"] = "false",
+            ["SMTPOptions:Sender"] = "sender@x.it"
+        };
 
         [Fact]
-        public void AddMailClient_NoOptionsAndConfigurationSection_ResolvesWithTheConfiguredOptions()
+        public void AddMailClient_ConfigurationSection_ResolvesWithTheConfiguredOptions()
         {
-            Dictionary<string, string?> configuration = new()
-            {
-                ["SMTPOptions:Host"] = "smtp.x.it",
-                ["SMTPOptions:Port"] = "587",
-                ["SMTPOptions:Username"] = "user",
-                ["SMTPOptions:Password"] = "password",
-                ["SMTPOptions:Security"] = "StartTls",
-                ["SMTPOptions:Authenticate"] = "false",
-                ["SMTPOptions:Sender"] = "sender@x.it"
-            };
-            using ServiceProvider provider = BuildProvider(services => services.AddMailClient(), configuration);
+            using ServiceProvider provider = BuildProvider(services => services.AddMailClient(), SmtpConfiguration());
 
             IMailClient client = provider.GetRequiredService<IMailClient>();
 
@@ -52,7 +41,7 @@ namespace Hector.Mail.Tests
         }
 
         [Fact]
-        public void AddMailClient_NoOptionsAndNoConfigurationSection_ResolvingThrowsArgumentNullException()
+        public void AddMailClient_NoConfigurationSection_ResolvingThrowsArgumentNullException()
         {
             using ServiceProvider provider = BuildProvider(services => services.AddMailClient());
 
@@ -64,8 +53,7 @@ namespace Hector.Mail.Tests
         [Fact]
         public void AddMailClient_ResolvedTwice_ReturnsTheSameInstance()
         {
-            SMTPOptions options = new("smtp.x.it", 25, "user", "password", "sender@x.it");
-            using ServiceProvider provider = BuildProvider(services => services.AddMailClient(options));
+            using ServiceProvider provider = BuildProvider(services => services.AddMailClient(), SmtpConfiguration());
 
             IMailClient first = provider.GetRequiredService<IMailClient>();
             IMailClient second = provider.GetRequiredService<IMailClient>();
