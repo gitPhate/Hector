@@ -257,5 +257,24 @@ namespace Hector.DependencyInjection.Tests
 
             second.Should().BeSameAs(first);
         }
+
+        // AddSingletonOption<TService, TImplementation>
+
+        [Fact]
+        public void AddSingletonOption_ResolveService_ReturnsBoundImplementation()
+        {
+            IConfiguration configuration = CreateConfiguration(new()
+            {
+                ["Greeter:Message"] = "hello",
+            });
+            ServiceCollection services = new();
+            services.AddSingleton<IConfiguration>(configuration);
+            services.AddSingletonOption<IGreeter, Greeter>();
+            using ServiceProvider provider = services.BuildServiceProvider();
+
+            IGreeter greeter = provider.GetRequiredService<IGreeter>();
+
+            greeter.Should().BeOfType<Greeter>().Which.Message.Should().Be("hello");
+        }
     }
 }

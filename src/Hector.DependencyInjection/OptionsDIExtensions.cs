@@ -33,7 +33,7 @@ namespace Hector.DependencyInjection
             where TService : class
             where TImplementation : class, TService =>
             services
-                .AddSingleton(provider => provider.GetRequiredOption<TImplementation>(sectionName));
+                .AddSingleton<TService>(provider => provider.GetRequiredOption<TImplementation>(sectionName));
 
     }
 }
