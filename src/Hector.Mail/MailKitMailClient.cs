@@ -38,10 +38,8 @@ namespace Hector.Mail
                 _ => throw new ArgumentOutOfRangeException(nameof(security), security, "Unknown SMTP security mode.")
             };
 
-        private async Task<MailKit.Net.Smtp.SmtpClient> NewSmtpClient()
+        private async Task ConnectAndAuthenticateAsync(MailKit.Net.Smtp.SmtpClient smtpClient)
         {
-            MailKit.Net.Smtp.SmtpClient smtpClient = new();
-
             await smtpClient
                 .ConnectAsync(_options.Host, _options.Port, ToSecureSocketOptions(_options.Security))
                 .ConfigureAwait(false);
@@ -49,13 +47,12 @@ namespace Hector.Mail
             await smtpClient
                 .AuthenticateAsync(_options.Username, _options.Password)
                 .ConfigureAwait(false);
-
-            return smtpClient;
         }
 
         public async Task SendMailAsync(MailModel mailModel)
         {
-            using MailKit.Net.Smtp.SmtpClient smtpClient = await NewSmtpClient().ConfigureAwait(false);
+            using MailKit.Net.Smtp.SmtpClient smtpClient = new();
+            await ConnectAndAuthenticateAsync(smtpClient).ConfigureAwait(false);
             using MailMessage mailMessage = mailModel.ToMailMessage(_options.Sender);
             using MimeMessage msg = MimeMessage.CreateFromMailMessage(mailMessage);
             await smtpClient.SendAsync(msg).ConfigureAwait(false);
