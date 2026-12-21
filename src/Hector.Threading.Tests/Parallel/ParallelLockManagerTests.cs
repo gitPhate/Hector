@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -211,6 +212,74 @@ namespace Hector.Threading.Tests.Parallel
             }
 
             probe.Peak.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_AfterDisposeOnKeySeenBefore_ThrowsObjectDisposedExceptionWithoutRunningAction()
+        {
+            ParallelLockManager<string> manager = new();
+            await manager.ExecuteLockedCallAsync("key", () => Task.FromResult(0));
+            manager.Dispose();
+            bool invoked = false;
+
+            Func<Task> act = () => manager.ExecuteLockedCallAsync("key", () => { invoked = true; return Task.FromResult(0); });
+
+            await act.Should().ThrowAsync<ObjectDisposedException>();
+            invoked.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_AfterDisposeOnNewKey_ThrowsObjectDisposedExceptionWithoutRunningAction()
+        {
+            ParallelLockManager<string> manager = new();
+            manager.Dispose();
+            bool invoked = false;
+
+            Func<Task> act = () => manager.ExecuteLockedCallAsync("new", () => { invoked = true; return Task.FromResult(0); });
+
+            await act.Should().ThrowAsync<ObjectDisposedException>();
+            invoked.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task Dispose_CallHoldingKeyAndCallWaiting_BothCompleteNormallyInOrder()
+        {
+            ParallelLockManager<string> manager = new();
+            List<string> order = [];
+            TaskCompletionSource entered = NewGate();
+            TaskCompletionSource release = NewGate();
+
+            Task holding = manager.ExecuteLockedCallAsync("key", async () =>
+            {
+                order.Add("holder start");
+                entered.SetResult();
+                await release.Task;
+                order.Add("holder end");
+                return 0;
+            });
+            await entered.Task.WaitAsync(TestTimeout);
+            Task waiting = manager.ExecuteLockedCallAsync("key", () =>
+            {
+                order.Add("waiter");
+                return Task.FromResult(0);
+            });
+
+            manager.Dispose();
+            release.SetResult();
+            await Task.WhenAll(holding, waiting).WaitAsync(TestTimeout);
+
+            order.Should().Equal("holder start", "holder end", "waiter");
+        }
+
+        [Fact]
+        public void Dispose_CalledTwice_DoesNotThrow()
+        {
+            ParallelLockManager<string> manager = new();
+            manager.Dispose();
+
+            Action act = manager.Dispose;
+
+            act.Should().NotThrow();
         }
 
         private static TaskCompletionSource NewGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);

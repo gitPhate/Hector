@@ -10,6 +10,7 @@ namespace Hector.Threading.Parallel
     {
         private readonly Dictionary<TKey, KeyLock> _keyLocks = new();
         private readonly object _keyLocksGate = new();
+        private volatile bool _disposed;
 
         internal int TrackedKeyCount
         {
@@ -27,6 +28,8 @@ namespace Hector.Threading.Parallel
 
         public async Task<T> ExecuteLockedCallAsync<T>(TKey key, Func<Task<T>> action, TimeSpan? timeout = null, CancellationToken ctoken = default)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
             KeyLock keyLock = Enter(key);
 
             try
@@ -53,15 +56,11 @@ namespace Hector.Threading.Parallel
             }
         }
 
+        // Rejects new calls; calls already holding or waiting complete normally, and each semaphore is
+        // disposed by its last user.
         public void Dispose()
         {
-            lock (_keyLocksGate)
-            {
-                foreach (KeyLock item in _keyLocks.Values)
-                {
-                    item.Semaphore.Dispose();
-                }
-            }
+            _disposed = true;
         }
 
         // The entry is tracked from the moment a call starts waiting on the key until the last call ends.
