@@ -48,31 +48,21 @@ namespace Hector.Threading.Caching
         // Thrown by a flight when the factory fails, so that every waiter can wrap it in its own CacheFactoryException.
         private sealed class FactoryFailedException(Exception innerException) : Exception(null, innerException);
 
-        private sealed class Entry
+        private sealed class Entry(TValue value, long created, long lastWritten, long lastAccess)
         {
-            private long _lastAccess;
+            public TValue Value { get; } = value;
+            public long Created { get; } = created;
+            public long LastWritten { get; } = lastWritten;
+            public long LastAccess => Interlocked.Read(ref lastAccess);
 
-            public Entry(TValue value, long created, long lastWritten, long lastAccess)
-            {
-                Value = value;
-                Created = created;
-                LastWritten = lastWritten;
-                _lastAccess = lastAccess;
-            }
-
-            public TValue Value { get; }
-            public long Created { get; }
-            public long LastWritten { get; }
-            public long LastAccess => Interlocked.Read(ref _lastAccess);
-
-            public void Touch(long now) => Interlocked.Exchange(ref _lastAccess, now);
+            public void Touch(long now) => Interlocked.Exchange(ref lastAccess, now);
 
             public Entry WithValue(TValue value, long now) => new(value, Created, now, now);
         }
 
         private readonly ConcurrentDictionary<TKey, Entry> _entries = [];
         private readonly ConcurrentDictionary<TKey, AsyncLazy<TValue>> _inFlight = [];
-        private readonly object _capacityLock = new();
+        private readonly Lock _capacityLock = new();
         private readonly CancellationTokenSource _cancellationTokenSource = new();
         private readonly CancellationToken _cancellationToken;
         private readonly TimeProvider _timeProvider;
