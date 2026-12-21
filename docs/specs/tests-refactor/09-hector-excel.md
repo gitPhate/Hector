@@ -151,10 +151,19 @@ Numbered after the open decisions raised by the review.
   created; a blank name is still rejected when writing, as today. The `Enumerate…` methods are iterators:
   they check at the call and leave the iteration to a private method. Optional parameters
   (`propertiesToExclude`, `worksheet`, the reader options) still accept null.
+- **(14) Only the tests that need isolation run alone.** Today `parallelizeTestCollections: false` makes the
+  whole project sequential. `xunit.runner.json`, which sets nothing else, is deleted with its entry in
+  `Hector.Excel.Tests.csproj`. Two groups stay in collections with `DisableParallelization = true`: the
+  memory test (decision 2), which measures the heap of the process, and the tests that check that no temp
+  file is left, which redirect `TMP` and `TEMP` for the whole process. The second group is
+  `ExcelWriterCancellationShould` plus the new ones: reader on a non-seekable stream, and a failed write in
+  `Exact` mode. The gain is small now (the unit tests take about 5 s); the point is to state which tests
+  need isolation.
 
 ## Acceptance criteria
 
 - Bugs 1 to 6 are fixed, each in the same commit as the tests that expose it; they close #62 to #67.
 - Every behaviour in *Missing coverage* has a test, and every weak test (A to P) is handled as stated.
-- Decisions 1 to 13 are implemented, each with the tests that pin it.
+- Decisions 1 to 14 are implemented, each with the tests that pin it where behaviour changes.
+- The suite is green over several consecutive runs with parallel collections (decision 14).
 - `dotnet test src/Hector.Excel.Tests` is green, with an `it-IT` machine culture too.
