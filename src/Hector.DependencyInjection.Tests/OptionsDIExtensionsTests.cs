@@ -286,6 +286,50 @@ namespace Hector.DependencyInjection.Tests
                 .WithMessage("Configuration section 'ServerOptions' is missing or empty.");
         }
 
+        [Fact]
+        public void GetRequiredOption_MissingValueSectionWithExplicitName_ThrowsNamingThatSection()
+        {
+            IConfiguration configuration = CreateConfiguration(new());
+
+            Action act = () => configuration.GetRequiredOption<int>("Port");
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'Port' is missing or empty.");
+        }
+
+        [Fact]
+        public void GetRequiredOption_MissingValueSectionWithoutName_ThrowsNamingTypeSection()
+        {
+            IConfiguration configuration = CreateConfiguration(new());
+
+            Action act = () => configuration.GetRequiredOption<TimeSpan>();
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'TimeSpan' is missing or empty.");
+        }
+
+        [Fact]
+        public void GetRequiredOption_ProviderMissingValueSectionWithExplicitName_ThrowsNamingThatSection()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()));
+
+            Action act = () => provider.GetRequiredOption<int>("Port");
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'Port' is missing or empty.");
+        }
+
+        [Fact]
+        public void GetRequiredOption_ProviderMissingValueSectionWithoutName_ThrowsNamingTypeSection()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()));
+
+            Action act = () => provider.GetRequiredOption<TimeSpan>();
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'TimeSpan' is missing or empty.");
+        }
+
         // AddSingletonOption<T>
 
         [Fact]

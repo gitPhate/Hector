@@ -19,10 +19,11 @@ namespace Hector.DependencyInjection
         public static T GetRequiredOption<T>(this IConfiguration configuration, string? sectionName = null)
         {
             string name = sectionName.ToNullIfBlank() ?? typeof(T).Name;
+            IConfigurationSection section = configuration.GetSection(name);
 
-            return configuration
-                .GetOption<T>(name)
-                .GetNonNullOrThrow(() => MissingSectionException(name));
+            return section.Exists()
+                ? section.Get<T>().GetNonNullOrThrow(() => MissingSectionException(name))
+                : throw MissingSectionException(name);
         }
 
         public static T GetRequiredOption<T>(this IServiceProvider provider, string? sectionName = null) =>
