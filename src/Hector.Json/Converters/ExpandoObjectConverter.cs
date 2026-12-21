@@ -36,14 +36,12 @@ namespace Hector.Json.Converters
                 JsonTokenType.Null => null!,
                 JsonTokenType.False => false,
                 JsonTokenType.True => true,
-                JsonTokenType.String =>
-                    reader.TryGetDateTime(out DateTime dateValue)
-                    ? dateValue
-                    : reader.TryGetBytesFromBase64(out byte[]? byteArr)
-                        ? byteArr
-                        : reader.TryGetGuid(out Guid guid)
-                            ? guid
-                            : reader.GetString() ?? string.Empty,
+                JsonTokenType.String => reader switch
+                {
+                    _ when reader.TryGetDateTime(out DateTime dateValue) => dateValue,
+                    _ when reader.TryGetGuid(out Guid guid) => guid,
+                    _ => reader.GetString() ?? string.Empty
+                },
                 JsonTokenType.Number => reader switch
                 {
                     _ when reader.TryGetInt32(out int i) => i,
@@ -66,11 +64,30 @@ namespace Hector.Json.Converters
             {
                 if (reader.TokenType == JsonTokenType.EndArray)
                 {
-                    return list.Count > 0 ? list.ToArray(list[0].GetType()) : Array.Empty<object>();
+                    return ToTypedArray(list);
                 }
                 list.Add(Read(ref reader, typeof(object), options));
             }
             throw new JsonException();
+        }
+
+        private static object ToTypedArray(ArrayList list)
+        {
+            if (list.Count == 0)
+            {
+                return Array.Empty<object>();
+            }
+
+            Type? elementType = list[0]?.GetType();
+            foreach (object? item in list)
+            {
+                if (item?.GetType() != elementType || elementType is null)
+                {
+                    throw new JsonException("JSON arrays with mixed element types are not supported.");
+                }
+            }
+
+            return list.ToArray(elementType!);
         }
 
         private IDictionary<string, object> ReadObject(ref Utf8JsonReader reader, JsonSerializerOptions options)
@@ -87,7 +104,12 @@ namespace Hector.Json.Converters
                         {
                             string key = reader.GetString()!;
                             reader.Read();
-                            dict.Add(key, Read(ref reader, typeof(object), options));
+                            if (!options.AllowDuplicateProperties && dict.ContainsKey(key))
+                            {
+                                throw new JsonException($"Duplicate property '{key}'.");
+                            }
+
+                            dict[key] = Read(ref reader, typeof(object), options);
                         }
                         break;
 

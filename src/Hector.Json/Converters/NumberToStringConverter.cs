@@ -9,34 +9,14 @@ namespace Hector.Json.Converters
         public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
             reader.TokenType switch
             {
-                JsonTokenType.Number => ConvertNumberToString(reader),
+                JsonTokenType.Number => reader.GetRawNumberText(),
                 JsonTokenType.String => reader.GetString(),
-                _ => throw new NotSupportedException($"Cannot handle the current value")
+                _ => throw new JsonException($"Cannot read a {reader.TokenType} token as a string.")
             };
 
         public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
         {
             writer.WriteStringValue(value);
-        }
-
-        private static string ConvertNumberToString(Utf8JsonReader reader)
-        {
-            if (reader.TryGetInt32(out int int32value))
-            {
-                return int32value.ToString();
-            }
-            else if (reader.TryGetInt64(out long int64value))
-            {
-                return int64value.ToString();
-            }
-            else if (reader.TryGetInt16(out short int16value))
-            {
-                return int16value.ToString();
-            }
-            else
-            {
-                return reader.GetString() ?? throw new NotSupportedException($"Cannot handle the current value");
-            }
         }
     }
 }
