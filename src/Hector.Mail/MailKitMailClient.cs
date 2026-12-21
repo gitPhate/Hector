@@ -7,11 +7,6 @@ using System.Threading.Tasks;
 
 namespace Hector.Mail
 {
-    public record SMTPOptions(string Host, int Port, string Username, string Password, string Sender, bool EnableSSL)
-    {
-        public SMTPOptions() : this(string.Empty, 0, string.Empty, string.Empty, string.Empty, false) { }
-    }
-
     public class MailKitMailClient(SMTPOptions options) : IMailClient
     {
         private readonly SMTPOptions _options = ValidateOptions(options);
@@ -28,16 +23,27 @@ namespace Hector.Mail
                     options.Username.ToNullIfBlank() ?? throw new ArgumentNullException(nameof(options.Username), "Invalid username"),
                     options.Password.ToNullIfBlank() ?? throw new ArgumentNullException(nameof(options.Password), "Invalid password"),
                     sender,
-                    options.EnableSSL
+                    options.Security
                 );
         }
+
+        private static SecureSocketOptions ToSecureSocketOptions(SmtpSecurity security) =>
+            security switch
+            {
+                SmtpSecurity.None => SecureSocketOptions.None,
+                SmtpSecurity.Auto => SecureSocketOptions.Auto,
+                SmtpSecurity.SslOnConnect => SecureSocketOptions.SslOnConnect,
+                SmtpSecurity.StartTls => SecureSocketOptions.StartTls,
+                SmtpSecurity.StartTlsWhenAvailable => SecureSocketOptions.StartTlsWhenAvailable,
+                _ => throw new ArgumentOutOfRangeException(nameof(security), security, "Unknown SMTP security mode.")
+            };
 
         private async Task<MailKit.Net.Smtp.SmtpClient> NewSmtpClient()
         {
             MailKit.Net.Smtp.SmtpClient smtpClient = new();
 
             await smtpClient
-                .ConnectAsync(_options.Host, _options.Port, _options.EnableSSL ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.None)
+                .ConnectAsync(_options.Host, _options.Port, ToSecureSocketOptions(_options.Security))
                 .ConfigureAwait(false);
 
             await smtpClient
