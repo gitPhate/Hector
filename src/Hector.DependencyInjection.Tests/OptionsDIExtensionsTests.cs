@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -163,6 +164,26 @@ namespace Hector.DependencyInjection.Tests
             int port = provider.GetOption<int>("Port");
 
             port.Should().Be(default(int));
+        }
+
+        [Fact]
+        public void GetOption_ProviderWithoutConfiguration_ThrowsInvalidOperationException()
+        {
+            using ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
+
+            Action act = () => provider.GetOption<ServerOptions>();
+
+            act.Should().Throw<InvalidOperationException>();
+        }
+
+        [Fact]
+        public void GetRequiredOption_ProviderWithoutConfiguration_ThrowsInvalidOperationException()
+        {
+            using ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
+
+            Action act = () => provider.GetRequiredOption<ServerOptions>();
+
+            act.Should().Throw<InvalidOperationException>();
         }
 
         // GetRequiredOption<T>

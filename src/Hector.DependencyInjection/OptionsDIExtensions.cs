@@ -13,7 +13,7 @@ namespace Hector.DependencyInjection
 
         public static T? GetOption<T>(this IServiceProvider provider, string? sectionName = null) =>
             provider
-                .GetService<IConfiguration>()!
+                .GetRequiredService<IConfiguration>()
                 .GetOption<T>(sectionName);
 
         public static T GetRequiredOption<T>(this IConfiguration configuration, string? sectionName = null) =>
