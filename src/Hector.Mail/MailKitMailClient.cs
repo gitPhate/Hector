@@ -9,23 +9,7 @@ namespace Hector.Mail
 {
     public class MailKitMailClient(SMTPOptions options) : IMailClient
     {
-        private readonly SMTPOptions _options = ValidateOptions(options);
-
-        private static SMTPOptions ValidateOptions(SMTPOptions options)
-        {
-            string sender = options.Sender.ToNullIfBlank() ?? options.Username;
-
-            return
-                new SMTPOptions
-                (
-                    options.Host.ToNullIfBlank() ?? throw new ArgumentNullException(nameof(options.Host), "Invalid host"),
-                    options.Port,
-                    options.Username.ToNullIfBlank() ?? throw new ArgumentNullException(nameof(options.Username), "Invalid username"),
-                    options.Password.ToNullIfBlank() ?? throw new ArgumentNullException(nameof(options.Password), "Invalid password"),
-                    sender,
-                    options.Security
-                );
-        }
+        private readonly SMTPOptions _options = (options ?? throw new ArgumentNullException(nameof(options))).Validate();
 
         private static SecureSocketOptions ToSecureSocketOptions(SmtpSecurity security) =>
             security switch
@@ -44,9 +28,12 @@ namespace Hector.Mail
                 .ConnectAsync(_options.Host, _options.Port, ToSecureSocketOptions(_options.Security))
                 .ConfigureAwait(false);
 
-            await smtpClient
-                .AuthenticateAsync(_options.Username, _options.Password)
-                .ConfigureAwait(false);
+            if (_options.Authenticate)
+            {
+                await smtpClient
+                    .AuthenticateAsync(_options.Username, _options.Password)
+                    .ConfigureAwait(false);
+            }
         }
 
         public async Task SendMailAsync(MailModel mailModel)
