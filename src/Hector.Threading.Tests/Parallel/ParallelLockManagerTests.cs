@@ -282,6 +282,38 @@ namespace Hector.Threading.Tests.Parallel
             act.Should().NotThrow();
         }
 
+        [Fact]
+        public async Task ExecuteLockedCallAsync_MaxConcurrencyPerKeyIsThree_RunsThreeActionsAtOnceOnOneKey()
+        {
+            using ParallelLockManager<string> manager = new(maxConcurrencyPerKey: 3);
+            ConcurrencyProbe probe = new();
+            TaskCompletionSource gate = NewGate();
+
+            Task[] calls = new Task[10];
+            for (int i = 0; i < calls.Length; i++)
+            {
+                calls[i] = manager.ExecuteLockedCallAsync("key", async () =>
+                {
+                    await probe.RunAsync(gate.Task);
+                    return 0;
+                });
+            }
+            gate.SetResult();
+            await Task.WhenAll(calls).WaitAsync(TestTimeout);
+
+            probe.Peak.Should().Be(3);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public void Constructor_MaxConcurrencyPerKeyBelowOne_ThrowsArgumentOutOfRangeException(int maxConcurrencyPerKey)
+        {
+            Action act = () => _ = new ParallelLockManager<string>(maxConcurrencyPerKey);
+
+            act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("maxConcurrencyPerKey");
+        }
+
         private static TaskCompletionSource NewGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>Tracks how many actions run at the same time.</summary>

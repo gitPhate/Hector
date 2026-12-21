@@ -5,12 +5,19 @@ using System.Threading.Tasks;
 
 namespace Hector.Threading.Parallel
 {
-    public class ParallelLockManager<TKey>(int initialCount = 1, int maxCount = 1) : IDisposable
+    public class ParallelLockManager<TKey> : IDisposable
         where TKey : notnull
     {
+        private readonly int _maxConcurrencyPerKey;
         private readonly Dictionary<TKey, KeyLock> _keyLocks = new();
         private readonly object _keyLocksGate = new();
         private volatile bool _disposed;
+
+        public ParallelLockManager(int maxConcurrencyPerKey = 1)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(maxConcurrencyPerKey, 1);
+            _maxConcurrencyPerKey = maxConcurrencyPerKey;
+        }
 
         internal int TrackedKeyCount
         {
@@ -73,7 +80,7 @@ namespace Hector.Threading.Parallel
             {
                 if (!_keyLocks.TryGetValue(key, out KeyLock? keyLock))
                 {
-                    keyLock = new KeyLock(new SemaphoreSlim(initialCount, maxCount));
+                    keyLock = new KeyLock(new SemaphoreSlim(_maxConcurrencyPerKey, _maxConcurrencyPerKey));
                     _keyLocks.Add(key, keyLock);
                 }
 
