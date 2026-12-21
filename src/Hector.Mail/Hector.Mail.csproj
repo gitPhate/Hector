@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Hector\Hector.csproj" />
+    <ProjectReference Include="..\Hector.DependencyInjection\Hector.DependencyInjection.csproj" />
   </ItemGroup>
 
 </Project>

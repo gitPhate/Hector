@@ -44,7 +44,7 @@ Behaviours to pin.
 | `SMTPOptions` | Created without `Security` and `Authenticate` (parameterless constructor, as used by the configuration binder): `Security == SslOnConnect`, `Authenticate == true`. |
 | `MailKitMailClient` constructor | `options` null: `ArgumentNullException`. Invalid options (one case): rejected with the `Validate()` exception. |
 | `MailClientExtensions` | Each convenience overload calls `SendMailAsync(MailModel, CancellationToken)` on a substituted `IMailClient` (NSubstitute; the call is the behaviour) with a model holding the given subject, body, footer, sender and To recipients, no CC/BCC, `ContainsHtml` as passed (false for the short overloads), and the same token. Null `sender`: the model's `Sender` is null (changes 7, 8, 9). |
-| `AddMailClient` | Options passed: `IMailClient` resolves to a `MailKitMailClient` built from them. No options, `SMTPOptions` section in configuration: resolves. No options, no section: resolving throws `InvalidOperationException` (change 2). Resolved twice: same instance. |
+| `AddMailClient` | Options passed: `IMailClient` resolves to a `MailKitMailClient` built from them. No options, `SMTPOptions` section in configuration: resolves. No options, no section: resolving throws `ArgumentNullException` (`ParamName = "SMTPOptions"`), as `GetRequiredOption` does (change 2). Resolved twice: same instance. |
 
 ### Integration
 
@@ -107,8 +107,9 @@ sinks described in *Test project*. Every send uses `Security = None`, the sinks 
   extension (`bool leaveOpen = false`); not added without a real caller, since honouring it needs a
   non-closing stream wrapper.
 - **Options validation.** Missing fields are an invalid constructor argument, hence `ArgumentException`
-  with `ParamName = "options"`. `InvalidOperationException` stays the type for a missing configuration
-  section, thrown by `AddSingletonOption` before the constructor runs. Validation lives on `SMTPOptions`
+  with `ParamName = "options"`. A missing configuration section stays an
+  `ArgumentNullException` (`ParamName` is the section name), thrown by `AddSingletonOption` before the
+  constructor runs. Validation lives on `SMTPOptions`
   so that any SMTP-based `IMailClient` implementation reuses it.
 - **One-method interface, overloads as extension methods.** A new `IMailClient` implementation, for
   another mail library or transport, writes only `SendMailAsync(MailModel, CancellationToken)` and gets
