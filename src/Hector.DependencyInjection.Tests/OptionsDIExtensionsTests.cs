@@ -242,7 +242,65 @@ namespace Hector.DependencyInjection.Tests
             port.Should().Be(8080);
         }
 
+        [Fact]
+        public void GetRequiredOption_MissingClassSectionWithExplicitName_ThrowsNamingThatSection()
+        {
+            IConfiguration configuration = CreateConfiguration(new());
+
+            Action act = () => configuration.GetRequiredOption<ServerOptions>("Custom");
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'Custom' is missing or empty.");
+        }
+
+        [Fact]
+        public void GetRequiredOption_MissingClassSectionWithoutName_ThrowsNamingTypeSection()
+        {
+            IConfiguration configuration = CreateConfiguration(new());
+
+            Action act = () => configuration.GetRequiredOption<ServerOptions>();
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'ServerOptions' is missing or empty.");
+        }
+
+        [Fact]
+        public void GetRequiredOption_ProviderMissingClassSectionWithExplicitName_ThrowsNamingThatSection()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()));
+
+            Action act = () => provider.GetRequiredOption<ServerOptions>("Custom");
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'Custom' is missing or empty.");
+        }
+
+        [Fact]
+        public void GetRequiredOption_ProviderMissingClassSectionWithoutName_ThrowsNamingTypeSection()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()));
+
+            Action act = () => provider.GetRequiredOption<ServerOptions>();
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'ServerOptions' is missing or empty.");
+        }
+
         // AddSingletonOption<T>
+
+        [Fact]
+        public void AddSingletonOption_MissingSection_ResolvingThrowsInvalidOperationException()
+        {
+            IConfiguration configuration = CreateConfiguration(new());
+            ServiceCollection services = new();
+            services.AddSingleton<IConfiguration>(configuration);
+            services.AddSingletonOption<ServerOptions>();
+            using ServiceProvider provider = services.BuildServiceProvider();
+
+            Action act = () => provider.GetRequiredService<ServerOptions>();
+
+            act.Should().Throw<InvalidOperationException>();
+        }
 
         [Fact]
         public void AddSingletonOption_ResolveOption_ReturnsBoundOption()

@@ -16,15 +16,22 @@ namespace Hector.DependencyInjection
                 .GetRequiredService<IConfiguration>()
                 .GetOption<T>(sectionName);
 
-        public static T GetRequiredOption<T>(this IConfiguration configuration, string? sectionName = null) =>
-            configuration
-                .GetOption<T>(sectionName)
-                .GetNonNullOrThrow(sectionName.ToNullIfBlank() ?? typeof(T).Name);
+        public static T GetRequiredOption<T>(this IConfiguration configuration, string? sectionName = null)
+        {
+            string name = sectionName.ToNullIfBlank() ?? typeof(T).Name;
+
+            return configuration
+                .GetOption<T>(name)
+                .GetNonNullOrThrow(() => MissingSectionException(name));
+        }
 
         public static T GetRequiredOption<T>(this IServiceProvider provider, string? sectionName = null) =>
             provider
-                .GetOption<T>(sectionName)
-                .GetNonNullOrThrow(sectionName.ToNullIfBlank() ?? typeof(T).Name);
+                .GetRequiredService<IConfiguration>()
+                .GetRequiredOption<T>(sectionName);
+
+        private static InvalidOperationException MissingSectionException(string sectionName) =>
+            new($"Configuration section '{sectionName}' is missing or empty.");
 
         public static IServiceCollection AddSingletonOption<T>(this IServiceCollection services, string? sectionName = null) where T : class =>
             services.AddSingleton(provider => provider.GetRequiredOption<T>(sectionName));
