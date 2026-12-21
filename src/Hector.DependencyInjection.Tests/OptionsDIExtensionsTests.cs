@@ -1,0 +1,261 @@
+using System.Collections.Generic;
+using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Hector.DependencyInjection.Tests
+{
+    public class OptionsDIExtensionsTests
+    {
+        private static IConfiguration CreateConfiguration(Dictionary<string, string?> values) =>
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(values)
+                .Build();
+
+        private static ServiceProvider CreateProvider(IConfiguration configuration)
+        {
+            ServiceCollection services = new();
+            services.AddSingleton<IConfiguration>(configuration);
+            return services.BuildServiceProvider();
+        }
+
+        public class ServerOptions
+        {
+            public string Host { get; set; } = string.Empty;
+            public int Port { get; set; }
+        }
+
+        public interface IGreeter
+        {
+            string Message { get; }
+        }
+
+        public class Greeter : IGreeter
+        {
+            public string Message { get; set; } = string.Empty;
+        }
+
+        // GetOption<T>(IConfiguration)
+
+        [Fact]
+        public void GetOption_NoSectionName_BindsSectionNamedAfterType()
+        {
+            IConfiguration configuration = CreateConfiguration(new()
+            {
+                ["ServerOptions:Host"] = "localhost",
+                ["ServerOptions:Port"] = "8080",
+            });
+
+            ServerOptions? options = configuration.GetOption<ServerOptions>();
+
+            options.Should().BeEquivalentTo(new ServerOptions { Host = "localhost", Port = 8080 });
+        }
+
+        [Fact]
+        public void GetOption_ExplicitSectionName_BindsThatSection()
+        {
+            IConfiguration configuration = CreateConfiguration(new()
+            {
+                ["Custom:Host"] = "localhost",
+                ["Custom:Port"] = "9000",
+            });
+
+            ServerOptions? options = configuration.GetOption<ServerOptions>("Custom");
+
+            options.Should().BeEquivalentTo(new ServerOptions { Host = "localhost", Port = 9000 });
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void GetOption_BlankSectionName_FallsBackToTypeName(string sectionName)
+        {
+            IConfiguration configuration = CreateConfiguration(new()
+            {
+                ["ServerOptions:Port"] = "8080",
+            });
+
+            ServerOptions? options = configuration.GetOption<ServerOptions>(sectionName);
+
+            options.Should().BeEquivalentTo(new ServerOptions { Port = 8080 });
+        }
+
+        [Fact]
+        public void GetOption_MissingClassSection_ReturnsNull()
+        {
+            IConfiguration configuration = CreateConfiguration(new());
+
+            ServerOptions? options = configuration.GetOption<ServerOptions>();
+
+            options.Should().BeNull();
+        }
+
+        [Fact]
+        public void GetOption_MissingValueSection_ReturnsDefault()
+        {
+            IConfiguration configuration = CreateConfiguration(new());
+
+            int port = configuration.GetOption<int>("Port");
+
+            port.Should().Be(default(int));
+        }
+
+        // GetOption<T>(IServiceProvider)
+
+        [Fact]
+        public void GetOption_ProviderNoSectionName_BindsSectionNamedAfterType()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()
+            {
+                ["ServerOptions:Host"] = "localhost",
+                ["ServerOptions:Port"] = "8080",
+            }));
+
+            ServerOptions? options = provider.GetOption<ServerOptions>();
+
+            options.Should().BeEquivalentTo(new ServerOptions { Host = "localhost", Port = 8080 });
+        }
+
+        [Fact]
+        public void GetOption_ProviderExplicitSectionName_BindsThatSection()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()
+            {
+                ["Custom:Host"] = "localhost",
+                ["Custom:Port"] = "9000",
+            }));
+
+            ServerOptions? options = provider.GetOption<ServerOptions>("Custom");
+
+            options.Should().BeEquivalentTo(new ServerOptions { Host = "localhost", Port = 9000 });
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void GetOption_ProviderBlankSectionName_FallsBackToTypeName(string sectionName)
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()
+            {
+                ["ServerOptions:Port"] = "8080",
+            }));
+
+            ServerOptions? options = provider.GetOption<ServerOptions>(sectionName);
+
+            options.Should().BeEquivalentTo(new ServerOptions { Port = 8080 });
+        }
+
+        [Fact]
+        public void GetOption_ProviderMissingClassSection_ReturnsNull()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()));
+
+            ServerOptions? options = provider.GetOption<ServerOptions>();
+
+            options.Should().BeNull();
+        }
+
+        [Fact]
+        public void GetOption_ProviderMissingValueSection_ReturnsDefault()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()));
+
+            int port = provider.GetOption<int>("Port");
+
+            port.Should().Be(default(int));
+        }
+
+        // GetRequiredOption<T>
+
+        [Fact]
+        public void GetRequiredOption_ExistingSection_ReturnsBoundObject()
+        {
+            IConfiguration configuration = CreateConfiguration(new()
+            {
+                ["ServerOptions:Host"] = "localhost",
+                ["ServerOptions:Port"] = "8080",
+            });
+
+            ServerOptions options = configuration.GetRequiredOption<ServerOptions>();
+
+            options.Should().BeEquivalentTo(new ServerOptions { Host = "localhost", Port = 8080 });
+        }
+
+        [Fact]
+        public void GetRequiredOption_ExistingScalarSection_ReturnsValue()
+        {
+            IConfiguration configuration = CreateConfiguration(new()
+            {
+                ["Port"] = "8080",
+            });
+
+            int port = configuration.GetRequiredOption<int>("Port");
+
+            port.Should().Be(8080);
+        }
+
+        [Fact]
+        public void GetRequiredOption_ProviderExistingSection_ReturnsBoundObject()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()
+            {
+                ["ServerOptions:Host"] = "localhost",
+                ["ServerOptions:Port"] = "8080",
+            }));
+
+            ServerOptions options = provider.GetRequiredOption<ServerOptions>();
+
+            options.Should().BeEquivalentTo(new ServerOptions { Host = "localhost", Port = 8080 });
+        }
+
+        [Fact]
+        public void GetRequiredOption_ProviderExistingScalarSection_ReturnsValue()
+        {
+            using ServiceProvider provider = CreateProvider(CreateConfiguration(new()
+            {
+                ["Port"] = "8080",
+            }));
+
+            int port = provider.GetRequiredOption<int>("Port");
+
+            port.Should().Be(8080);
+        }
+
+        // AddSingletonOption<T>
+
+        [Fact]
+        public void AddSingletonOption_ResolveOption_ReturnsBoundOption()
+        {
+            IConfiguration configuration = CreateConfiguration(new()
+            {
+                ["ServerOptions:Port"] = "8080",
+            });
+            ServiceCollection services = new();
+            services.AddSingleton<IConfiguration>(configuration);
+            services.AddSingletonOption<ServerOptions>();
+            using ServiceProvider provider = services.BuildServiceProvider();
+
+            ServerOptions options = provider.GetRequiredService<ServerOptions>();
+
+            options.Should().BeEquivalentTo(new ServerOptions { Port = 8080 });
+        }
+
+        [Fact]
+        public void AddSingletonOption_ResolvedTwice_ReturnsSameInstance()
+        {
+            IConfiguration configuration = CreateConfiguration(new()
+            {
+                ["ServerOptions:Port"] = "8080",
+            });
+            ServiceCollection services = new();
+            services.AddSingleton<IConfiguration>(configuration);
+            services.AddSingletonOption<ServerOptions>();
+            using ServiceProvider provider = services.BuildServiceProvider();
+
+            ServerOptions first = provider.GetRequiredService<ServerOptions>();
+            ServerOptions second = provider.GetRequiredService<ServerOptions>();
+
+            second.Should().BeSameAs(first);
+        }
+    }
+}

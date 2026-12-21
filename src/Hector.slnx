@@ -16,6 +16,7 @@
     <Project Path="Hector.Data.Oracle.Tests/Hector.Data.Oracle.Tests.csproj" />
     <Project Path="Hector.Data.PostgreSQL.Tests/Hector.Data.PostgreSQL.Tests.csproj" />
     <Project Path="Hector.Data.SqlServer.Tests/Hector.Data.SqlServer.Tests.csproj" />
+    <Project Path="Hector.DependencyInjection.Tests/Hector.DependencyInjection.Tests.csproj" />
     <Project Path="Hector.Excel.Tests/Hector.Excel.Tests.csproj" />
     <Project Path="Hector.Json.Tests/Hector.Json.Tests.csproj" />
     <Project Path="Hector.PDF.Tests/Hector.PDF.Tests.csproj" />
