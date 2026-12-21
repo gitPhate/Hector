@@ -21,9 +21,9 @@ Each one is fixed together with the tests that expose it.
 
 | # | Where | Behaviour today | Expected |
 |---|---|---|---|
-| 1 | `ParallelLockManager.ExecuteLockedCallAsync`, timeout | The `bool` returned by `WaitAsync(timeout, ct)` is ignored: when the wait times out, the action **runs anyway, without the lock**. The `finally` then releases a lock the call never took, so the call actually holding it fails with `SemaphoreFullException` on its own `Release`. | A timed-out wait throws `TimeoutException`; the action is not invoked and nothing is released. |
-| 2 | `ParallelLockManager.ExecuteLockedCallAsync`, cancellation | When `WaitAsync` throws `OperationCanceledException`, the `finally` still releases. The semaphore goes back to 1 while the lock is held, so a third call enters concurrently with the holder; later releases throw `SemaphoreFullException`. | The wait is outside the `try`: the cancelled call throws `OperationCanceledException`, releases nothing, and the lock stays exclusive. |
-| 3 | `ParallelLockManager._keyLocks` | `GetOrAdd` creates a `SemaphoreSlim` per key and nothing ever removes it: memory grows with every distinct key ever locked (typically entity IDs, unbounded). | A key is tracked only while a call holds or waits on it; when the last such call ends (success, exception, timeout or cancellation) its entry is removed. |
+| 1 | `ParallelLockManager.ExecuteLockedCallAsync`, timeout ([#58](https://github.com/gitPhate/Hector/issues/58)) | The `bool` returned by `WaitAsync(timeout, ct)` is ignored: when the wait times out, the action **runs anyway, without the lock**. The `finally` then releases a lock the call never took, so the call actually holding it fails with `SemaphoreFullException` on its own `Release`. | A timed-out wait throws `TimeoutException`; the action is not invoked and nothing is released. |
+| 2 | `ParallelLockManager.ExecuteLockedCallAsync`, cancellation ([#59](https://github.com/gitPhate/Hector/issues/59)) | When `WaitAsync` throws `OperationCanceledException`, the `finally` still releases. The semaphore goes back to 1 while the lock is held, so a third call enters concurrently with the holder; later releases throw `SemaphoreFullException`. | The wait is outside the `try`: the cancelled call throws `OperationCanceledException`, releases nothing, and the lock stays exclusive. |
+| 3 | `ParallelLockManager._keyLocks` ([#60](https://github.com/gitPhate/Hector/issues/60)) | `GetOrAdd` creates a `SemaphoreSlim` per key and nothing ever removes it: memory grows with every distinct key ever locked (typically entity IDs, unbounded). | A key is tracked only while a call holds or waits on it; when the last such call ends (success, exception, timeout or cancellation) its entry is removed. |
 
 Fix shape for bugs 1 and 2: `if (!await lockItem.WaitAsync(...)) throw new TimeoutException(...);` then
 `try { return await action(); } finally { lockItem.Release(); }`.
@@ -141,7 +141,7 @@ Numbered after the open decisions raised by the review.
 
 - `ParallelTests` is replaced by `ParallelLockManagerTests` and `ParallelHelperTests`.
 - Every behaviour in *Missing coverage* has a test; every test in *Weak tests* is handled as stated.
-- Bugs 1 to 3 are fixed, each in the same commit as the tests that expose it.
+- Bugs 1 to 3 are fixed, each in the same commit as the tests that expose it; bugs 1 to 3 close #58 to #60.
 - Decisions 2 to 7 are implemented, each with the tests that pin it; `Hector.Threading.csproj` has
   `<InternalsVisibleTo Include="Hector.Threading.Tests" />`.
 - `ForEachAsyncHelper.cs` is gone (decision 8).
