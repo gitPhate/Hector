@@ -4,12 +4,12 @@ Tests: `src/Hector.Mail.Tests` (does not exist yet).
 
 ## Verdict
 
-The library has no tests and no test project. `MailModel` (message composition) and the
-`MailKitMailClient` constructor (options validation) are pure and unit-testable; sending goes through a
-MailKit `SmtpClient` created internally and is covered by integration tests against a real SMTP sink.
-The review found **one bug** (attachments after a send) and six behaviours to change (options
-registration, validation, footer separator, recipients, connection security, interface nullability).
-Two of the changes are breaking (see *Breaking changes*).
+The library has no tests and no test project. `MailModel` (message composition), options validation and
+the convenience overloads are pure and unit-testable; sending goes through a MailKit `SmtpClient` created
+internally and is covered by integration tests against a real SMTP sink. The review found **one bug**
+(attachments after a send) and behaviours to change in options registration and validation, footer
+separator, recipients, connection security, the shape of `IMailClient` and cancellation. Several changes
+are breaking (see *Breaking changes*).
 
 ## Changes to make
 
@@ -19,11 +19,15 @@ Each one is made together with the tests that pin it.
 |---|---|---|---|
 | 1 | `MailModel.ToMailMessage`, through `SendMailAsync(MailModel)` | The model's `Attachment` instances move into the `MailMessage`, which is disposed after the send and closes their streams: a second send (retry) or a second `ToMailMessage` fails with an `ObjectDisposedException` from inside MimeKit | A model **with attachments** is single-use: after a `ToMailMessage` that transferred attachments, the next call throws `InvalidOperationException` with a clear message (e.g. `"The mail model has already been sent; create a new one."`). A model **without attachments** stays reusable. |
 | 2 | `DIExtensions.AddMailClient` | Registers `IMailClient` only; `SMTPOptions` must be registered by the caller, otherwise resolving fails | `AddMailClient(this IServiceCollection services, SMTPOptions? options = null)`, same pattern as `Hector.Data.*`: given options are registered as they are, otherwise `AddSingletonOption<SMTPOptions>()` (section `SMTPOptions`). `Hector.Mail` references `Hector.DependencyInjection`. |
-| 3 | `MailKitMailClient` constructor | `options` null: `NullReferenceException`. `Host`, `Username`, `Password` null or blank: `ArgumentNullException` with the property name as `ParamName` | `options` null: `ArgumentNullException` (`ParamName = "options"`). `Host`, `Username`, `Password` null or blank: `ArgumentException("SMTP <field> is missing or blank.", "options")`. |
+| 3 | Options validation, today private in the `MailKitMailClient` constructor | `options` null: `NullReferenceException`. `Host`, `Username`, `Password` null or blank: `ArgumentNullException` with the property name as `ParamName` | Public `SMTPOptions.Validate()`, returning the normalised options (blank `Sender` replaced by `Username`): `Host`, `Username`, `Password` null or blank → `ArgumentException("SMTP <field> is missing or blank.", "options")`. The `MailKitMailClient` constructor throws `ArgumentNullException` (`ParamName = "options"`) for null options, then calls `Validate()`. |
 | 4 | `MailModel.ToMailMessage`, body | Always `Body + Environment.NewLine + Footer`, so a missing footer leaves a trailing new line, and in HTML the new line does not render | The separator is added only when the footer is not null or empty. Separator: `Environment.NewLine` for plain text, `"<br />"` when `ContainsHtml`. |
 | 5 | `MailModel` constructors, `toAddressList` | Null: `ArgumentNullException` (`ParamName "values"`) from `string.Join`; empty: `ArgumentException` from `MailAddressCollection.Add("")`. Both only at `ToMailMessage`, i.e. at send time | Validated in the constructor (the one without sender delegates to the other): null → `ArgumentNullException("toAddressList")`; empty → `ArgumentException("At least one recipient is required.", "toAddressList")`. CC and BCC stay optional. |
 | 6 | `SMTPOptions.EnableSSL`, `MailKitMailClient` connection | `EnableSSL = true` → `SecureSocketOptions.SslOnConnect`; `false` → `SecureSocketOptions.None`: no TLS at all, credentials sent in clear | New `public enum SmtpSecurity { None, Auto, SslOnConnect, StartTls, StartTlsWhenAvailable }`, mapped one to one onto the `SecureSocketOptions` member of the same name. `SMTPOptions.Security` replaces `EnableSSL` (removed), default `SslOnConnect`. |
-| 7 | `IMailClient.SendMailAsync(bool, string, string, string?, string sender, ...)` | `string sender`, while the implementation takes `string?` and falls back to the configured sender | `string? sender` in the interface. |
+| 7 | `IMailClient` and its convenience overloads | Four `SendMailAsync` overloads in the interface, all implemented by `MailKitMailClient`; the 8-parameter one declares `string sender` while the implementation takes `string?` | `IMailClient` has one method, `SendMailAsync(MailModel, CancellationToken)`. The convenience overloads become extension methods on `IMailClient` (`MailClientExtensions`) that build a `MailModel` and call it; `sender` is `string?` (null: the model has no `Sender`, so the client's configured sender applies). |
+| 8 | `IMailClient.SendMailAsync(MailModel)` and the convenience overloads | No cancellation | Last parameter `CancellationToken cancellationToken = default`; `MailKitMailClient` passes it to `ConnectAsync`, `AuthenticateAsync`, `SendAsync` and `DisconnectAsync`. |
+| 9 | Convenience overloads | Optional `ccAddressList` and `bccAddressList` parameters | Removed: a convenience overload sends a plain mail to one list of recipients. CC, BCC, attachments and footer go through `SendMailAsync(MailModel)`. |
+| 10 | `SMTPOptions`, `MailKitMailClient` authentication | Always authenticates; Username and Password always required | New `SMTPOptions.Authenticate`, default `true` (last positional parameter, also set by the parameterless constructor). `false`: `AuthenticateAsync` is not called; `Validate()` no longer requires Username and Password but requires `Sender` (`ArgumentException("SMTP sender is missing or blank.", "options")`), since there is no Username to fall back on. |
+| 11 | `MailKitMailClient.SendMailAsync` / `NewSmtpClient` | `NewSmtpClient` creates, connects and authenticates the client and returns it; when `ConnectAsync` or `AuthenticateAsync` throws, the client is never disposed and the socket stays open (`CLOSE_WAIT` on the server) | `SendMailAsync` creates the client with a single `using`, then calls a helper (`ConnectAndAuthenticateAsync(client, cancellationToken)`) that takes the client and does not return it, then sends and disconnects. Every path, success or failure, disposes the client. |
 
 ## Missing coverage
 
@@ -36,20 +40,25 @@ Behaviours to pin.
 | `MailModel` | `Body` and `Footer` return the initial values and reflect later appends to `BodyBuilder`/`FooterBuilder`. Null footer: `Footer` is empty. `toAddressList` null or empty: exception (change 5). |
 | `MailModel.ToMailMessage` | `From` is the model's `Sender` when set, the `sender` argument otherwise. Subject and `IsBodyHtml`. Body: without footer, exactly `Body`; with footer, plain text `Body + Environment.NewLine + Footer` and HTML `Body + "<br />" + Footer` (change 4). Several To addresses. CC and BCC null or empty: no recipients; set: all of them. A quoted display name with a comma (`"Rossi, Mario" <m@x.it>`) stays one recipient with the right name and address (`ToMailMessage_QuotedDisplayNameWithComma_KeepsSingleRecipient`). Attachments from both `AddAttachment` overloads are present with name and content. Second call with attachments: `InvalidOperationException`; second call without attachments: succeeds (change 1). |
 | `MailModel.Dispose` | Closes the attachment streams, including the one passed to `AddAttachment(string, Stream)` (`CanRead == false`). |
-| `MailKitMailClient` constructor | `options` null; `Host`, `Username`, `Password` each null and blank: type, `ParamName` and message (change 3). |
-| `SMTPOptions` | Created without `Security` (parameterless constructor, as used by the configuration binder): `Security == SslOnConnect`. |
+| `SMTPOptions.Validate` | `Host`, `Username`, `Password` each null and blank: type, `ParamName` and message. `Sender` blank: the returned options have `Sender == Username`; set: kept (change 3). `Authenticate = false`: blank Username and Password accepted; blank `Sender` rejected (change 10). |
+| `SMTPOptions` | Created without `Security` and `Authenticate` (parameterless constructor, as used by the configuration binder): `Security == SslOnConnect`, `Authenticate == true`. |
+| `MailKitMailClient` constructor | `options` null: `ArgumentNullException`. Invalid options (one case): rejected with the `Validate()` exception. |
+| `MailClientExtensions` | Each convenience overload calls `SendMailAsync(MailModel, CancellationToken)` on a substituted `IMailClient` (NSubstitute; the call is the behaviour) with a model holding the given subject, body, footer, sender and To recipients, no CC/BCC, `ContainsHtml` as passed (false for the short overloads), and the same token. Null `sender`: the model's `Sender` is null (changes 7, 8, 9). |
 | `AddMailClient` | Options passed: `IMailClient` resolves to a `MailKitMailClient` built from them. No options, `SMTPOptions` section in configuration: resolves. No options, no section: resolving throws `InvalidOperationException` (change 2). Resolved twice: same instance. |
 
 ### Integration
 
 `IntegrationTests/MailKitMailClientIntegrationTests`, `[Trait("Category", "Integration")]`, against the
-sink described in *Test project*. Every send uses `Security = None`, the sink being in clear.
+sinks described in *Test project*. Every send uses `Security = None`, the sinks being in clear, and the
+**auth sink** with `Authenticate = true` unless stated otherwise.
 
 | Area | Behaviours to cover |
 |---|---|
-| Sender precedence | `MailModel.Sender` > `sender` argument > `SMTPOptions.Sender` > `SMTPOptions.Username` (Sender blank). |
-| Message content | To, CC and BCC recipients, subject, body (plain and HTML), attachments with name and content, as received by the sink. Short overloads send plain text without footer. |
+| Sender | `MailModel.Sender` when set; otherwise `SMTPOptions.Sender`; otherwise (Sender blank) `SMTPOptions.Username`. |
+| Message content | A `MailModel` sent with `SendMailAsync(MailModel)`: To, CC and BCC recipients, subject, body (plain and HTML), attachments with name and content, as received by the sink. |
 | Connection security | `[Theory]` on `SslOnConnect` and `StartTls` against the sink in clear: the send fails. This proves the option is honoured and that there is no silent fallback to clear text. |
+| Authentication | Against the **no-auth sink**: `Authenticate = false` → the mail is received; `Authenticate = true` → the send fails, the server offering no AUTH. This proves the flag is honoured (change 10). |
+| Cancellation | An already cancelled token: `OperationCanceledException` (`ThrowAsync<OperationCanceledException>()`, which also accepts `TaskCanceledException`) and the sink receives no mail (change 8). |
 
 ### Not tested
 
@@ -59,8 +68,11 @@ sink described in *Test project*. Every send uses `Security = None`, the sink be
   and rejects values outside 0-65535 at connect time.
 - **`Auto` and `StartTlsWhenAvailable`**, and a successful `SslOnConnect`/`StartTls` send: they need a
   TLS-enabled sink and a test certificate, out of proportion for a one-to-one mapping.
-- **Interface nullability** (change 7): no behaviour of its own; the sender fallback is covered by the
-  integration tests.
+- **Disposing the client on a connect or authentication failure** (change 11): a leaked socket is not
+  observable through the result of the send. The failure paths themselves are covered by the negative
+  integration tests (security, authentication), which assert the exception.
+- **Convenience overloads end to end**: they only build a `MailModel`, covered by the unit tests on
+  `MailClientExtensions`; sending a model is covered by the integration tests.
 
 ## Test project
 
@@ -69,7 +81,13 @@ sink described in *Test project*. Every send uses `Security = None`, the sink be
 - Unit tests use a real `ServiceCollection` and in-memory configuration for `AddMailClient`, as in
   `Hector.DependencyInjection.Tests`.
 - The SMTP sink is **Mailpit** (`axllent/mailpit`) started with **Testcontainers** by an xUnit fixture
-  shared by the integration class. Assertions read the received message through the Mailpit HTTP API.
+  shared by the integration class, in two configurations:
+  - **auth sink**: `MP_SMTP_AUTH_ACCEPT_ANY=true` and `MP_SMTP_AUTH_ALLOW_INSECURE=true`, so it offers AUTH
+    in clear and accepts any credentials;
+  - **no-auth sink**: Mailpit defaults, AUTH not offered (MailKit's `AuthenticateAsync` fails against it).
+
+  A single "accept any" sink could not prove that authentication is skipped, since it accepts sends with
+  or without credentials. Assertions read the received message through the Mailpit HTTP API.
   Docker must be running; without it the integration tests fail (no skip, per `testing.md`).
   `Testcontainers` goes in `Directory.Packages.props`, referenced by the test project only. This is the
   first integration test in the repo that needs external infrastructure.
@@ -90,7 +108,15 @@ sink described in *Test project*. Every send uses `Security = None`, the sink be
   non-closing stream wrapper.
 - **Options validation.** Missing fields are an invalid constructor argument, hence `ArgumentException`
   with `ParamName = "options"`. `InvalidOperationException` stays the type for a missing configuration
-  section, thrown by `AddSingletonOption` before the constructor runs.
+  section, thrown by `AddSingletonOption` before the constructor runs. Validation lives on `SMTPOptions`
+  so that any SMTP-based `IMailClient` implementation reuses it.
+- **One-method interface, overloads as extension methods.** A new `IMailClient` implementation, for
+  another mail library or transport, writes only `SendMailAsync(MailModel, CancellationToken)` and gets
+  every convenience overload, without inheriting from anything. An abstract base class was rejected: it
+  would force every implementation to take and validate `SMTPOptions` (meaningless for a non-SMTP
+  transport such as an HTTP API) and would not help decorators (retry, logging) or test fakes. Mocks also
+  get simpler: one method to substitute and verify. The only loss is that an implementation cannot
+  override a convenience overload; no case needs it.
 - **Footer separator.** `Environment.NewLine` is kept for plain text: SMTP and MimeKit normalise line
   endings to CRLF on the wire, so the received mail is the same on every OS, and the test builds the
   expected body with `Environment.NewLine`. Known limit: with a full HTML document as body
@@ -102,6 +128,13 @@ sink described in *Test project*. Every send uses `Security = None`, the sink be
     `Auto` (on ports other than 465) are exposed for completeness but are open to a downgrade attack.
     `None` sends credentials in clear.
   - Servers that offer only STARTTLS on port 587 (e.g. Microsoft 365) need `"Security": "StartTls"`.
+- **Sending without authentication** (relays and internal servers without AUTH) is an explicit flag,
+  `Authenticate`, named in the positive to avoid a double negative (`"Authenticate": false`). Inferring
+  it from a blank Username was rejected: a forgotten setting would silently become an anonymous send.
+- **Client lifetime.** One `using` at creation instead of a factory method that returns the client and
+  disposes it in a `catch`: the factory has to hand ownership to the caller on success and dispose on
+  failure, two paths where a misplaced `using` disposes the client it returns. With the single `using`
+  there is one disposal point and no method returns a client.
 - **`AddMailClient`** follows the `Hector.Data.*` pattern for consistency across libraries.
 
 ## Breaking changes
@@ -115,11 +148,18 @@ sink described in *Test project*. Every send uses `Security = None`, the sink be
   `AddMailClient(options)`. No caller in the repo.
 - `MailModel` and `MailKitMailClient` throw earlier and with different exception types (changes 3 and 5),
   and a model with attachments cannot be sent twice (change 1).
+- `IMailClient` keeps only `SendMailAsync(MailModel, CancellationToken)` (changes 7, 8): calls to the
+  convenience overloads stay source compatible (extension methods in the `Hector.Mail` namespace), but
+  other implementations of the interface and mocks set up on the removed members break, and so does
+  binary compatibility.
+- The convenience overloads lose `ccAddressList` and `bccAddressList` (change 9): callers sending CC or
+  BCC build a `MailModel`.
 
 ## Acceptance criteria
 
 - The test project exists as described in *Test project*.
 - Every behaviour in *Missing coverage* has a test.
-- Changes 1 to 7 are made, each in the same commit as the tests that pin it.
+- Changes 1 to 11 are made, each in the same commit as the tests that pin it (change 11 has none, see
+  *Not tested*).
 - `dotnet test src/Hector.Mail.Tests --filter-not-trait "Category=Integration"` is green, and so is
   `--filter-trait "Category=Integration"` with Docker running.
