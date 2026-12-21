@@ -15,9 +15,9 @@ Each one is fixed together with the tests that expose it.
 | # | Where | Behaviour today | Expected |
 |---|---|---|---|
 | 1 | `AddSingletonOption<TService, TImplementation>` ([#44](https://github.com/gitPhate/Hector/issues/44)) | `AddSingleton` infers its type argument from the factory's return type, so the option is registered as `TImplementation`; `TService` is never registered and resolves to `null` | The option is registered as `TService`: `AddSingleton<TService>(provider => provider.GetRequiredOption<TImplementation>(sectionName))`. |
-| 2 | `GetOption<T>(IServiceProvider)`, and through it `GetRequiredOption<T>(IServiceProvider)` and both `AddSingletonOption` overloads | `GetService<IConfiguration>()!`: with no `IConfiguration` registered, a `NullReferenceException` | `GetRequiredService<IConfiguration>()`: `InvalidOperationException` from the container, naming the missing service. |
-| 3 | `GetRequiredOption<T>`, missing section | `ArgumentNullException` with the section name as `ParamName`, which reads as a caller bug | `InvalidOperationException("Configuration section '<name>' is missing or empty.")` (see *Decisions*). |
-| 4 | `GetRequiredOption<T>` with a value type `T` (`int`, `TimeSpan`) | `T?` on an unconstrained `T` is `T`, so the null check never fires: a missing section gives `default` (`0`) instead of throwing | Throws as in bug 3 when the section does not exist, for every `T` (see *Decisions*). |
+| 2 | `GetOption<T>(IServiceProvider)` ([#45](https://github.com/gitPhate/Hector/issues/45)), and through it `GetRequiredOption<T>(IServiceProvider)` and both `AddSingletonOption` overloads | `GetService<IConfiguration>()!`: with no `IConfiguration` registered, a `NullReferenceException` | `GetRequiredService<IConfiguration>()`: `InvalidOperationException` from the container, naming the missing service. |
+| 3 | `GetRequiredOption<T>`, missing section ([#46](https://github.com/gitPhate/Hector/issues/46)) | `ArgumentNullException` with the section name as `ParamName`, which reads as a caller bug | `InvalidOperationException("Configuration section '<name>' is missing or empty.")` (see *Decisions*). |
+| 4 | `GetRequiredOption<T>` with a value type `T` (`int`, `TimeSpan`) ([#47](https://github.com/gitPhate/Hector/issues/47)) | `T?` on an unconstrained `T` is `T`, so the null check never fires: a missing section gives `default` (`0`) instead of throwing | Throws as in bug 3 when the section does not exist, for every `T` (see *Decisions*). |
 
 ## Missing coverage
 
@@ -65,5 +65,5 @@ see `testing.md`).
 
 - The test project exists as described in *Test project*.
 - Every behaviour in *Missing coverage* has a test.
-- Bugs 1 to 4 are fixed, each in the same commit as the tests that expose it; bug 1 closes #44.
+- Bugs 1 to 4 are fixed, each in the same commit as the tests that expose it; bugs 1 to 4 close #44 to #47.
 - `dotnet test src/Hector.DependencyInjection.Tests` is green.
