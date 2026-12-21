@@ -17,9 +17,13 @@ namespace Hector.Threading.Parallel
         {
             SemaphoreSlim lockItem = _keyLocks.GetOrAdd(key, x => new SemaphoreSlim(initialCount, maxCount));
 
+            if (!await lockItem.WaitAsync(timeout ?? TimeSpan.FromSeconds(30), ctoken).ConfigureAwait(false))
+            {
+                throw new TimeoutException($"The lock for key '{key}' was not acquired within the timeout.");
+            }
+
             try
             {
-                await lockItem.WaitAsync(timeout ?? TimeSpan.FromSeconds(30), ctoken).ConfigureAwait(false);
                 return await action().ConfigureAwait(false);
             }
             finally

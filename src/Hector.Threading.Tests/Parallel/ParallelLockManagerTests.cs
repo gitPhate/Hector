@@ -66,6 +66,54 @@ namespace Hector.Threading.Tests.Parallel
             next.Should().Be(1);
         }
 
+        [Fact]
+        public async Task ExecuteLockedCallAsync_KeyHeldPastTimeout_ThrowsTimeoutExceptionWithoutRunningAction()
+        {
+            using ParallelLockManager<string> manager = new();
+            Holder holder = await Holder.StartAsync(manager, "key");
+            bool invoked = false;
+
+            Func<Task> act = () => manager.ExecuteLockedCallAsync("key", () => { invoked = true; return Task.FromResult(0); }, TimeSpan.FromMilliseconds(50));
+
+            await act.Should().ThrowAsync<TimeoutException>();
+            invoked.Should().BeFalse();
+            await holder.CompleteAsync();
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_KeyHeldPastTimeoutSeconds_ThrowsTimeoutExceptionWithoutRunningAction()
+        {
+            using ParallelLockManager<string> manager = new();
+            Holder holder = await Holder.StartAsync(manager, "key");
+            bool invoked = false;
+
+            Func<Task> act = () => manager.ExecuteLockedCallAsync("key", () => { invoked = true; return Task.FromResult(0); }, 0);
+
+            await act.Should().ThrowAsync<TimeoutException>();
+            invoked.Should().BeFalse();
+            await holder.CompleteAsync();
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_CancelledWhileWaiting_ThrowsOperationCanceledAndKeepsLockExclusive()
+        {
+            using ParallelLockManager<string> manager = new();
+            Holder holder = await Holder.StartAsync(manager, "key");
+            using CancellationTokenSource cts = new();
+
+            Task<int> cancelled = manager.ExecuteLockedCallAsync("key", () => Task.FromResult(0), ctoken: cts.Token);
+            cts.Cancel();
+            Func<Task> act = () => cancelled;
+            await act.Should().ThrowAsync<OperationCanceledException>();
+
+            bool followingEntered = false;
+            Task<int> following = manager.ExecuteLockedCallAsync("key", () => { followingEntered = true; return Task.FromResult(1); });
+            followingEntered.Should().BeFalse();
+
+            await holder.CompleteAsync();
+            (await following.WaitAsync(TestTimeout)).Should().Be(1);
+        }
+
         private static TaskCompletionSource NewGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>Tracks how many actions run at the same time.</summary>
