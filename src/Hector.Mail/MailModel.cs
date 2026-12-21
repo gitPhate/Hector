@@ -9,6 +9,7 @@ namespace Hector.Mail
     public class MailModel : IDisposable
     {
         private readonly List<Attachment> _attachments;
+        private bool _attachmentsTransferred;
 
         public bool ContainsHtml { get; }
 
@@ -34,6 +35,13 @@ namespace Hector.Mail
 
         public MailModel(bool containsHtml, string? sender, string subject, string body, string? footer, string[] toAddressList, string[]? ccAddressList = null, string[]? bccAddressList = null)
         {
+            ArgumentNullException.ThrowIfNull(toAddressList);
+
+            if (toAddressList.Length == 0)
+            {
+                throw new ArgumentException("At least one recipient is required.", nameof(toAddressList));
+            }
+
             _attachments = [];
 
             BodyBuilder = new(body);
@@ -54,14 +62,28 @@ namespace Hector.Mail
             _attachments.Add(attachment);
         }
 
+        /// <summary>
+        /// Adds an attachment read from <paramref name="stream"/>. The model takes ownership of the stream:
+        /// it is closed after the mail is sent, or by <see cref="Dispose"/> if the mail is never sent.
+        /// The caller must not use or dispose it.
+        /// </summary>
         public void AddAttachment(string name, Stream stream)
         {
             Attachment attachment = new(stream, name);
             _attachments.Add(attachment);
         }
 
+        /// <summary>
+        /// Builds the <see cref="MailMessage"/>. A model with attachments is single-use: the attachments move into
+        /// the message, whose disposal closes their streams, so a second call throws <see cref="InvalidOperationException"/>.
+        /// </summary>
         public MailMessage ToMailMessage(string sender)
         {
+            if (_attachmentsTransferred)
+            {
+                throw new InvalidOperationException("The mail model has already been sent; create a new one.");
+            }
+
             MailMessage mailMessage = new()
             {
                 From = new MailAddress(Sender ?? sender),
@@ -69,18 +91,10 @@ namespace Hector.Mail
                 IsBodyHtml = ContainsHtml
             };
 
-            string? mailBody = $"{Body}{Environment.NewLine}{Footer}";
+            string footer = Footer;
+            string separator = ContainsHtml ? "<br />" : Environment.NewLine;
+            mailMessage.Body = string.IsNullOrEmpty(footer) ? Body : $"{Body}{separator}{footer}";
 
-            if (_attachments.Count != 0)
-            {
-                foreach (Attachment res in _attachments)
-                {
-                    mailMessage.Attachments.Add(res);
-                }
-            }
-
-            mailMessage.IsBodyHtml = ContainsHtml;
-            mailMessage.Body = mailBody;
             mailMessage.To.Add(ToAddressList.StringJoin(","));
 
             if (!CCAddressList.IsNullOrEmpty())
@@ -91,6 +105,16 @@ namespace Hector.Mail
             if (!BCCAddressList.IsNullOrEmpty())
             {
                 mailMessage.Bcc.Add(BCCAddressList!.StringJoin(","));
+            }
+
+            if (_attachments.Count != 0)
+            {
+                foreach (Attachment attachment in _attachments)
+                {
+                    mailMessage.Attachments.Add(attachment);
+                }
+
+                _attachmentsTransferred = true;
             }
 
             return mailMessage;
