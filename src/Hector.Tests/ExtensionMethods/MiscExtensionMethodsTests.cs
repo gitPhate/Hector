@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Globalization;
 using System.IO;
 using FluentAssertions;
 
@@ -6,46 +7,153 @@ namespace Hector.Tests.ExtensionMethods
 {
     public class MiscExtensionMethodsTests
     {
+        [Fact]
+        public void ConvertTo_ConvertibleValue_ReturnsConvertedValue()
+        {
+            "42".ConvertTo<int>().Should().Be(42);
+            42.ConvertTo(typeof(string)).Should().Be("42");
+            1.ConvertTo(typeof(double)).Should().Be(1.0);
+        }
+
+        [Fact]
+        public void ConvertTo_SameType_ReturnsSameInstance()
+        {
+            object value = "hector";
+
+            value.ConvertTo(typeof(string)).Should().BeSameAs(value);
+        }
+
+        [Fact]
+        public void ConvertTo_NullableTargetType_ReturnsUnderlyingType()
+        {
+            object result = "5".ConvertTo(typeof(int?));
+
+            result.Should().BeOfType<int>().Which.Should().Be(5);
+        }
+
+        [Fact]
+        public void ConvertTo_FormatProvider_UsesItsCulture()
+        {
+            "1,5".ConvertTo(typeof(double), new CultureInfo("it-IT")).Should().Be(1.5);
+        }
+
+        [Fact]
+        public void ConvertTo_NullOrDbNull_ThrowsArgumentNullException()
+        {
+            Action nullAct = () => ((object)null!).ConvertTo(typeof(int));
+            Action dbNullAct = () => DBNull.Value.ConvertTo(typeof(int));
+
+            nullAct.Should().Throw<ArgumentNullException>();
+            dbNullAct.Should().Throw<ArgumentNullException>();
+        }
+
+        [Fact]
+        public void ConvertTo_NotConvertibleValue_ThrowsFormatException()
+        {
+            Action act = () => "abc".ConvertTo(typeof(int));
+
+            act.Should().Throw<FormatException>();
+        }
+
+        [Fact]
+        public void TryConvertTo_ConvertibleValue_ReturnsTrueAndValue()
+        {
+            "42".TryConvertTo(out int value).Should().BeTrue();
+            value.Should().Be(42);
+        }
+
+        [Fact]
+        public void TryConvertTo_NotConvertibleValue_ReturnsFalseAndDefault()
+        {
+            "abc".TryConvertTo(out int value).Should().BeFalse();
+            value.Should().Be(0);
+        }
+
+        [Fact]
+        public void TryConvertTo_NullOrDbNull_ReturnsFalse()
+        {
+            ((object)null!).TryConvertTo(out int _).Should().BeFalse();
+            DBNull.Value.TryConvertTo(out int _).Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryConvertTo_NullableTargetType_ReturnsUnderlyingValue()
+        {
+            "7".TryConvertTo(typeof(int?), out object? value).Should().BeTrue();
+            value.Should().BeOfType<int>().Which.Should().Be(7);
+        }
+
+        [Fact]
+        public void TryConvertTo_SameType_ReturnsSameInstance()
+        {
+            object source = "hector";
+
+            source.TryConvertTo(typeof(string), out object? value).Should().BeTrue();
+            value.Should().BeSameAs(source);
+        }
+
+        [Fact]
+        public void TryConvertTo_FormatProvider_UsesItsCulture()
+        {
+            "1,5".TryConvertTo(out double value, new CultureInfo("it-IT")).Should().BeTrue();
+            value.Should().Be(1.5);
+            "1,5".TryConvertTo(typeof(double), out object? raw, new CultureInfo("it-IT")).Should().BeTrue();
+            raw.Should().Be(1.5);
+        }
+
+        [Fact]
+        public void ToEnum_KnownName_ReturnsValue()
+        {
+            "Network".ToEnum<DriveType>().Should().Be(DriveType.Network);
+        }
+
+        [Fact]
+        public void ToEnum_UnknownName_ReturnsNull()
+        {
+            "Networ".ToEnum<DriveType>().Should().BeNull();
+        }
+
+        [Fact]
+        public void ToEnum_UnknownNameWithFailureValue_ReturnsFailureValue()
+        {
+            "Networ".ToEnum<DriveType>(failureValue: DriveType.Fixed).Should().Be(DriveType.Fixed);
+        }
+
+        [Fact]
+        public void ToEnum_DifferentCase_MatchesOnlyWhenIgnoreCase()
+        {
+            "network".ToEnum<DriveType>(ignoreCase: true).Should().Be(DriveType.Network);
+            "network".ToEnum<DriveType>().Should().BeNull();
+        }
+
         [Theory]
-        [InlineData(1, typeof(int))]
-        [InlineData(1, typeof(int?))]
-        [InlineData("a", typeof(string))]
-        public void ConvertTo_ValueAndType_ReturnsValueOfType(object value, Type typeTo)
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void TryParseToEnum_NullOrBlank_ReturnsFalse(string? s)
         {
-            object obj = value.ConvertTo(typeTo);
-            obj.GetType().Should().Match(x => x == typeTo || x == Nullable.GetUnderlyingType(typeTo));
+            s!.TryParseToEnum(out DriveType _).Should().BeFalse();
         }
 
         [Fact]
-        public void ToEnum_KnownAndUnknownName_ReturnsEnumOrNull()
+        public void TryParseToEnum_KnownName_ReturnsTrueAndValue()
         {
-            const string right = "Network";
-            const string wrong = "Networ";
-            const string ignoreCaseRight = "network";
-
-            right.ToEnum<DriveType>().Should().NotBeNull();
-            wrong.ToEnum<DriveType>().Should().BeNull();
-
-            ignoreCaseRight.ToEnum<DriveType>(true).Should().NotBeNull();
-            ignoreCaseRight.ToEnum<DriveType>().Should().BeNull();
+            "Network".TryParseToEnum(out DriveType value).Should().BeTrue();
+            value.Should().Be(DriveType.Network);
         }
 
         [Fact]
-        public void TryParseToEnum_KnownAndUnknownName_ReturnsTrueOnlyForKnown()
+        public void TryParseToEnum_UnknownName_ReturnsFalse()
         {
-            const string right = "Network";
-            const string wrong = "Networ";
-            const string ignoreCaseRight = "network";
+            "Networ".TryParseToEnum(out DriveType _).Should().BeFalse();
+        }
 
-            right.TryParseToEnum(out DriveType d).Should().BeTrue();
-            d.Should().Be(DriveType.Network);
-
-            wrong.TryParseToEnum<DriveType>(out _).Should().BeFalse();
-
-            ignoreCaseRight.TryParseToEnum(out DriveType ddd, true).Should().BeTrue();
-            ddd.Should().Be(DriveType.Network);
-
-            ignoreCaseRight.TryParseToEnum<DriveType>(out _).Should().BeFalse();
+        [Fact]
+        public void TryParseToEnum_DifferentCase_MatchesOnlyWhenIgnoreCase()
+        {
+            "network".TryParseToEnum(out DriveType value, ignoreCase: true).Should().BeTrue();
+            value.Should().Be(DriveType.Network);
+            "network".TryParseToEnum(out DriveType _).Should().BeFalse();
         }
     }
 }

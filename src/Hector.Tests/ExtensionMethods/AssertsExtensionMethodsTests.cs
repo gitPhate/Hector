@@ -3,10 +3,14 @@ using FluentAssertions;
 
 namespace Hector.Tests.ExtensionMethods
 {
-    public class AssertExtensionMethodsTests
+    public class AssertsExtensionMethodsTests
     {
+        private readonly record struct Point(int X, int Y);
+
+        private static T Generic<T>(T? value) => value.GetNonNullOrThrow();
+
         [Fact]
-        public void GetNonNullOrThrow_Class_NonNull_ReturnsSameInstance()
+        public void GetNonNullOrThrow_NonNullClass_ReturnsSameInstance()
         {
             object value = new();
 
@@ -14,18 +18,17 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void GetNonNullOrThrow_Class_Null_ThrowsWithExplicitParamName()
+        public void GetNonNullOrThrow_NullClassWithParamName_ThrowsWithThatParamName()
         {
             string? value = null;
 
             Action act = () => value.GetNonNullOrThrow("custom");
 
-                act.Should().Throw<ArgumentNullException>()
-                .WithParameterName("custom");
+            act.Should().Throw<ArgumentNullException>().WithParameterName("custom");
         }
 
         [Fact]
-        public void GetNonNullOrThrow_Class_Null_UsesCallerArgumentExpressionAsParamName()
+        public void GetNonNullOrThrow_NullClassWithoutParamName_ThrowsWithArgumentExpressionAsParamName()
         {
             string? myValue = null;
 
@@ -35,7 +38,7 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void GetNonNullOrThrow_Struct_NonNull_ReturnsValue()
+        public void GetNonNullOrThrow_NonNullNullableInt_ReturnsValue()
         {
             int? value = 42;
 
@@ -43,7 +46,7 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void GetNonNullOrThrow_Struct_Null_ThrowsWithCallerArgumentExpressionAsParamName()
+        public void GetNonNullOrThrow_NullNullableIntWithoutParamName_ThrowsWithArgumentExpressionAsParamName()
         {
             int? myValue = null;
 
@@ -53,18 +56,17 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void GetNonNullOrThrow_Struct_Null_ThrowsWithExplicitParamName()
+        public void GetNonNullOrThrow_NullNullableIntWithParamName_ThrowsWithThatParamName()
         {
             int? value = null;
 
             Action act = () => value.GetNonNullOrThrow("custom");
 
-                act.Should().Throw<ArgumentNullException>()
-                .WithParameterName("custom");
+            act.Should().Throw<ArgumentNullException>().WithParameterName("custom");
         }
 
         [Fact]
-        public void GetNonNullOrThrow_ClassWithExFactory_NonNull_ReturnsValueAndSkipsFactory()
+        public void GetNonNullOrThrow_NonNullClassWithExceptionFactory_ReturnsValueAndSkipsFactory()
         {
             string? value = "abc";
             bool invoked = false;
@@ -80,18 +82,17 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void GetNonNullOrThrow_ClassWithExFactory_Null_ThrowsFactoryException()
+        public void GetNonNullOrThrow_NullClassWithExceptionFactory_ThrowsFactoryException()
         {
             string? value = null;
 
             Action act = () => value.GetNonNullOrThrow(() => new NotSupportedException("custom msg"));
 
-                act.Should().Throw<NotSupportedException>()
-                .WithMessage("custom msg");
+            act.Should().Throw<NotSupportedException>().WithMessage("custom msg");
         }
 
         [Fact]
-        public void GetNonNullOrThrow_StructWithExFactory_NonNull_ReturnsValueAndSkipsFactory()
+        public void GetNonNullOrThrow_NonNullNullableIntWithExceptionFactory_ReturnsValueAndSkipsFactory()
         {
             int? value = 7;
             bool invoked = false;
@@ -107,22 +108,17 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void GetNonNullOrThrow_StructWithExFactory_Null_ThrowsFactoryException()
+        public void GetNonNullOrThrow_NullNullableIntWithExceptionFactory_ThrowsFactoryException()
         {
             int? value = null;
 
             Action act = () => value.GetNonNullOrThrow(() => new NotSupportedException("custom msg"));
 
-                act.Should().Throw<NotSupportedException>()
-                .WithMessage("custom msg");
+            act.Should().Throw<NotSupportedException>().WithMessage("custom msg");
         }
 
-        private readonly record struct Point(int X, int Y);
-
-        private static T Generic<T>(T? value) => value.GetNonNullOrThrow();
-
         [Fact]
-        public void GetNonNullOrThrow_UnconstrainedGeneric_Null_Throws()
+        public void GetNonNullOrThrow_NullUnconstrainedGeneric_Throws()
         {
             Action act = () => Generic<string>(null);
 
@@ -130,7 +126,7 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void GetNonNullOrThrow_UnconstrainedGeneric_NonNull_ReturnsValue() =>
+        public void GetNonNullOrThrow_NonNullUnconstrainedGeneric_ReturnsValue() =>
             Generic("abc").Should().Be("abc");
 
         [Fact]
@@ -142,7 +138,7 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void GetNonNullOrThrow_CustomStruct_NonNull_ReturnsValue()
+        public void GetNonNullOrThrow_NonNullCustomStruct_ReturnsValue()
         {
             Point? p = new Point(1, 2);
 
@@ -152,7 +148,7 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void GetNonNullOrThrow_CustomStruct_Null_Throws()
+        public void GetNonNullOrThrow_NullCustomStruct_Throws()
         {
             Point? p = null;
 
@@ -172,41 +168,38 @@ namespace Hector.Tests.ExtensionMethods
             result.Should().Be(3);
         }
 
-        [Theory]
-        [InlineData(1)]
-        [InlineData(2)]
-        public void GetValidatedOrThrow_PredicateHoldsOrNot_ReturnsValueOrThrowsArgumentException(int testValue)
+        [Fact]
+        public void GetValidatedOrThrow_ValidatorAccepts_ReturnsValue()
         {
-            Func<int, bool> func = x => x == 1;
-            if (func(testValue))
-            {
-                int newValue = testValue.GetValidatedOrThrow(func, nameof(newValue));
-                newValue.Should().Be(testValue);
-            }
-            else
-            {
-                testValue
-                    .Invoking(x => x.GetValidatedOrThrow(func, nameof(x)))
-                    .Should().Throw<ArgumentException>();
-            }
+            int result = 1.GetValidatedOrThrow(x => x == 1);
+
+            result.Should().Be(1);
+        }
+
+        [Fact]
+        public void GetValidatedOrThrow_ValidatorRejects_ThrowsArgumentExceptionNamedAfterCaller()
+        {
+            Action act = () => 2.GetValidatedOrThrow(x => x == 1);
+
+            act.Should().Throw<ArgumentException>()
+                .WithMessage(nameof(GetValidatedOrThrow_ValidatorRejects_ThrowsArgumentExceptionNamedAfterCaller) + "*");
+        }
+
+        [Fact]
+        public void GetTextOrThrow_NonEmptyText_ReturnsText()
+        {
+            "abc".GetTextOrThrow().Should().Be("abc");
         }
 
         [Theory]
         [InlineData(null)]
-        [InlineData("abc")]
-        public void GetTextOrThrow_NullOrText_ReturnsTextOrThrowsForNull(string? testValue)
+        [InlineData("")]
+        public void GetTextOrThrow_NullOrEmpty_ThrowsArgumentExceptionNamedAfterCaller(string? value)
         {
-            Func<string?, string> func = x => x.GetTextOrThrow(nameof(x));
+            Action act = () => value.GetTextOrThrow();
 
-            if (testValue is null)
-            {
-                func.Invoking(f => f(testValue)).Should().Throw<ArgumentException>();
-            }
-            else
-            {
-                string newValue = func(testValue);
-                newValue.Should().Be(testValue);
-            }
+            act.Should().Throw<ArgumentException>()
+                .WithMessage(nameof(GetTextOrThrow_NullOrEmpty_ThrowsArgumentExceptionNamedAfterCaller) + " is null or empty");
         }
     }
 }

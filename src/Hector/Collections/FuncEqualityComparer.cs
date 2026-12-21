@@ -13,7 +13,7 @@ namespace Hector.Collections
 
         public static FuncEqualityComparer<T> ByProperty(Func<T, object?> propertyFx, bool nullValuesEqual = true)
         {
-            Func<T?, T?, bool> equalsFx = (x, y) =>
+            bool equalsFx(T? x, T? y)
             {
                 object? xProp = x is null ? null : propertyFx(x);
                 object? yProp = y is null ? null : propertyFx(y);
@@ -28,13 +28,13 @@ namespace Hector.Collections
                 }
 
                 return xProp.Equals(yProp);
-            };
+            }
 
-            Func<T, int> getHashCodeFx = (x) =>
+            int getHashCodeFx(T x)
             {
                 object? prop = propertyFx(x);
                 return prop?.GetHashCode() ?? (nullValuesEqual ? 0 : x?.GetHashCode() ?? 0);
-            };
+            }
 
             return Create(getHashCodeFx, equalsFx);
         }

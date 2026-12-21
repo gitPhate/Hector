@@ -39,8 +39,23 @@ namespace Hector
             return count;
         }
 
-        //credits: https://stackoverflow.com/a/37072636/4499267
+        /// <summary>Index of the highest bit set to true in the whole array, or -1 when no bit is set.</summary>
         public static int IndexOfMaxSignificantBit(this BitArray array)
+        {
+            for (int i = array.Length - 1; i >= 0; i--)
+            {
+                if (array[i])
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        // Highest set bit position within a 32 bits word, taking the maximum across all the words.
+        //credits: https://stackoverflow.com/a/37072636/4499267
+        private static int IndexOfMaxSignificantBitInWord(this BitArray array)
         {
             int[] intArray = new int[(array.Length + 31) / 32];
             array.CopyTo(intArray, 0);
@@ -73,14 +88,15 @@ namespace Hector
         public static BitArray ToMaxSignificantBits(this BitArray bitArray) =>
             bitArray.ToMaxSignificantBits(out _);
 
+        /// <summary>Trims, in every 32 bits word, the bits above the highest one set in any word. <paramref name="maxSignificantBit"/> is that position within the word (0-31), not an index in the whole array.</summary>
         public static BitArray ToMaxSignificantBits(this BitArray bitArray, out int maxSignificantBit)
         {
-            maxSignificantBit = bitArray.IndexOfMaxSignificantBit();
+            maxSignificantBit = bitArray.IndexOfMaxSignificantBitInWord();
             List<bool> list = new();
 
             for (int j = 0; j < bitArray.Length; j += 32)
             {
-                for (int i = j; i < (j + 32); ++i)
+                for (int i = j; i < (j + 32) && i < bitArray.Length; ++i)
                 {
                     if (i <= (maxSignificantBit + j))
                     {

@@ -1,6 +1,8 @@
 ﻿using System;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
 
 namespace Hector.IO
 {
@@ -34,6 +36,44 @@ namespace Hector.IO
             {
                 File.Delete(file);
             }
+        }
+
+        public static string? FindFilesInDirectoryTree(string dirPath, Func<string, bool> predicate)
+        {
+            DirectoryInfo di = new(dirPath);
+
+            while (di.Parent is not null)
+            {
+                string? file = Directory
+                    .EnumerateFiles(di.FullName, "*", SearchOption.TopDirectoryOnly)
+                    .FirstOrDefault(predicate);
+
+                if (file is not null)
+                {
+                    return file;
+                }
+
+                di = di.Parent;
+            }
+
+            return null;
+        }
+
+        public static async Task<bool> MatchStringInFileAsync(string filePath, string token, bool revertBooleanLogic = false)
+        {
+            using FileStream fileStream = File.OpenRead(filePath);
+            using StreamReader streamReader = new(fileStream, Encoding.UTF8, true, 4096);
+
+            string? line;
+            while ((line = await streamReader.ReadLineAsync().ConfigureAwait(false)) is not null)
+            {
+                if (line.ContainsIgnoreCase(token))
+                {
+                    return !revertBooleanLogic;
+                }
+            }
+
+            return revertBooleanLogic;
         }
 
         private static bool FindDirectories(DirectoryInfo di, string[] directoryNames)

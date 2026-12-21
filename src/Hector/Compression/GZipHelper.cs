@@ -9,13 +9,13 @@ namespace Hector.Compression
     {
         public static async Task CompressAsync(Stream inputStream, Stream outputStream)
         {
-            using GZipStream zipStream = new(outputStream, CompressionMode.Compress, false);
+            using GZipStream zipStream = new(outputStream, CompressionMode.Compress, leaveOpen: true);
             await inputStream.CopyToAsync(zipStream).ConfigureAwait(false);
         }
 
         public static async Task DecompressAsync(Stream inputStream, Stream outputStream)
         {
-            using GZipStream gzipStream = new(inputStream, CompressionMode.Decompress);
+            using GZipStream gzipStream = new(inputStream, CompressionMode.Decompress, leaveOpen: true);
             await gzipStream.CopyToAsync(outputStream).ConfigureAwait(false);
         }
 

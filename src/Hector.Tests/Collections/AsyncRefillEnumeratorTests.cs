@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -9,31 +10,89 @@ namespace Hector.Tests.Collections
     public class AsyncRefillEnumeratorTests
     {
         [Fact]
-        public async Task AsyncRefillEnumerator_ConcurrentCalls_ReturnsEachValueThreeTimes()
+        public async Task GetNextValueAsync_ConcurrentCalls_ReturnsEachValueThreeTimes()
         {
-            static Task<long[]> getDataAsync(int n)
+            static Task<long[]> getDataAsync(int n) =>
+                Enumerable.Range(1, n).Select(x => (long)x).ToArray().AsResultTask();
+
+            AsyncRefillEnumerator<long> enumerator = new(getDataAsync, 10);
+
+            Task<long>[] tasks = Enumerable.Range(0, 30).Select(_ => enumerator.GetNextValueAsync()).ToArray();
+            long[] values = await Task.WhenAll(tasks);
+
+            var grouped = values.GroupBy(n => n).ToArray();
+            grouped.Should().HaveCount(10);
+            grouped.Should().OnlyContain(g => g.Key >= 1 && g.Key <= 10);
+            grouped.Should().OnlyContain(g => g.Count() == 3);
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_Sequential_ReturnsValuesInFactoryOrder()
+        {
+            AsyncRefillEnumerator<int> enumerator = new(n => Enumerable.Range(1, n).ToArray().AsResultTask(), 3);
+
+            List<int> values = [];
+            for (int i = 0; i < 3; i++)
             {
-                int[] data = Enumerable.Range(1, n).ToArray();
-                return data.Select(x => (long)x).ToArray().AsResultTask();
+                values.Add(await enumerator.GetNextValueAsync());
             }
 
-            AsyncRefillEnumerator<long> enumerator = new(x => getDataAsync(x), 10);
+            values.Should().Equal(1, 2, 3);
+        }
 
-            List<Task<long>> tasks = [];
-            for (int i = 0; i < 30; i++)
+        [Fact]
+        public async Task GetNextValueAsync_Called_PassesWindowSizeToFactory()
+        {
+            int? receivedWindowSize = null;
+            AsyncRefillEnumerator<int> enumerator = new(n =>
             {
-                tasks.Add(enumerator.GetNextValueAsync());
+                receivedWindowSize = n;
+                return new[] { 1 }.AsResultTask();
+            }, 7);
+
+            await enumerator.GetNextValueAsync();
+
+            receivedWindowSize.Should().Be(7);
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_WindowExhausted_RefillsFromFactory()
+        {
+            int batch = 0;
+            AsyncRefillEnumerator<int> enumerator = new(n =>
+            {
+                batch++;
+                return Enumerable.Repeat(batch, n).ToArray().AsResultTask();
+            }, 2);
+
+            List<int> values = [];
+            for (int i = 0; i < 5; i++)
+            {
+                values.Add(await enumerator.GetNextValueAsync());
             }
 
-            await Task.WhenAll(tasks);
+            values.Should().Equal(1, 1, 2, 2, 3);
+        }
 
-            var grouped = tasks.Select(x => x.Result).GroupBy(n => n);
+        [Fact]
+        public async Task GetNextValueAsync_FactoryReturnsNoItems_ThrowsInvalidOperationException()
+        {
+            AsyncRefillEnumerator<int> enumerator = new(_ => Array.Empty<int>().AsResultTask(), 5);
 
-            grouped.Should().HaveCount(10, because: "there should be 10 distinct numbers");
-            grouped.Should().OnlyContain(g => g.Key >= 1 && g.Key <= 10,
-                                        because: "all numbers should be between 1 and 10");
-            grouped.Should().OnlyContain(g => g.Count() == 3,
-                                        because: "each number should appear exactly 3 times");
+            await FluentActions
+                .Awaiting(enumerator.GetNextValueAsync)
+                .Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("Unable to generate more values");
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_FactoryThrows_PropagatesException()
+        {
+            AsyncRefillEnumerator<int> enumerator = new(_ => throw new ApplicationException("boom"), 5);
+
+            await FluentActions
+                .Awaiting(enumerator.GetNextValueAsync)
+                .Should().ThrowAsync<ApplicationException>().WithMessage("boom");
         }
     }
 }

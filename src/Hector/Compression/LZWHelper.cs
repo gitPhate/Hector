@@ -10,6 +10,17 @@ namespace Hector.Compression
     {
         public static byte[] Compress(string input)
         {
+            if (input.Length == 0)
+            {
+                return [];
+            }
+
+            // The dictionary starts with one entry per byte value, so only characters up to 255 can be encoded
+            if (input.Any(c => c > byte.MaxValue))
+            {
+                throw new ArgumentException("Only characters up to U+00FF are supported.", nameof(input));
+            }
+
             LZWHelper lzw = new();
             int[] output = lzw.CompressString(input);
             return lzw.OutputToBytes(output);
@@ -17,6 +28,11 @@ namespace Hector.Compression
 
         public static string Decompress(byte[] input)
         {
+            if (input.Length == 0)
+            {
+                return string.Empty;
+            }
+
             LZWHelper lzw = new();
             int[] output = lzw.BytesToOutput(input);
             string str = lzw.DecompressString(output);

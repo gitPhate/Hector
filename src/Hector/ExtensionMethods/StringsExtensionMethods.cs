@@ -32,7 +32,7 @@ namespace Hector
 
         public static string ToHexString(this byte[] bytes, bool toLower = true)
         {
-            string s = BitConverter.ToString(bytes).Replace("-", "");
+            string s = Convert.ToHexString(bytes);
             if (!toLower)
             {
                 return s;
