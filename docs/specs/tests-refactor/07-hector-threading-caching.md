@@ -2,6 +2,7 @@
 
 Code: `src/Hector.Threading/Caching` (`MemoryCache<TKey, TValue>`, `CacheChannel`, `CacheItem`).
 Tests: `src/Hector.Threading.Tests/Caching/MemoryCacheTests.cs`.
+Card: [#56](https://github.com/gitPhate/Hector/issues/56).
 
 ## Verdict
 
