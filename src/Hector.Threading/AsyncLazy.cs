@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Threading.Tasks;
 
-namespace Hector
+namespace Hector.Threading
 {
     public sealed class AsyncLazy<T>(Func<Task<T>> factory)
     {

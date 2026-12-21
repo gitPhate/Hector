@@ -27,7 +27,7 @@ Behaviours to pin. "Failure paths" means invalid and null input, empty input, an
 | Area | Behaviours to cover |
 |---|---|
 | `AssertsExtensionMethods` | `GetTextOrThrow` with an empty string (the contract is "null or empty", only `null` is tested). The `GetValidatedOrThrow` exception message (the `CallerMemberName`). |
-| `AsyncLazy`, `Singleton` | Factory runs once and only on first `Value` access, also under concurrent access. A failed task rethrows on every `await` without re-running the factory. `Singleton.Instance` is the same object on every access, one instance per type. Generic and non-generic `AsyncLazy`. |
+| `AsyncLazy`, `Singleton` | Factory runs once and only on first `Value` access, also under concurrent access. A failed task rethrows on every `await` without re-running the factory. `Singleton.Instance` is the same object on every access, one instance per type. Generic and non-generic `AsyncLazy`. `AsyncLazy` now lives in `src/Hector.Threading` (namespace `Hector.Threading`), its tests in `src/Hector.Threading.Tests/AsyncLazyTests.cs` (#57). |
 | `TimeExtensionMethods` | Every method, all overloads. |
 | `TasksExtensionMethods` | `WhenAllAsync` (including a null input and a task that faults), `AsResultTask`, `AsValueTask`. |
 | `BitArrayExtensionMethods` | `GetCardinality`, `IndexOfMaxSignificantBit`, `ToMaxSignificantBits`, `ToByteArray`, `ToIntArray`, `ToArray`. Edge cases at 0, 32 and 33 bits, lengths that are not a multiple of 32, empty array. This is the riskiest untested logic. |
@@ -35,7 +35,7 @@ Behaviours to pin. "Failure paths" means invalid and null input, empty input, an
 | `GZipHelper` | Stream and byte overloads, round trip on empty, non-ASCII and large input, invalid input to decompress. |
 | `LZ77Helper` | `CompressBytes`, `DecompressBytes`, `windowLength`, in addition to the string round trip. |
 | `LZWHelper`, `NoisyEncryptor` | Empty and non-ASCII input, corrupt input to `Decode`, `Encode` with strength 0, noise and invalid characters. |
-| `AsyncRefillEnumerator` | Sequential order, `windowSize` passed to the factory, refill when the window is exhausted, factory returning an empty array (`InvalidOperationException`, "Unable to generate more values"), factory that throws. |
+| `AsyncRefillEnumerator` | Sequential order, `windowSize` passed to the factory, refill when the window is exhausted, factory returning an empty array (`InvalidOperationException`, "Unable to generate more values"), factory that throws. Now lives in `src/Hector.Threading/Collections` (namespace `Hector.Threading.Collections`), its tests in `src/Hector.Threading.Tests/Collections/AsyncRefillEnumeratorTests.cs` (#57). |
 | `Bictionary` | Missing key returns the default or the default passed in, for keys and values. Duplicate values or keys throw `ArgumentException`. Tuple-enumerable constructor, including a null input. Independence from the source dictionary. |
 | `EnumeratorWrapper` | `NextValue`, `SafeNextValue`, `GetRangeValues` (also zero elements), `Dispose`. |
 | `FuncEqualityComparer` | `Create`, `nullValuesEqual: false`, null items, hash consistent with `Equals`, use in a `HashSet`. |

@@ -173,9 +173,9 @@ The weaknesses found in the old tests become rules for the new class:
 ## Decisions
 
 - **Rewrite instead of fix** (see *Design change*).
-- **`Hector.AsyncLazy<T>` instead of a raw `Lazy<Task<T>>`**: same guarantees
-  (`LazyThreadSafetyMode.ExecutionAndPublication`), already in `Hector`, which `Hector.Threading`
-  references.
+- **`Hector.Threading.AsyncLazy<T>` instead of a raw `Lazy<Task<T>>`**: same guarantees
+  (`LazyThreadSafetyMode.ExecutionAndPublication`), and it lives in `Hector.Threading` itself
+  (`src/Hector.Threading/AsyncLazy.cs`, moved from `Hector` in #57).
 - **Full sweep instead of an expiration-ordered structure**: O(n) every `EvictionInterval` (10% of the
   TTL by default), but simple and correct with sliding expiration, where the expiry moves on every read.
 - **Injected `TimeProvider`**: makes expiration testable without real waits; optional, so the default

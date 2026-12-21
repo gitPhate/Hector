@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
-using Hector.Collections;
+using Hector.Threading.Collections;
 
-namespace Hector.Tests.Collections
+namespace Hector.Threading.Tests.Collections
 {
     public class AsyncRefillEnumeratorTests
     {

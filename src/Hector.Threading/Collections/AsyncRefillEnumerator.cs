@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Hector.Collections
+namespace Hector.Threading.Collections
 {
     public sealed class AsyncRefillEnumerator<T>(Func<int, Task<T[]>> factory, int windowSize)
     {

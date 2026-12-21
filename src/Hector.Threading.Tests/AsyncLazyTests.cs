@@ -3,7 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 
-namespace Hector.Tests
+namespace Hector.Threading.Tests
 {
     public class AsyncLazyTests
     {
