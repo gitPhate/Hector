@@ -50,12 +50,12 @@ namespace Hector.Threading.Parallel
         {
             ConcurrentDictionary<TKey, TResult[]> resultDataDict = new();
 
-            await ForEachAsyncHelper
-                .Parallel_ForEachAsync
+            await System.Threading.Tasks.Parallel
+                .ForEachAsync
                 (
                     models.Distinct(),
                     new ParallelOptions { MaxDegreeOfParallelism = degreeOfParallelism },
-                    (x, c) => actionTask(x, resultDataDict, c)
+                    (x, c) => new ValueTask(actionTask(x, resultDataDict, c))
                 )
                 .ConfigureAwait(false);
 
