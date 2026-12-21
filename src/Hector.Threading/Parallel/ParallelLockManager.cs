@@ -9,8 +9,8 @@ namespace Hector.Threading.Parallel
         where TKey : notnull
     {
         private readonly int _maxConcurrencyPerKey;
-        private readonly Dictionary<TKey, KeyLock> _keyLocks = new();
-        private readonly object _keyLocksGate = new();
+        private readonly Dictionary<TKey, KeyLock> _keyLocks = [];
+        private readonly Lock _keyLocksGate = new();
         private volatile bool _disposed;
 
         public ParallelLockManager(int maxConcurrencyPerKey = 1)
