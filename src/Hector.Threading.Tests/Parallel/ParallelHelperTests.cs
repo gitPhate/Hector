@@ -11,77 +11,46 @@ namespace Hector.Threading.Tests.Parallel
 {
     public class ParallelHelperTests
     {
-        [Fact]
-        public async Task DoInParallelColletingResultsAsync_FuncReturnsResults_CollectsResultPerModel()
-        {
-            List<int> models = [1, 2, 3];
-
-            Dictionary<int, int[]> results =
-                await ParallelHelper
-                    .DoInParallelColletingResultsAsync
-                    (
-                        models.ToArray(),
-                        (a, b) =>
-                        {
-                            int[] r = [1, 2];
-                            return Task.FromResult(r);
-                        }
-                    );
-
-            results.Should().NotBeNullOrEmpty()
-                .And.HaveCount(3)
-                .And.AllSatisfy(x => x.Value.Should().NotBeNullOrEmpty().And.HaveCount(2));
-        }
+        private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
         [Fact]
-        public async Task DoInParallelColletingResultsAsync_AsyncLambda_CollectsResultPerModel()
+        public async Task DoInParallelCollectingResultsAsync_FuncOverload_MapsEachModelToItsOwnResult()
         {
             int[] models = [1, 2, 3];
 
             Dictionary<int, int[]> results =
-                await ParallelHelper
-                    .DoInParallelColletingResultsAsync
-                    (
-                        models,
-                        async (a, ct) =>
-                        {
-                            await Task.Delay(10, ct);
-                            return new[] { a, a * 2 };
-                        }
-                    );
+                await ParallelHelper.DoInParallelCollectingResultsAsync(
+                    models,
+                    async (a, ct) =>
+                    {
+                        await Task.Yield();
+                        return new[] { a, a * 2 };
+                    });
 
-            results.Should().HaveCount(3);
-            results[2].Should().Equal(2, 4);
+            results.Should().BeEquivalentTo(new Dictionary<int, int[]>
+            {
+                [1] = [1, 2],
+                [2] = [2, 4],
+                [3] = [3, 6],
+            });
         }
 
         [Fact]
-        public async Task DoInParallelColletingResultsAsync_ActionWithDictionary_CollectsResultPerModel()
+        public async Task DoInParallelCollectingResultsAsync_FuncOverloadWithNoModels_ReturnsEmptyDictionary()
         {
-            int[] models = [1, 2, 3];
-
             Dictionary<int, int[]> results =
-                await ParallelHelper
-                    .DoInParallelColletingResultsAsync<int, int>
-                    (
-                        models,
-                        (a, dict, ct) =>
-                        {
-                            dict.TryAdd(a, [a]);
-                            return Task.CompletedTask;
-                        }
-                    );
+                await ParallelHelper.DoInParallelCollectingResultsAsync<int, int>([], (a, ct) => Task.FromResult(new[] { a }));
 
-            results.Should().HaveCount(3);
-            results[3].Should().Equal(3);
+            results.Should().BeEmpty();
         }
 
         [Fact]
-        public async Task DoInParallelColletingResultsAsync_FuncThrows_PropagatesException()
+        public async Task DoInParallelCollectingResultsAsync_FuncThrows_PropagatesException()
         {
             int[] models = [1, 2, 3];
 
             Func<Task> act = () =>
-                ParallelHelper.DoInParallelColletingResultsAsync<int, int>(
+                ParallelHelper.DoInParallelCollectingResultsAsync<int, int>(
                     models,
                     (a, ct) => Task.FromException<int[]>(new InvalidOperationException("boom")));
 
@@ -89,27 +58,113 @@ namespace Hector.Threading.Tests.Parallel
         }
 
         [Fact]
-        public void DoInParallelColletingResultsAsync_NullArguments_ThrowsArgumentNullException()
+        public async Task DoInParallelCollectingResultsAsync_DictionaryOverload_ReturnsWhatTheActionWrote()
         {
-            Func<int, CancellationToken, Task<int[]>> func = (a, ct) => Task.FromResult(new[] { a });
-            Func<int, ConcurrentDictionary<int, int[]>, CancellationToken, Task> action = (a, d, ct) => Task.CompletedTask;
+            int[] models = [1, 2, 3];
 
-            Action nullModels = () => _ = ParallelHelper.DoInParallelColletingResultsAsync(null!, func);
-            Action nullFunc = () => _ = ParallelHelper.DoInParallelColletingResultsAsync<int, int>([1], (Func<int, CancellationToken, Task<int[]>>)null!);
-            Action nullModelsAction = () => _ = ParallelHelper.DoInParallelColletingResultsAsync(null!, action);
-            Action nullAction = () => _ = ParallelHelper.DoInParallelColletingResultsAsync<int, int>([1], (Func<int, ConcurrentDictionary<int, int[]>, CancellationToken, Task>)null!);
+            Dictionary<int, int[]> results =
+                await ParallelHelper.DoInParallelCollectingResultsAsync<int, int>(
+                    models,
+                    (a, dict, ct) =>
+                    {
+                        dict.TryAdd(a, [a, a * 10]);
+                        return Task.CompletedTask;
+                    });
 
-            nullModels.Should().Throw<ArgumentNullException>().WithParameterName("models");
-            nullFunc.Should().Throw<ArgumentNullException>().WithParameterName("actionTask");
-            nullModelsAction.Should().Throw<ArgumentNullException>().WithParameterName("models");
-            nullAction.Should().Throw<ArgumentNullException>().WithParameterName("actionTask");
+            results.Should().BeEquivalentTo(new Dictionary<int, int[]>
+            {
+                [1] = [1, 10],
+                [2] = [2, 20],
+                [3] = [3, 30],
+            });
         }
 
         [Fact]
-        public void ParallelHelper_Declaration_IsStaticClass()
+        public async Task DoInParallelCollectingResultsAsync_DegreeOfParallelismIsThree_NeverRunsMoreThanThreeBodiesAtOnce()
         {
-            typeof(ParallelHelper).IsAbstract.Should().BeTrue();
-            typeof(ParallelHelper).IsSealed.Should().BeTrue();
+            int[] models = Enumerable.Range(1, 20).ToArray();
+            int current = 0;
+            int peak = 0;
+            TaskCompletionSource reachedThree = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            Task<Dictionary<int, int[]>> run = ParallelHelper.DoInParallelCollectingResultsAsync(
+                models,
+                async (a, ct) =>
+                {
+                    int now = Interlocked.Increment(ref current);
+                    int seen;
+                    while (now > (seen = Volatile.Read(ref peak)))
+                    {
+                        Interlocked.CompareExchange(ref peak, now, seen);
+                    }
+
+                    if (now == 3)
+                    {
+                        reachedThree.TrySetResult();
+                    }
+
+                    await gate.Task;
+                    Interlocked.Decrement(ref current);
+                    return new[] { a };
+                },
+                degreeOfParallelism: 3);
+            await reachedThree.Task.WaitAsync(TestTimeout);
+            gate.SetResult();
+            Dictionary<int, int[]> results = await run.WaitAsync(TestTimeout);
+
+            peak.Should().Be(3);
+            results.Should().HaveCount(20);
+        }
+
+        [Fact]
+        public async Task DoInParallelCollectingResultsAsync_UnlimitedDegreeOfParallelism_ProcessesEveryModel()
+        {
+            int[] models = Enumerable.Range(1, 50).ToArray();
+
+            Dictionary<int, int[]> results =
+                await ParallelHelper.DoInParallelCollectingResultsAsync(
+                    models,
+                    (a, ct) => Task.FromResult(new[] { a }),
+                    degreeOfParallelism: -1);
+
+            results.Keys.Should().BeEquivalentTo(models);
+        }
+
+        [Fact]
+        public void DoInParallelCollectingResultsAsync_FuncOverloadWithNullModels_ThrowsArgumentNullException()
+        {
+            Func<int, CancellationToken, Task<int[]>> func = (a, ct) => Task.FromResult(new[] { a });
+
+            Action act = () => _ = ParallelHelper.DoInParallelCollectingResultsAsync(null!, func);
+
+            act.Should().Throw<ArgumentNullException>().WithParameterName("models");
+        }
+
+        [Fact]
+        public void DoInParallelCollectingResultsAsync_FuncOverloadWithNullFunction_ThrowsArgumentNullException()
+        {
+            Action act = () => _ = ParallelHelper.DoInParallelCollectingResultsAsync<int, int>([1], (Func<int, CancellationToken, Task<int[]>>)null!);
+
+            act.Should().Throw<ArgumentNullException>().WithParameterName("actionTask");
+        }
+
+        [Fact]
+        public void DoInParallelCollectingResultsAsync_DictionaryOverloadWithNullModels_ThrowsArgumentNullException()
+        {
+            Func<int, ConcurrentDictionary<int, int[]>, CancellationToken, Task> action = (a, d, ct) => Task.CompletedTask;
+
+            Action act = () => _ = ParallelHelper.DoInParallelCollectingResultsAsync(null!, action);
+
+            act.Should().Throw<ArgumentNullException>().WithParameterName("models");
+        }
+
+        [Fact]
+        public void DoInParallelCollectingResultsAsync_DictionaryOverloadWithNullAction_ThrowsArgumentNullException()
+        {
+            Action act = () => _ = ParallelHelper.DoInParallelCollectingResultsAsync<int, int>([1], (Func<int, ConcurrentDictionary<int, int[]>, CancellationToken, Task>)null!);
+
+            act.Should().Throw<ArgumentNullException>().WithParameterName("actionTask");
         }
     }
 }
