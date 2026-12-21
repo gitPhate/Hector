@@ -1,10 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <PackageReference Include="Nito.AsyncEx.Coordination" />
-  </ItemGroup>
-
-  <ItemGroup>
     <InternalsVisibleTo Include="Hector.Threading.Tests" />
   </ItemGroup>
 
