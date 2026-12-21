@@ -11,7 +11,7 @@ namespace Hector.Reflection
     {
         public static PropertyInfo[] GetPropertyInfoList(this Type type, params string[]? propertiesToExclude)
         {
-            HashSet<string> propsToExclude = new(propertiesToExclude.ToEmptyArrayIfNull());
+            HashSet<string> propsToExclude = new(propertiesToExclude.ToEmptyArrayIfNull(), StringComparer.OrdinalIgnoreCase);
             PropertyInfo[] properties = type.GetProperties();
             return properties.Where(x => !propsToExclude.Contains(x.Name)).ToArray();
         }
@@ -172,6 +172,9 @@ namespace Hector.Reflection
                     .CreateInstance(type)
                     .GetNonNullOrThrow(nameof(returnObj));
 
+            // boxed once so that struct entities receive the values on the same instance
+            object boxedReturnObj = returnObj!;
+
             TypeAccessor typeAccessor = TypeAccessor.Create(type);
             Dictionary<string, Member> propertiesDict =
                 typeAccessor
@@ -192,16 +195,31 @@ namespace Hector.Reflection
                     continue;
                 }
 
-                Func<object, Type, object> cellConverter =
-                    typesMap is null
-                    ? (obj, t) => obj.ConvertTo(t)
-                    : (obj, t) => typesMap[t];
+                object? cell = tableRow[col];
+                object? value;
 
-                object value = cellConverter(tableRow[col], member.Type);
-                returnObj.SetMemberValue(member.Name, value);
+                if (cell is null || cell is DBNull)
+                {
+                    if (member.Type.IsValueType && !member.Type.IsNullableType())
+                    {
+                        throw new InvalidCastException($"The column '{col.ColumnName}' is NULL but the property '{member.Name}' is of the non-nullable type {member.Type.Name}");
+                    }
+
+                    value = null;
+                }
+                else if (typesMap is not null && typesMap.TryGetValue(member.Type, out Func<object, object>? typeConverter))
+                {
+                    value = typeConverter(cell);
+                }
+                else
+                {
+                    value = cell.ConvertTo(member.Type);
+                }
+
+                typeAccessor[boxedReturnObj, member.Name] = value;
             }
 
-            return returnObj;
+            return (T)boxedReturnObj;
         }
 
         public static void CopyPropertyValues(this object? src, object? dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null)
@@ -211,12 +229,14 @@ namespace Hector.Reflection
                 return;
             }
 
+            // public fields are skipped because FastMember cannot read or write them: CanRead()/CanWrite() are false
             TypeAccessor srcAcc = srcTypeAccessor ?? TypeAccessor.Create(src.GetType());
             TypeAccessor dstAcc = dstTypeAccessor ?? TypeAccessor.Create(dst.GetType());
 
             Dictionary<string, Member> dstPropsDict =
                 dstAcc
                     .GetMemberList(propertiesToExclude)
+                    .Where(x => x.CanWrite())
                     .ToDictionary(x => x.Name, StringComparer.InvariantCultureIgnoreCase);
 
             Member[] props = srcAcc.GetMemberList(propertiesToExclude);
@@ -224,24 +244,27 @@ namespace Hector.Reflection
             {
                 Member? dstProp = dstPropsDict.GetValueOrDefault(p.Name);
 
-                if (!p.CanWrite() || !p.CanRead() || dstProp is null)
+                if (dstProp is null || !p.CanRead())
                 {
                     continue;
                 }
 
                 object? value = srcAcc[src, p.Name];
 
-                if (dstProp.Type == typeof(string) && value is not null)
+                if (value is null)
+                {
+                    value = dstProp.Type.GetDefaultValue();
+                }
+                else if (dstProp.Type == typeof(string))
                 {
                     value = value.ToString();
                 }
-
-                if (p.Type == typeof(string))
+                else if (!dstProp.Type.IsInstanceOfType(value))
                 {
-                    value = value?.ConvertTo(dstProp.Type);
+                    value = value.ConvertTo(dstProp.Type);
                 }
 
-                dstAcc[dst, p.Name] = value ?? p.Type.GetDefaultValue();
+                dstAcc[dst, dstProp.Name] = value;
             }
         }
     }

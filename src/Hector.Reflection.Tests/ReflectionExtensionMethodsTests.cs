@@ -1,11 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json.Serialization;
-using FastMember;
 using FluentAssertions;
 using Hector;
 using Hector.Reflection;
@@ -14,16 +12,28 @@ namespace Hector.Reflection.Tests
 {
     public class ReflectionExtensionMethodsTests
     {
-        [Fact]
-        public void ToEntityList_FourRows_ReturnsOneEntityPerRow()
+        public struct RowStruct
+        {
+            public int X { get; set; }
+            public string? Name { get; set; }
+        }
+
+        private static DataTable CreateEntityTable()
         {
             DataTable table = new();
             table.Columns.Add("Dosage", typeof(int));
             table.Columns.Add("Drug", typeof(string));
             table.Columns.Add("Diagnosis", typeof(string));
             table.Columns.Add("Date", typeof(DateTime));
+            return table;
+        }
 
-            DateTime date = DateTime.Now;
+        [Fact]
+        public void ToEntityList_FourRows_ReturnsOneEntityPerRow()
+        {
+            DataTable table = CreateEntityTable();
+
+            DateTime date = new(2024, 5, 17, 10, 30, 0);
             table.Rows.Add(25, "Drug A", "Disease A", date);
             table.Rows.Add(50, "Drug Z", "Problem Z", date);
             table.Rows.Add(10, "Drug Q", "Disorder Q", date);
@@ -31,60 +41,335 @@ namespace Hector.Reflection.Tests
 
             Entity[] entities = table.ToEntityList<Entity>().ToArray();
 
-            entities.Should().HaveCount(4).And.HaveElementAt(1, new Entity { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = date });
+            entities.Should().BeEquivalentTo(
+                [
+                    new Entity { Dosage = 25, Drug = "Drug A", Diagnosis = "Disease A", Date = date },
+                    new Entity { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = date },
+                    new Entity { Dosage = 10, Drug = "Drug Q", Diagnosis = "Disorder Q", Date = date },
+                    new Entity { Dosage = 21, Drug = "Medicine A", Diagnosis = "Diagnosis A", Date = date }
+                ],
+                options => options.WithStrictOrdering());
+        }
+
+        [Fact]
+        public void ToEntityList_Rows_ReturnsOneEntityPerRow()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.Rows.Add(50, "Drug Z", "Problem Z", new DateTime(2024, 5, 18));
+
+            Entity[] entities = table.Rows.Cast<DataRow>().ToEntityList<Entity>().ToArray();
+
+            entities.Should().BeEquivalentTo(
+                [
+                    new Entity { Dosage = 25, Drug = "Drug A", Diagnosis = "Disease A", Date = new DateTime(2024, 5, 17) },
+                    new Entity { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = new DateTime(2024, 5, 18) }
+                ],
+                options => options.WithStrictOrdering());
+        }
+
+        [Fact]
+        public void ToEntityList_EmptyTable_ReturnsEmptySequence() =>
+            CreateEntityTable().ToEntityList<Entity>().Should().BeEmpty();
+
+        [Fact]
+        public void ToEntityList_ColumnNamesWithDifferentCase_AreMappedByDefault()
+        {
+            DataTable table = new();
+            table.Columns.Add("dOSAGE", typeof(int));
+            table.Rows.Add(25);
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Dosage.Should().Be(25);
+        }
+
+        [Fact]
+        public void ToEntityList_CustomPropertyNameComparer_IsUsedToMatchColumns()
+        {
+            DataTable table = new();
+            table.Columns.Add("dosage", typeof(int));
+            table.Columns.Add("Drug", typeof(string));
+            table.Rows.Add(25, "Drug A");
+
+            Entity entity = table.ToEntityList<Entity>(propertyNameComparer: StringComparer.Ordinal).Single();
+
+            entity.Should().BeEquivalentTo(new Entity { Dosage = 0, Drug = "Drug A" });
+        }
+
+        [Fact]
+        public void ToEntityList_PropertyNamesMap_MapsColumnToProperty()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dose", typeof(int));
+            table.Rows.Add(25);
+
+            Entity entity = table.ToEntityList<Entity>(propertyNamesMap: new Dictionary<string, string> { ["Dose"] = nameof(Entity.Dosage) }).Single();
+
+            entity.Dosage.Should().Be(25);
+        }
+
+        [Fact]
+        public void ToEntityList_UnknownColumn_IsIgnoredByDefault()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dosage", typeof(int));
+            table.Columns.Add("Unknown", typeof(string));
+            table.Rows.Add(25, "x");
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Dosage.Should().Be(25);
+        }
+
+        [Fact]
+        public void ToEntityList_UnknownColumnWithThrowIfPropertyNotFound_ThrowsArgumentException()
+        {
+            DataTable table = new();
+            table.Columns.Add("Unknown", typeof(string));
+            table.Rows.Add("x");
+
+            Action act = () => table.ToEntityList<Entity>(throwIfPropertyNotFound: true).ToArray();
+
+            act.Should().Throw<ArgumentException>().WithMessage("*Unknown*");
+        }
+
+        [Fact]
+        public void ToEntityList_CellOfDifferentType_IsConvertedToPropertyType()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dosage", typeof(long));
+            table.Rows.Add(25L);
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Dosage.Should().Be(25);
+        }
+
+        [Fact]
+        public void ToEntityList_TypesMap_CallsTheConverterOfThePropertyType()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "drug a", "Disease A", new DateTime(2024, 5, 17));
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(string)] = x => ((string)x).ToUpperInvariant() };
+
+            Entity entity = table.ToEntityList<Entity>(typesMap: typesMap).Single();
+
+            entity.Drug.Should().Be("DRUG A");
+            entity.Diagnosis.Should().Be("DISEASE A");
+        }
+
+        [Fact]
+        public void ToEntityList_TypesMap_FallsBackToConversionForTypesNotInTheMap()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dosage", typeof(long));
+            table.Columns.Add("Drug", typeof(string));
+            table.Rows.Add(25L, "drug a");
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(string)] = x => ((string)x).ToUpperInvariant() };
+
+            Entity entity = table.ToEntityList<Entity>(typesMap: typesMap).Single();
+
+            entity.Should().BeEquivalentTo(new Entity { Dosage = 25, Drug = "DRUG A" });
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullIntoNullableProperty_SetsNull()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", DBNull.Value);
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Date.Should().BeNull();
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullIntoReferenceProperty_SetsNull()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, DBNull.Value, "Disease A", new DateTime(2024, 5, 17));
+
+            Entity entity = table.ToEntityList<Entity>().Single();
+
+            entity.Drug.Should().BeNull();
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullIntoNonNullableValueType_ThrowsInvalidCastExceptionNamingColumnAndProperty()
+        {
+            DataTable table = new();
+            table.Columns.Add("Dose", typeof(int));
+            table.Rows.Add(DBNull.Value);
+            Dictionary<string, string> propertyNamesMap = new() { ["Dose"] = nameof(Entity.Dosage) };
+
+            Action act = () => table.ToEntityList<Entity>(propertyNamesMap: propertyNamesMap).ToArray();
+
+            act.Should().Throw<InvalidCastException>().WithMessage("*'Dose'*'Dosage'*");
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullWithTypesMap_DoesNotCallTheConverter()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, DBNull.Value, DBNull.Value, new DateTime(2024, 5, 17));
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(string)] = _ => throw new InvalidOperationException() };
+
+            Entity entity = table.ToEntityList<Entity>(typesMap: typesMap).Single();
+
+            entity.Should().BeEquivalentTo(new Entity { Dosage = 25, Date = new DateTime(2024, 5, 17) });
+        }
+
+        [Fact]
+        public void ToEntityList_Struct_ReturnsRowValues()
+        {
+            DataTable table = new();
+            table.Columns.Add("X", typeof(int));
+            table.Columns.Add("Name", typeof(string));
+            table.Rows.Add(3, "three");
+            table.Rows.Add(4, "four");
+
+            RowStruct[] result = table.ToEntityList<RowStruct>().ToArray();
+
+            result.Should().BeEquivalentTo(
+                [new RowStruct { X = 3, Name = "three" }, new RowStruct { X = 4, Name = "four" }],
+                options => options.WithStrictOrdering());
+        }
+
+        private static readonly DateTime SampleDate = new(2024, 5, 17);
+
+        public class ClassWithIndexer
+        {
+            public string? Name { get; set; }
+            public int this[int index] => index;
+        }
+
+        [Fact]
+        public void GetPropertyInfoList_NoExclusions_ReturnsAllProperties()
+        {
+            PropertyInfo[] props = typeof(Entity).GetPropertyInfoList();
+
+            props.Select(x => x.Name).Should().Equal(nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis), nameof(Entity.Date));
         }
 
         [Fact]
         public void GetPropertyInfoList_ExcludedProperty_ReturnsRemainingProperties()
         {
             PropertyInfo[] props = typeof(Entity).GetPropertyInfoList(nameof(Entity.Date));
-            string[] expetedProps = [nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis)];
 
-            props
-                .Should().NotBeNull()
-                .And.Equal(expetedProps, (x, y) => x.Name == y);
+            props.Select(x => x.Name).Should().Equal(nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis));
         }
 
         [Fact]
-        public void GetTypeHierarchy_ConcreteType_ReturnsTypeAndBaseTypes()
+        public void GetPropertyInfoList_ExcludedPropertyThatDoesNotExist_ReturnsAllProperties()
         {
-            typeof(ConcreteEntity).GetTypeHierarchy()
-                .Should().NotBeNull().And.HaveCount(2);
+            PropertyInfo[] props = typeof(Entity).GetPropertyInfoList("Missing");
+
+            props.Should().HaveCount(4);
         }
 
         [Fact]
-        public void GetMemberList_ExcludedMember_ReturnsOtherMembers()
+        public void GetPropertyInfoList_NullExclusions_ReturnsAllProperties()
         {
-            Member[] result = typeof(Entity).GetMemberList(nameof(Entity.Date).AsArray());
-            result.Should().NotBeNull().And.HaveCount(3);
+            PropertyInfo[] props = typeof(Entity).GetPropertyInfoList(null);
+
+            props.Should().HaveCount(4);
         }
 
         [Fact]
-        public void GetUnorderedPropertyList_ExcludedProperty_ReturnsInheritedAndOwnProperties()
+        public void GetPropertyInfoList_ExcludedPropertyWithDifferentCase_IsExcluded()
         {
-            string[] expetedProps = [nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis)];
+            PropertyInfo[] props = typeof(Entity).GetPropertyInfoList("date");
 
-            Member[] result = typeof(ConcreteEntity).GetUnorderedPropertyList(nameof(ConcreteEntity.Date).AsArray());
-
-            result.Should().NotBeNull();
-
-            var names = result.Select(x => x.Name);
-
-            names.Should().Contain(expetedProps);
+            props.Select(x => x.Name).Should().Equal(nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis));
         }
 
         [Fact]
-        public void GetHierarchicalOrderedPropertyList_ConcreteType_ReturnsBaseFirst()
+        public void GetUnorderedPropertyList_Type_ReturnsInheritedAndOwnProperties()
         {
-            string[] expetedProps = [nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis)];
+            FastMember.Member[] result = typeof(ConcreteEntity).GetUnorderedPropertyList();
 
+            result.Select(x => x.Name).Should().BeEquivalentTo(
+                [nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis), nameof(ConcreteEntity.Date)]);
+        }
+
+        [Fact]
+        public void GetUnorderedPropertyList_ExcludedProperty_ReturnsRemainingProperties()
+        {
+            FastMember.Member[] result = typeof(ConcreteEntity).GetUnorderedPropertyList(nameof(ConcreteEntity.Date).AsArray());
+
+            result.Select(x => x.Name).Should().BeEquivalentTo(
+                [nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis)]);
+        }
+
+        [Fact]
+        public void GetUnorderedPropertyList_ExcludedPropertyWithDifferentCase_IsExcluded()
+        {
+            FastMember.Member[] result = typeof(Entity).GetUnorderedPropertyList("DATE".AsArray());
+
+            result.Select(x => x.Name).Should().BeEquivalentTo([nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis)]);
+        }
+
+        [Fact]
+        public void GetUnorderedPropertyList_Object_UsesRuntimeType()
+        {
+            object obj = new Entity();
+
+            FastMember.Member[] result = obj.GetUnorderedPropertyList();
+
+            result.Select(x => x.Name).Should().BeEquivalentTo(
+                [nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis), nameof(Entity.Date)]);
+        }
+
+        [Fact]
+        public void GetUnorderedPropertyList_TypeAccessor_ReturnsProperties()
+        {
+            FastMember.Member[] result = FastMember.TypeAccessor.Create(typeof(Entity)).GetUnorderedPropertyList(nameof(Entity.Date).AsArray());
+
+            result.Select(x => x.Name).Should().BeEquivalentTo([nameof(Entity.Dosage), nameof(Entity.Drug), nameof(Entity.Diagnosis)]);
+        }
+
+        [Fact]
+        public void GetTypeHierarchy_ThreeLevels_ReturnsBaseFirstWithoutObject() =>
+            typeof(ChildEntity).GetTypeHierarchy().Should().Equal(typeof(GrandparentEntity), typeof(ParentEntity), typeof(ChildEntity));
+
+        [Fact]
+        public void GetTypeHierarchy_ConcreteType_ReturnsBaseThenType() =>
+            typeof(ConcreteEntity).GetTypeHierarchy().Should().Equal(typeof(BaseEntity), typeof(ConcreteEntity));
+
+        [Fact]
+        public void GetTypeHierarchy_Object_ReturnsObject() =>
+            typeof(object).GetTypeHierarchy().Should().Equal(typeof(object));
+
+        [Fact]
+        public void GetTypeHierarchy_Interface_ReturnsTheInterface() =>
+            typeof(ISampleEntity).GetTypeHierarchy().Should().Equal(typeof(ISampleEntity));
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ThreeLevels_ReturnsGrandparentParentThenOwnProperties()
+        {
+            PropertyInfo[] result = typeof(ChildEntity).GetHierarchicalOrderedPropertyList();
+
+            result.Select(x => x.Name).Should().Equal(
+                nameof(ChildEntity.GrandparentProp), nameof(ChildEntity.ParentProp), nameof(ChildEntity.ChildProp), nameof(ChildEntity.Date));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ExcludedProperty_ReturnsBaseFirstWithoutIt()
+        {
             PropertyInfo[] result = typeof(ConcreteEntity).GetHierarchicalOrderedPropertyList(nameof(ConcreteEntity.Date).AsArray());
 
-            result.Should().NotBeNull();
+            result.Select(x => x.Name).Should().Equal(
+                nameof(BaseEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis));
+        }
 
-            var names = result.Select(x => x.Name);
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ExcludedPropertyWithDifferentCase_IsExcluded()
+        {
+            PropertyInfo[] result = typeof(ChildEntity).GetHierarchicalOrderedPropertyList("date".AsArray());
 
-            names.Should().ContainInOrder(expetedProps);
+            result.Select(x => x.Name).Should().Equal(
+                nameof(ChildEntity.GrandparentProp), nameof(ChildEntity.ParentProp), nameof(ChildEntity.ChildProp));
         }
 
         [Fact]
@@ -95,361 +380,440 @@ namespace Hector.Reflection.Tests
             result.Select(p => p.Name).Should().Equal(nameof(ClassWithIndexer.Name));
         }
 
-        private class ClassWithIndexer
-        {
-            public string? Name { get; set; }
-            public int this[int index] => index;
-        }
-
         [Fact]
-        public void GetMemberValues_ExcludedProperty_ReturnsOtherValues()
+        public void GetPropertyValues_ExcludedProperty_ReturnsOtherValuesInHierarchicalOrder()
         {
-            TypeAccessor acc = TypeAccessor.Create(typeof(Entity));
+            ConcreteEntity e = new() { Name = "Hector", Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = SampleDate };
 
-            string[] expetedProps = [nameof(Entity.Diagnosis), nameof(Entity.Dosage), nameof(Entity.Drug)]; //order matters
-            object[] expectedValues = [50, "Drug Z", "Problem Z"];
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertiesToExclude: nameof(ConcreteEntity.Date).AsArray());
 
-            Entity e = new()
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?>
             {
-                Dosage = (int)expectedValues[0],
-                Drug = (string)expectedValues[1],
-                Diagnosis = (string)expectedValues[2],
-                Date = DateTime.Now
-            };
-
-            Dictionary<string, object> propertyValues = e.GetMemberValues(typeAccessor: acc, propertiesToExclude: nameof(Entity.Date).AsArray());
-
-            propertyValues.Should().NotBeNull();
-            propertyValues.Keys.Should().Contain(expetedProps);
-            propertyValues.Values.Should().Contain(expectedValues);
+                [nameof(ConcreteEntity.Name)] = "Hector",
+                [nameof(ConcreteEntity.Dosage)] = 50,
+                [nameof(ConcreteEntity.Drug)] = "Drug Z",
+                [nameof(ConcreteEntity.Diagnosis)] = "Problem Z"
+            });
+            propertyValues.Keys.Should().Equal(
+                nameof(ConcreteEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis));
         }
 
         [Fact]
-        public void GetPropertyValues_ExcludedProperty_ReturnsOtherValues()
+        public void GetPropertyValues_ExcludedPropertyWithDifferentCase_IsExcluded()
         {
-            string[] expetedProps = [nameof(ConcreteEntity.Name), nameof(ConcreteEntity.Dosage), nameof(ConcreteEntity.Drug), nameof(ConcreteEntity.Diagnosis)]; //order matters
-            object[] expectedValues = ["Hector", 50, "Drug Z", "Problem Z"];
+            ChildEntity e = new() { ChildProp = "c", Date = SampleDate };
 
-            ConcreteEntity e = new()
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertiesToExclude: "DATE".AsArray());
+
+            propertyValues.Keys.Should().NotContain(nameof(ChildEntity.Date));
+        }
+
+        [Fact]
+        public void GetPropertyValues_ExplicitPropertyList_ReturnsOnlyListedValues()
+        {
+            ChildEntity e = new() { GrandparentProp = "g", ParentProp = "p", ChildProp = "c", Date = SampleDate };
+            PropertyInfo[] list = [typeof(ChildEntity).GetProperty(nameof(ChildEntity.ChildProp))!, typeof(ChildEntity).GetProperty(nameof(ChildEntity.GrandparentProp))!];
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertyList: list);
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?>
             {
-                Name = (string)expectedValues[0],
-                Dosage = (int)expectedValues[1],
-                Drug = (string)expectedValues[2],
-                Diagnosis = (string)expectedValues[3],
-                Date = DateTime.Now
-            };
-
-            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertiesToExclude: nameof(Entity.Date).AsArray());
-
-            propertyValues.Should().NotBeNull();
-            propertyValues.Keys.Should().ContainInOrder(expetedProps);
-            propertyValues.Values.Should().ContainInOrder(expectedValues);
+                [nameof(ChildEntity.ChildProp)] = "c",
+                [nameof(ChildEntity.GrandparentProp)] = "g"
+            });
+            propertyValues.Keys.Should().Equal(nameof(ChildEntity.ChildProp), nameof(ChildEntity.GrandparentProp));
         }
 
         [Fact]
-        public void SetMemberValue_ExistingProperty_UpdatesValue()
+        public void GetPropertyValues_ExplicitPropertyListWithExclusion_AppliesExclusion()
         {
-            Entity e = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = DateTime.Now };
-            int newDosage = 30;
-            e.SetMemberValue("Dosage", newDosage);
-            e.Dosage.Should().Be(newDosage);
+            ChildEntity e = new() { ChildProp = "c", Date = SampleDate };
+            PropertyInfo[] list = [typeof(ChildEntity).GetProperty(nameof(ChildEntity.ChildProp))!, typeof(ChildEntity).GetProperty(nameof(ChildEntity.Date))!];
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues(propertyList: list, propertiesToExclude: "date".AsArray());
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?> { [nameof(ChildEntity.ChildProp)] = "c" });
         }
 
         [Fact]
-        public void IsSimpleType_PrimitiveAndClass_ReturnsExpected()
+        public void GetPropertyValues_NullValue_ReturnsNullEntry()
         {
-            typeof(int).IsSimpleType().Should().BeTrue();
-            typeof(Entity).IsSimpleType().Should().BeFalse();
+            ChildEntity e = new() { ChildProp = null };
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues();
+
+            propertyValues.Should().ContainKey(nameof(ChildEntity.ChildProp)).WhoseValue.Should().BeNull();
         }
 
         [Fact]
-        public void GetNonNullableType_NullableAndPlain_ReturnsUnderlyingType()
-        {
-            typeof(int?).GetNonNullableType().Should().Be(typeof(int));
-            typeof(int).GetNonNullableType().Should().Be(typeof(int));
-            typeof(Entity).GetNonNullableType().Should().Be(typeof(Entity));
-        }
-
-        [Fact]
-        public void IsNullableType_NullableAndPlain_ReturnsExpected()
-        {
-            typeof(int?).IsNullableType().Should().BeTrue();
-            typeof(int).IsNullableType().Should().BeFalse();
-            typeof(Entity).IsNullableType().Should().BeFalse();
-        }
-
-        [Fact]
-        public void IsNumericType_NumericAndNonNumeric_ReturnsExpected()
-        {
-            typeof(int).IsNumericType().Should().BeTrue();
-            typeof(string).IsNumericType().Should().BeFalse();
-            typeof(Entity).IsNumericType().Should().BeFalse();
-        }
-
-        [Fact]
-        public void IsTupleType_ReferenceTuple_ReturnsTrueOnlyForTuple()
-        {
-            typeof(Tuple<int, int>).IsTupleType().Should().BeTrue();
-            typeof(ValueTuple<int, int>).IsTupleType().Should().BeFalse();
-            typeof(int).IsTupleType().Should().BeFalse();
-        }
-
-        [Fact]
-        public void IsValueTupleType_ValueTuple_ReturnsTrueOnlyForValueTuple()
-        {
-            typeof(ValueTuple<int, int>).IsValueTupleType().Should().BeTrue();
-            typeof(Tuple<int, int>).IsValueTupleType().Should().BeFalse();
-            typeof(int).IsValueTupleType().Should().BeFalse();
-        }
-
-        [Fact]
-        public void IsDictionaryType_DictionaryAndList_ReturnsExpected()
-        {
-            typeof(Dictionary<int, int>).IsDictionaryType().Should().BeTrue();
-            typeof(List<int>).IsDictionaryType().Should().BeFalse();
-        }
-
-        [Fact]
-        public void IsDerivedType_DerivedAndBase_ReturnsExpected()
-        {
-            typeof(ConcreteEntity).IsDerivedType<BaseEntity>().Should().BeTrue();
-            typeof(Entity).IsDerivedType<BaseEntity>().Should().BeFalse();
-        }
-
-        [Fact]
-        public void IsConcreteType_ConcreteAndAbstractTypes_ReturnsExpected()
-        {
-            typeof(ConcreteEntity).IsConcreteType().Should().BeTrue();
-            typeof(BaseEntity).IsConcreteType().Should().BeFalse();
-            typeof(int[]).IsConcreteType().Should().BeFalse();
-            typeof(object).IsConcreteType().Should().BeFalse();
-        }
-
-        [Fact]
-        public void HasAttribute_InheritedAndMissingAttributes_ReturnsExpected()
-        {
+        public void HasAttribute_Type_DeclaredAttribute_ReturnsTrue() =>
             typeof(Entity).HasAttribute<InheritAttribute>().Should().BeTrue();
+
+        [Fact]
+        public void HasAttribute_Type_MissingAttribute_ReturnsFalse() =>
             typeof(Entity).HasAttribute<ObsoleteAttribute>().Should().BeFalse();
+
+        [Fact]
+        public void HasAttribute_Type_InheritedAttributeWithInheritTrue_ReturnsTrue() =>
             typeof(Entity5).HasAttribute<InheritAttribute>(true).Should().BeTrue();
-            typeof(Entity5).HasAttribute<InheritAttribute>().Should().BeFalse();
 
-            PropertyInfo pInfo = typeof(Entity5).GetProperties().First(x => x.Name == nameof(Entity5.Prop));
-            pInfo.HasAttribute<JsonIgnoreAttribute>().Should().BeTrue();
+        [Fact]
+        public void HasAttribute_Type_InheritedAttributeWithInheritFalse_ReturnsFalse() =>
+            typeof(Entity5).HasAttribute<InheritAttribute>(false).Should().BeFalse();
+
+        [Fact]
+        public void HasAttribute_TypeAndAttributeType_DeclaredAttribute_ReturnsTrue() =>
+            typeof(Entity).HasAttribute(typeof(InheritAttribute)).Should().BeTrue();
+
+        [Fact]
+        public void HasAttribute_TypeAndAttributeType_MissingAttribute_ReturnsFalse() =>
+            typeof(Entity).HasAttribute(typeof(ObsoleteAttribute)).Should().BeFalse();
+
+        [Fact]
+        public void HasAttribute_TypeAndAttributeType_InheritedAttribute_DependsOnInherit()
+        {
+            typeof(Entity5).HasAttribute(typeof(InheritAttribute), true).Should().BeTrue();
+            typeof(Entity5).HasAttribute(typeof(InheritAttribute), false).Should().BeFalse();
         }
 
         [Fact]
-        public void HasPropertyAttribute_AttributedProperty_ReturnsTrue()
-        {
+        public void HasAttribute_PropertyInfo_AttributedProperty_ReturnsTrue() =>
+            typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.TaggedProp))!.HasAttribute<TagAttribute>().Should().BeTrue();
+
+        [Fact]
+        public void HasAttribute_PropertyInfo_PropertyWithoutAttribute_ReturnsFalse() =>
+            typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.PlainProp))!.HasAttribute<TagAttribute>().Should().BeFalse();
+
+        [Fact]
+        public void HasPropertyAttribute_TypeWithAttributedProperty_ReturnsTrue() =>
             typeof(Entity5).HasPropertyAttribute<JsonIgnoreAttribute>().Should().BeTrue();
+
+        [Fact]
+        public void HasPropertyAttribute_TypeWithoutAttributedProperty_ReturnsFalse() =>
+            typeof(Entity).HasPropertyAttribute<JsonIgnoreAttribute>().Should().BeFalse();
+
+        [Fact]
+        public void HasPropertyAttribute_AttributeType_ReturnsExpected()
+        {
+            typeof(Entity5).HasPropertyAttribute(typeof(JsonIgnoreAttribute)).Should().BeTrue();
+            typeof(Entity).HasPropertyAttribute(typeof(JsonIgnoreAttribute)).Should().BeFalse();
         }
 
         [Fact]
-        public void GetAttributeOfType_AttributedProperty_ReturnsAttribute()
+        public void GetAttributeOfType_Type_ReturnsAttributeInstance()
         {
-            PropertyInfo pInfo = typeof(Entity5).GetProperties().First(x => x.Name == nameof(Entity5.Prop));
-            pInfo.GetAttributeOfType<JsonIgnoreAttribute>().Should().NotBeNull();
+            InheritAttribute? attribute = typeof(Entity).GetAttributeOfType<InheritAttribute>();
+
+            attribute.Should().BeOfType<InheritAttribute>();
+        }
+
+        [Fact]
+        public void GetAttributeOfType_Type_MissingAttribute_ReturnsNull() =>
+            typeof(Entity).GetAttributeOfType<TagAttribute>().Should().BeNull();
+
+        [Fact]
+        public void GetAttributeOfType_PropertyInfo_ReturnsAttributeWithItsData()
+        {
+            PropertyInfo property = typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.TaggedProp))!;
+
+            TagAttribute? attribute = property.GetAttributeOfType<TagAttribute>();
+
+            attribute.Should().BeOfType<TagAttribute>().Which.Value.Should().Be("prop");
+        }
+
+        [Fact]
+        public void GetAttributeOfType_PropertyInfo_MissingAttribute_ReturnsNull() =>
+            typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.PlainProp))!.GetAttributeOfType<TagAttribute>().Should().BeNull();
+
+        [Fact]
+        public void GetAttributeOfType_FieldInfo_ReturnsAttributeWithItsData()
+        {
+            FieldInfo field = typeof(TaggedMembersEntity).GetField(nameof(TaggedMembersEntity.TaggedField))!;
+
+            TagAttribute? attribute = field.GetAttributeOfType<TagAttribute>();
+
+            attribute.Should().BeOfType<TagAttribute>().Which.Value.Should().Be("field");
+        }
+
+        [Fact]
+        public void GetAttributeOfType_FieldInfo_MissingAttribute_ReturnsNull() =>
+            typeof(TaggedMembersEntity).GetField(nameof(TaggedMembersEntity.PlainField))!.GetAttributeOfType<TagAttribute>().Should().BeNull();
+
+        [Fact]
+        public void GetAllAttributesOfType_MultipleAttributes_ReturnsAllInstances()
+        {
+            TagAttribute[] attributes = typeof(MultiTaggedEntity).GetAllAttributesOfType<TagAttribute>();
+
+            attributes.Select(x => x.Value).Should().BeEquivalentTo(["first", "second"]);
+        }
+
+        [Fact]
+        public void GetAllAttributesOfType_NoAttributes_ReturnsEmptyArray() =>
+            typeof(Entity).GetAllAttributesOfType<TagAttribute>().Should().BeEmpty();
+
+        public class UpperCaseName
+        {
+            public string? Drug { get; set; }
+        }
+
+        public class LowerCaseName
+        {
+            public string? drug { get; set; }
+        }
+
+        public class NullableValue
+        {
+            public int? Value { get; set; }
+        }
+
+        public class IntValue
+        {
+            public int Value { get; set; }
+        }
+
+        public class LongValue
+        {
+            public long Value { get; set; }
+        }
+
+        public class StringValue
+        {
+            public string? Value { get; set; }
+        }
+
+        public class DateValue
+        {
+            public DateTime Value { get; set; }
+        }
+
+        public class GetOnlyValue
+        {
+            public int Value { get; } = 1;
+        }
+
+        public class GetOnlySource
+        {
+            public int Value { get; } = 5;
+        }
+
+        public class DerivedHolder
+        {
+            public ParentEntity? Item { get; set; }
+        }
+
+        public class BaseHolder
+        {
+            public GrandparentEntity? Item { get; set; }
+        }
+
+        public class FieldHolder
+        {
+            public int Field;
+            public int Prop { get; set; }
+        }
+
+        public class OnlyDosage
+        {
+            public int Dosage { get; set; }
         }
 
         [Fact]
         public void CopyPropertyValues_ExcludedProperty_CopiesOtherValues()
         {
-            Entity2 source = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = DateTime.Now };
+            Entity2 source = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = SampleDate };
             Entity3 dest = new();
+
             source.CopyPropertyValues(dest, propertiesToExclude: nameof(Entity.Date).AsArray());
 
-            source.Date = null;
-            dest.Should().BeEquivalentTo(source);
+            dest.Should().BeEquivalentTo(new Entity3 { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = null });
         }
 
         [Fact]
-        public void CompareProperties_SameValuesWithExclusion_ReturnsTrue()
+        public void CopyPropertyValues_ExcludedPropertyWithDifferentCase_IsExcluded()
         {
-            Entity obj = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = DateTime.Now };
-            Entity2 obj2 = new() { Dosage = 50, Drug = "Drug Z", Diagnosis = "Problem Z", Date = obj.Date };
+            Entity2 source = new() { Dosage = 50, Date = SampleDate };
+            Entity3 dest = new();
 
-            bool equals = PropertiesComparer.CompareProperties(obj, obj2);
-            equals.Should().BeTrue();
+            source.CopyPropertyValues(dest, propertiesToExclude: "date".AsArray());
 
-            equals = PropertiesComparer.CompareProperties(obj, obj2, ["Dosage", "Drug"]);
-            equals.Should().BeTrue();
+            dest.Should().BeEquivalentTo(new Entity3 { Dosage = 50 });
         }
 
         [Fact]
-        public void CreateInstance_AllActivationStrategies_ReturnNewInstancesOfType()
+        public void CopyPropertyValues_NullSource_LeavesDestinationUnchanged()
         {
-            Type type = typeof(Entity);
-            ObjectConstructor ctorDelegate = ObjectActivator.CreateILConstructorDelegate(type);
-            Func<object> exprDelegate = ObjectActivator.CreateExpressionConstructorDelegate(type);
-            const int cycles = 1000000;
+            Entity3 dest = new() { Dosage = 3 };
 
-            Stopwatch stopwatch = Stopwatch.StartNew();
-            object? lastNew = null;
-            for (int i = 0; i < cycles; ++i)
-            {
-                lastNew = new Entity();
-            }
-            stopwatch.Stop();
+            ((object?)null).CopyPropertyValues(dest);
 
-            object? lastCtor = null;
-            stopwatch.Restart();
-            for (int i = 0; i < cycles; ++i)
-            {
-                lastCtor = ctorDelegate();
-            }
-            stopwatch.Stop();
-            TimeSpan ctorDelElapsed = stopwatch.Elapsed;
-
-            object? lastExpr = null;
-            stopwatch.Restart();
-            for (int i = 0; i < cycles; ++i)
-            {
-                lastExpr = exprDelegate();
-            }
-            stopwatch.Stop();
-            TimeSpan exprDelElapsed = stopwatch.Elapsed;
-
-            object? lastActivator = null;
-            stopwatch.Restart();
-            for (int i = 0; i < cycles; ++i)
-            {
-                lastActivator = Activator.CreateInstance(type);
-            }
-            stopwatch.Stop();
-            TimeSpan activElapsed = stopwatch.Elapsed;
-
-            new object?[] { lastNew, lastCtor, lastExpr, lastActivator }.Should().AllBeOfType<Entity>();
-            lastCtor.Should().NotBeSameAs(ctorDelegate());
-            lastExpr.Should().NotBeSameAs(exprDelegate());
-
-            // The compiled delegates exist to beat reflection: allow a wide margin so the check is not flaky
-            ctorDelElapsed.Should().BeLessThan(TimeSpan.FromTicks(activElapsed.Ticks * 3));
-            exprDelElapsed.Should().BeLessThan(TimeSpan.FromTicks(activElapsed.Ticks * 3));
+            dest.Dosage.Should().Be(3);
         }
 
         [Fact]
-        public void CreateInstanceIL_Type_ReturnsInstanceOfType()
+        public void CopyPropertyValues_NullDestination_DoesNotThrow()
         {
-            object obj = ObjectActivator.CreateInstanceIL(typeof(Entity));
-            Entity obj2 = ObjectActivator.CreateInstanceIL<Entity>();
+            Entity2 source = new() { Dosage = 3 };
 
-            obj.GetType().Should().Be(typeof(Entity));
-            obj2.GetType().Should().Be(typeof(Entity));
+            Action act = () => source.CopyPropertyValues(null);
+
+            act.Should().NotThrow();
         }
 
         [Fact]
-        public void CreateInstanceExpression_Type_ReturnsInstanceOfType()
+        public void CopyPropertyValues_IntToString_CopiesStringRepresentation()
         {
-            object obj = ObjectActivator.CreateInstanceExpression(typeof(Entity));
-            Entity obj2 = ObjectActivator.CreateInstanceExpression<Entity>();
+            IntValue source = new() { Value = 42 };
+            StringValue dest = new();
 
-            obj.GetType().Should().Be(typeof(Entity));
-            obj2.GetType().Should().Be(typeof(Entity));
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be("42");
         }
 
-        //[Fact]
-        //public void DynamicCtor()
-        //{
-        //    var instance =
-        //        ObjectActivator
-        //            .CreateInstance(typeof(Entity4), [1, "a", "b", null]);
-        //}
-    }
-
-    public abstract class BaseEntity
-    {
-        public string? Name { get; set; }
-    }
-
-    public class ConcreteEntity : BaseEntity
-    {
-        public int Dosage { get; set; }
-        public string? Drug { get; set; }
-        public string? Diagnosis { get; set; }
-        public DateTime? Date { get; set; }
-
-        public override int GetHashCode() => HashCode.Combine(Dosage, Drug, Diagnosis, Date);
-
-        public override bool Equals(object? obj)
+        [Fact]
+        public void CopyPropertyValues_StringToInt_ConvertsValue()
         {
-            if (obj is not Entity e)
-            {
-                return false;
-            }
+            StringValue source = new() { Value = "5" };
+            IntValue dest = new();
 
-            return Dosage.Equals(e.Dosage)
-                && (Drug.IsNullOrBlankString() || Drug.Equals(e.Drug))
-                && (Diagnosis.IsNullOrBlankString() || Diagnosis.Equals(e.Diagnosis))
-                && Date.Equals(e.Date);
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(5);
         }
-    }
 
-    [Inherit]
-    public class Entity
-    {
-        [Ordinal(2)]
-        public int Dosage { get; set; }
-        [Ordinal(1)]
-        public string? Drug { get; set; }
-        [Ordinal(3)]
-        public string? Diagnosis { get; set; }
-        public DateTime? Date { get; set; }
-
-        public override int GetHashCode() => HashCode.Combine(Dosage, Drug, Diagnosis, Date);
-
-        public override bool Equals(object? obj)
+        [Fact]
+        public void CopyPropertyValues_IntToLong_ConvertsValue()
         {
-            if (obj is not Entity e)
-            {
-                return false;
-            }
+            IntValue source = new() { Value = 5 };
+            LongValue dest = new();
 
-            return Dosage.Equals(e.Dosage)
-                && (Drug.IsNullOrBlankString() || Drug.Equals(e.Drug))
-                && (Diagnosis.IsNullOrBlankString() || Diagnosis.Equals(e.Diagnosis))
-                && Date.Equals(e.Date);
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(5L);
         }
-    }
 
-    public class Entity2
-    {
-        public int Dosage { get; set; }
-        public string? Drug { get; set; }
-        public string? Diagnosis { get; set; }
-        public DateTime? Date { get; set; }
-    }
-
-    public class Entity3
-    {
-        public int Dosage { get; set; }
-        public string? Drug { get; set; }
-        public string? Diagnosis { get; set; }
-        public DateTime? Date { get; set; }
-    }
-
-    public class Entity4
-    {
-        public int Dosage { get; set; }
-        public string? Drug { get; set; }
-        public string? Diagnosis { get; set; }
-        public DateTime? Date { get; set; }
-
-        public Entity4(int dosage, string? drug, string? diagnosis, DateTime? date)
+        [Fact]
+        public void CopyPropertyValues_IntToNullableInt_CopiesValue()
         {
-            Dosage = dosage;
-            Drug = drug;
-            Diagnosis = diagnosis;
-            Date = date;
+            IntValue source = new() { Value = 5 };
+            NullableValue dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(5);
         }
-    }
 
-    public class Entity5 : Entity
-    {
-        [JsonIgnore]
-        public bool Prop {  get; set; }
-    }
+        [Fact]
+        public void CopyPropertyValues_DerivedToBase_CopiesTheReference()
+        {
+            ChildEntity item = new() { ChildProp = "c" };
+            DerivedHolder source = new() { Item = item };
+            BaseHolder dest = new();
 
-    [AttributeUsage(AttributeTargets.Class, Inherited = true)]
-    public class InheritAttribute : Attribute
-    {
+            source.CopyPropertyValues(dest);
+
+            dest.Item.Should().BeSameAs(item);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NonConvertibleTypes_ThrowsInvalidCastException()
+        {
+            DateValue source = new() { Value = SampleDate };
+            IntValue dest = new();
+
+            Action act = () => source.CopyPropertyValues(dest);
+
+            act.Should().Throw<InvalidCastException>();
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NamesDifferingInCase_CopiesValueToDestinationMember()
+        {
+            UpperCaseName source = new() { Drug = "Drug Z" };
+            LowerCaseName dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.drug.Should().Be("Drug Z");
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NullIntoNonNullableValueType_WritesDefaultOfDestinationType()
+        {
+            NullableValue source = new() { Value = null };
+            IntValue dest = new() { Value = 9 };
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(0);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NullIntoReferenceType_WritesNull()
+        {
+            StringValue source = new() { Value = null };
+            StringValue dest = new() { Value = "x" };
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().BeNull();
+        }
+
+        [Fact]
+        public void CopyPropertyValues_GetOnlySourceProperty_IsCopied()
+        {
+            GetOnlySource source = new();
+            IntValue dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Value.Should().Be(5);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_GetOnlyDestinationProperty_IsSkipped()
+        {
+            IntValue source = new() { Value = 5 };
+            GetOnlyValue dest = new();
+
+            Action act = () => source.CopyPropertyValues(dest);
+
+            act.Should().NotThrow();
+            dest.Value.Should().Be(1);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_PublicFields_AreNotCopied()
+        {
+            FieldHolder source = new() { Field = 3, Prop = 4 };
+            FieldHolder dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Prop.Should().Be(4);
+            dest.Field.Should().Be(0);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_PropertyMissingOnDestination_IsLeftAlone()
+        {
+            Entity2 source = new() { Dosage = 50, Drug = "Drug Z" };
+            OnlyDosage dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Dosage.Should().Be(50);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_ExplicitTypeAccessors_CopiesValues()
+        {
+            Entity2 source = new() { Dosage = 50, Drug = "Drug Z" };
+            Entity3 dest = new();
+
+            source.CopyPropertyValues(dest, FastMember.TypeAccessor.Create(typeof(Entity2)), FastMember.TypeAccessor.Create(typeof(Entity3)));
+
+            dest.Should().BeEquivalentTo(new Entity3 { Dosage = 50, Drug = "Drug Z" });
+        }
     }
 }

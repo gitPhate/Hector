@@ -56,19 +56,43 @@ namespace Hector.Reflection
             return func;
         }
 
-        public static object? CreateInstance(Type type, object[] args)
+        public static object? CreateInstance(Type type, object[] args) =>
+            CreateDynamicConstructor(type).Invoke(null, args);
+
+        public static object? CreateInstance(Type type, Type[] parameterTypes, object[] args) =>
+            CreateDynamicConstructor(type, parameterTypes).Invoke(null, args);
+
+        public static Func<object[], object> CreateConstructorDelegate(Type type) =>
+            CreateConstructorDelegate(type, GetSingleConstructor(type));
+
+        public static Func<object[], object> CreateConstructorDelegate(Type type, Type[] parameterTypes) =>
+            CreateConstructorDelegate(type, GetConstructorBySignature(type, parameterTypes));
+
+        public static DynamicMethod CreateDynamicConstructor(Type type) =>
+            CreateDynamicConstructor(type, GetSingleConstructor(type));
+
+        public static DynamicMethod CreateDynamicConstructor(Type type, Type[] parameterTypes) =>
+            CreateDynamicConstructor(type, GetConstructorBySignature(type, parameterTypes));
+
+        private static ConstructorInfo GetSingleConstructor(Type type)
         {
-            DynamicMethod dynamicCtor = CreateDynamicConstructor(type);
-            return dynamicCtor.Invoke(null, args);
+            ConstructorInfo[] constructors = type.GetConstructors();
+
+            if (constructors.Length != 1)
+            {
+                throw new NotSupportedException(
+                    $"Type {type.FullName} must have exactly one public constructor, found {constructors.Length}: choose one by passing its parameter types");
+            }
+
+            return constructors[0];
         }
 
-        public static Func<object[], object> CreateConstructorDelegate(Type type)
-        {
-            ConstructorInfo constructor =
-                type
-                    .GetConstructors()
-                    .First();
+        private static ConstructorInfo GetConstructorBySignature(Type type, Type[] parameterTypes) =>
+            type.GetConstructor(BindingFlags.Public | BindingFlags.Instance, null, parameterTypes, null)
+            ?? throw new NotSupportedException($"No public constructor of type {type.FullName} matches the parameter types ({string.Join(", ", parameterTypes.Select(x => x.Name))})");
 
+        private static Func<object[], object> CreateConstructorDelegate(Type type, ConstructorInfo constructor)
+        {
             ParameterInfo[] parameters = constructor.GetParameters();
 
             DynamicMethod dynamicMethod = new($"{type.FullName}_Create", typeof(object), [typeof(object[])], type, true);
@@ -96,13 +120,8 @@ namespace Hector.Reflection
             return (Func<object[], object>)dynamicMethod.CreateDelegate(typeof(Func<object[], object>));
         }
 
-        public static DynamicMethod CreateDynamicConstructor(Type type)
+        private static DynamicMethod CreateDynamicConstructor(Type type, ConstructorInfo constructor)
         {
-            ConstructorInfo constructor =
-                type
-                    .GetConstructors()
-                    .First();
-
             ParameterInfo[] parameters = constructor.GetParameters();
             Type[] argTypes = parameters.Select(x => x.ParameterType).ToArray();
 
@@ -111,20 +130,7 @@ namespace Hector.Reflection
 
             for (int i = 0; i < parameters.Length; ++i)
             {
-                var param = parameters[i];
-
-                if (param.ParameterType.IsNullableType())
-                {
-                    ilGenerator.Emit(OpCodes.Ldarga_S, i);
-                    var underlyingType = Nullable.GetUnderlyingType(param.ParameterType);
-                    var getValue = param.ParameterType.GetProperty("Value").GetGetMethod();
-                    ilGenerator.Emit(OpCodes.Call, getValue);
-                    ilGenerator.Emit(OpCodes.Newobj, param.ParameterType.GetConstructors().First());
-                }
-                else
-                {
-                    ilGenerator.Emit(OpCodes.Ldarg_S, i);
-                }
+                ilGenerator.Emit(OpCodes.Ldarg, (short)i);
             }
 
             ilGenerator.Emit(OpCodes.Newobj, constructor);

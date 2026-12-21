@@ -127,8 +127,7 @@ namespace Hector.Excel
 
             ColumnReader[] columnReaders = BuildColumnReaders(BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode));
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
-            Func<object[], object> typeConstructorDelegate = ObjectActivator.CreateConstructorDelegate(typeof(T));
-            object[] emptyConstructorArgs = [];
+            ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate(typeof(T));
 
             while (reader.Read())
             {
@@ -137,7 +136,7 @@ namespace Hector.Excel
                     continue;
                 }
 
-                T item = (T)typeConstructorDelegate(emptyConstructorArgs);
+                T item = (T)typeConstructorDelegate();
 
                 foreach (ColumnReader column in columnReaders)
                 {
