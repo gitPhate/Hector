@@ -3,6 +3,7 @@ using MailKit.Security;
 using MimeKit;
 using System;
 using System.Net.Mail;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Hector.Mail
@@ -22,40 +23,28 @@ namespace Hector.Mail
                 _ => throw new ArgumentOutOfRangeException(nameof(security), security, "Unknown SMTP security mode.")
             };
 
-        private async Task ConnectAndAuthenticateAsync(MailKit.Net.Smtp.SmtpClient smtpClient)
+        private async Task ConnectAndAuthenticateAsync(MailKit.Net.Smtp.SmtpClient smtpClient, CancellationToken cancellationToken)
         {
             await smtpClient
-                .ConnectAsync(_options.Host, _options.Port, ToSecureSocketOptions(_options.Security))
+                .ConnectAsync(_options.Host, _options.Port, ToSecureSocketOptions(_options.Security), cancellationToken)
                 .ConfigureAwait(false);
 
             if (_options.Authenticate)
             {
                 await smtpClient
-                    .AuthenticateAsync(_options.Username, _options.Password)
+                    .AuthenticateAsync(_options.Username, _options.Password, cancellationToken)
                     .ConfigureAwait(false);
             }
         }
 
-        public async Task SendMailAsync(MailModel mailModel)
+        public async Task SendMailAsync(MailModel mailModel, CancellationToken cancellationToken = default)
         {
             using MailKit.Net.Smtp.SmtpClient smtpClient = new();
-            await ConnectAndAuthenticateAsync(smtpClient).ConfigureAwait(false);
+            await ConnectAndAuthenticateAsync(smtpClient, cancellationToken).ConfigureAwait(false);
             using MailMessage mailMessage = mailModel.ToMailMessage(_options.Sender);
             using MimeMessage msg = MimeMessage.CreateFromMailMessage(mailMessage);
-            await smtpClient.SendAsync(msg).ConfigureAwait(false);
-            await smtpClient.DisconnectAsync(true).ConfigureAwait(false);
+            await smtpClient.SendAsync(msg, cancellationToken).ConfigureAwait(false);
+            await smtpClient.DisconnectAsync(true, cancellationToken).ConfigureAwait(false);
         }
-
-        public async Task SendMailAsync(bool containsHtml, string subject, string body, string? footer, string? sender, string[] toAddressList, string[]? ccAddressList = null, string[]? bccAddressList = null)
-        {
-            using MailModel model = new(containsHtml, sender ?? _options.Sender, subject, body, footer, toAddressList, ccAddressList, bccAddressList);
-            await SendMailAsync(model).ConfigureAwait(false);
-        }
-
-        public Task SendMailAsync(string subject, string body, string sender, string[] toAddressList, string[]? ccAddressList = null, string[]? bccAddressList = null) =>
-            SendMailAsync(false, subject, body, null, sender, toAddressList, ccAddressList, bccAddressList);
-
-        public Task SendMailAsync(string subject, string body, string[] toAddressList, string[]? ccAddressList = null, string[]? bccAddressList = null) =>
-            SendMailAsync(false, subject, body, null, null, toAddressList, ccAddressList, bccAddressList);
     }
 }
