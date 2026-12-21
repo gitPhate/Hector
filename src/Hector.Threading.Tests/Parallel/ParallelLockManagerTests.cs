@@ -1,0 +1,126 @@
+﻿using System;
+using System.Threading;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Hector.Threading.Parallel;
+
+namespace Hector.Threading.Tests.Parallel
+{
+    public class ParallelLockManagerTests
+    {
+        private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_ActionReturnsValue_ReturnsActionResult()
+        {
+            using ParallelLockManager<string> manager = new();
+
+            int result = await manager.ExecuteLockedCallAsync("key", () => Task.FromResult(42));
+
+            result.Should().Be(42);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_ConcurrentCallsOnSameKey_NeverOverlap()
+        {
+            using ParallelLockManager<string> manager = new();
+            ConcurrencyProbe probe = new();
+            TaskCompletionSource gate = NewGate();
+
+            Task[] calls = new Task[10];
+            for (int i = 0; i < calls.Length; i++)
+            {
+                calls[i] = manager.ExecuteLockedCallAsync("key", async () =>
+                {
+                    await probe.RunAsync(gate.Task);
+                    return 0;
+                });
+            }
+            gate.SetResult();
+            await Task.WhenAll(calls).WaitAsync(TestTimeout);
+
+            probe.Peak.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_KeyHeldByAnotherCall_DifferentKeyCompletes()
+        {
+            using ParallelLockManager<string> manager = new();
+            Holder holder = await Holder.StartAsync(manager, "A");
+
+            int result = await manager.ExecuteLockedCallAsync("B", () => Task.FromResult(7)).WaitAsync(TestTimeout);
+
+            result.Should().Be(7);
+            await holder.CompleteAsync();
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_ActionThrows_PropagatesExceptionAndNextCallAcquiresLock()
+        {
+            using ParallelLockManager<string> manager = new();
+
+            Func<Task> failing = () => manager.ExecuteLockedCallAsync<int>("key", () => throw new InvalidOperationException("boom"));
+            await failing.Should().ThrowAsync<InvalidOperationException>().WithMessage("boom");
+
+            int next = await manager.ExecuteLockedCallAsync("key", () => Task.FromResult(1)).WaitAsync(TestTimeout);
+            next.Should().Be(1);
+        }
+
+        private static TaskCompletionSource NewGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Tracks how many actions run at the same time.</summary>
+        private sealed class ConcurrencyProbe
+        {
+            private int _current;
+            private int _peak;
+
+            public int Peak => Volatile.Read(ref _peak);
+
+            public async Task RunAsync(Task gate)
+            {
+                int now = Interlocked.Increment(ref _current);
+                int seen;
+                while (now > (seen = Volatile.Read(ref _peak)))
+                {
+                    Interlocked.CompareExchange(ref _peak, now, seen);
+                }
+
+                try
+                {
+                    await gate;
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _current);
+                }
+            }
+        }
+
+        /// <summary>A call that holds a key until <see cref="CompleteAsync"/> is called.</summary>
+        private sealed class Holder
+        {
+            private readonly TaskCompletionSource _release = NewGate();
+            private Task<int> _call = Task.FromResult(0);
+
+            public static async Task<Holder> StartAsync(ParallelLockManager<string> manager, string key)
+            {
+                Holder holder = new();
+                TaskCompletionSource entered = NewGate();
+                holder._call = manager.ExecuteLockedCallAsync(key, async () =>
+                {
+                    entered.SetResult();
+                    await holder._release.Task;
+                    return 0;
+                });
+                await entered.Task.WaitAsync(TestTimeout);
+                return holder;
+            }
+
+            public async Task CompleteAsync()
+            {
+                _release.TrySetResult();
+                await _call.WaitAsync(TestTimeout);
+            }
+        }
+    }
+}
