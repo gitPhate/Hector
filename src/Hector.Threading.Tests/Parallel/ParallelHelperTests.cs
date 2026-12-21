@@ -166,5 +166,37 @@ namespace Hector.Threading.Tests.Parallel
 
             act.Should().Throw<ArgumentNullException>().WithParameterName("actionTask");
         }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-2)]
+        public void DoInParallelCollectingResultsAsync_FuncOverloadWithInvalidDegreeOfParallelism_ThrowsSynchronouslyWithoutInvokingFunction(int degreeOfParallelism)
+        {
+            bool invoked = false;
+
+            Action act = () => _ = ParallelHelper.DoInParallelCollectingResultsAsync(
+                [1, 2],
+                (a, ct) => { invoked = true; return Task.FromResult(new[] { a }); },
+                degreeOfParallelism);
+
+            act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("degreeOfParallelism");
+            invoked.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-2)]
+        public void DoInParallelCollectingResultsAsync_DictionaryOverloadWithInvalidDegreeOfParallelism_ThrowsSynchronouslyWithoutInvokingFunction(int degreeOfParallelism)
+        {
+            bool invoked = false;
+
+            Action act = () => _ = ParallelHelper.DoInParallelCollectingResultsAsync<int, int>(
+                [1, 2],
+                (a, dict, ct) => { invoked = true; return Task.CompletedTask; },
+                degreeOfParallelism);
+
+            act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("degreeOfParallelism");
+            invoked.Should().BeFalse();
+        }
     }
 }
