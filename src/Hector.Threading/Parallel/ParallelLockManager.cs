@@ -30,18 +30,35 @@ namespace Hector.Threading.Parallel
             }
         }
 
-        public Task<T> ExecuteLockedCallAsync<T>(TKey key, Func<Task<T>> action, int timeoutSeconds, CancellationToken ctoken = default) =>
-            ExecuteLockedCallAsync(key, action, timeoutSeconds.Seconds(), ctoken);
+        // timeoutSeconds has no infinite value: pass a null TimeSpan to the other overload. Zero tries once without waiting.
+        public Task<T> ExecuteLockedCallAsync<T>(TKey key, Func<Task<T>> action, int timeoutSeconds, CancellationToken ctoken = default)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(timeoutSeconds);
 
-        public async Task<T> ExecuteLockedCallAsync<T>(TKey key, Func<Task<T>> action, TimeSpan? timeout = null, CancellationToken ctoken = default)
+            return ExecuteLockedCallAsync(key, action, timeoutSeconds.Seconds(), ctoken);
+        }
+
+        // A null timeout or Timeout.InfiniteTimeSpan waits forever; TimeSpan.Zero tries once without waiting.
+        public Task<T> ExecuteLockedCallAsync<T>(TKey key, Func<Task<T>> action, TimeSpan? timeout = null, CancellationToken ctoken = default)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
+            TimeSpan wait = timeout ?? Timeout.InfiniteTimeSpan;
+            if (wait < TimeSpan.Zero && wait != Timeout.InfiniteTimeSpan)
+            {
+                throw new ArgumentOutOfRangeException(nameof(timeout), timeout, "The timeout must not be negative, except Timeout.InfiniteTimeSpan.");
+            }
+
+            return ExecuteLockedCallCoreAsync(key, action, wait, ctoken);
+        }
+
+        private async Task<T> ExecuteLockedCallCoreAsync<T>(TKey key, Func<Task<T>> action, TimeSpan timeout, CancellationToken ctoken)
+        {
             KeyLock keyLock = Enter(key);
 
             try
             {
-                if (!await keyLock.Semaphore.WaitAsync(timeout ?? TimeSpan.FromSeconds(30), ctoken).ConfigureAwait(false))
+                if (!await keyLock.Semaphore.WaitAsync(timeout, ctoken).ConfigureAwait(false))
                 {
                     throw new TimeoutException($"The lock for key '{key}' was not acquired within the timeout.");
                 }

@@ -314,6 +314,68 @@ namespace Hector.Threading.Tests.Parallel
             act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("maxConcurrencyPerKey");
         }
 
+        [Fact]
+        public async Task ExecuteLockedCallAsync_ZeroTimeoutOnHeldKey_ThrowsTimeoutExceptionAtOnce()
+        {
+            using ParallelLockManager<string> manager = new();
+            Holder holder = await Holder.StartAsync(manager, "key");
+            bool invoked = false;
+
+            Func<Task> act = () => manager.ExecuteLockedCallAsync("key", () => { invoked = true; return Task.FromResult(0); }, TimeSpan.Zero);
+
+            await act.Should().ThrowAsync<TimeoutException>();
+            invoked.Should().BeFalse();
+            await holder.CompleteAsync();
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_ZeroTimeoutOnFreeKey_RunsAction()
+        {
+            using ParallelLockManager<string> manager = new();
+
+            int result = await manager.ExecuteLockedCallAsync("key", () => Task.FromResult(5), TimeSpan.Zero);
+
+            result.Should().Be(5);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_InfiniteTimeoutOnHeldKey_WaitsForHolder()
+        {
+            using ParallelLockManager<string> manager = new();
+            Holder holder = await Holder.StartAsync(manager, "key");
+
+            Task<int> waiting = manager.ExecuteLockedCallAsync("key", () => Task.FromResult(9), Timeout.InfiniteTimeSpan);
+            await holder.CompleteAsync();
+
+            (await waiting.WaitAsync(TestTimeout)).Should().Be(9);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_NegativeTimeout_ThrowsArgumentOutOfRangeExceptionWithoutRunningAction()
+        {
+            using ParallelLockManager<string> manager = new();
+            bool invoked = false;
+
+            Func<Task> act = () => manager.ExecuteLockedCallAsync("key", () => { invoked = true; return Task.FromResult(0); }, TimeSpan.FromSeconds(-2));
+
+            await act.Should().ThrowAsync<ArgumentOutOfRangeException>().WithParameterName("timeout");
+            invoked.Should().BeFalse();
+            manager.TrackedKeyCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_NegativeTimeoutSeconds_ThrowsArgumentOutOfRangeExceptionWithoutRunningAction()
+        {
+            using ParallelLockManager<string> manager = new();
+            bool invoked = false;
+
+            Func<Task> act = () => manager.ExecuteLockedCallAsync("key", () => { invoked = true; return Task.FromResult(0); }, -1);
+
+            await act.Should().ThrowAsync<ArgumentOutOfRangeException>().WithParameterName("timeoutSeconds");
+            invoked.Should().BeFalse();
+            manager.TrackedKeyCount.Should().Be(0);
+        }
+
         private static TaskCompletionSource NewGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>Tracks how many actions run at the same time.</summary>
