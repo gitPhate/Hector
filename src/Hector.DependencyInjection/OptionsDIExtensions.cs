@@ -13,18 +13,26 @@ namespace Hector.DependencyInjection
 
         public static T? GetOption<T>(this IServiceProvider provider, string? sectionName = null) =>
             provider
-                .GetService<IConfiguration>()!
+                .GetRequiredService<IConfiguration>()
                 .GetOption<T>(sectionName);
 
-        public static T GetRequiredOption<T>(this IConfiguration configuration, string? sectionName = null) =>
-            configuration
-                .GetOption<T>(sectionName)
-                .GetNonNullOrThrow(sectionName.ToNullIfBlank() ?? typeof(T).Name);
+        public static T GetRequiredOption<T>(this IConfiguration configuration, string? sectionName = null)
+        {
+            string name = sectionName.ToNullIfBlank() ?? typeof(T).Name;
+            IConfigurationSection section = configuration.GetSection(name);
+
+            return section.Exists()
+                ? section.Get<T>().GetNonNullOrThrow(() => MissingSectionException(name))
+                : throw MissingSectionException(name);
+        }
 
         public static T GetRequiredOption<T>(this IServiceProvider provider, string? sectionName = null) =>
             provider
-                .GetOption<T>(sectionName)
-                .GetNonNullOrThrow(sectionName.ToNullIfBlank() ?? typeof(T).Name);
+                .GetRequiredService<IConfiguration>()
+                .GetRequiredOption<T>(sectionName);
+
+        private static InvalidOperationException MissingSectionException(string sectionName) =>
+            new($"Configuration section '{sectionName}' is missing or empty.");
 
         public static IServiceCollection AddSingletonOption<T>(this IServiceCollection services, string? sectionName = null) where T : class =>
             services.AddSingleton(provider => provider.GetRequiredOption<T>(sectionName));
@@ -33,7 +41,7 @@ namespace Hector.DependencyInjection
             where TService : class
             where TImplementation : class, TService =>
             services
-                .AddSingleton(provider => provider.GetRequiredOption<TImplementation>(sectionName));
+                .AddSingleton<TService>(provider => provider.GetRequiredOption<TImplementation>(sectionName));
 
     }
 }
