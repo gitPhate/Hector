@@ -1,281 +1,1289 @@
 ﻿using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Hector.Threading.Caching;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Hector.Threading.Tests.Caching
 {
     public class MemoryCacheTests
     {
-        [Fact]
-        public async Task GetOrCreateAsync_KeyNotPresent_AddsItemToCache()
+        private static readonly TimeSpan TimeToLive = TimeSpan.FromMinutes(1);
+        private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(10);
+
+        // The clock never reaches the interval in tests that do not exercise the sweep.
+        private static readonly TimeSpan NoSweep = TimeSpan.FromDays(1);
+
+        private static MemoryCache<string, int> NewCache(
+            FakeTimeProvider clock,
+            int capacity = 0,
+            bool throwIfCapacityExceeded = false,
+            CacheEvictionPolicy policy = CacheEvictionPolicy.LeastRecentlyUsed,
+            bool slidingExpiration = false,
+            TimeSpan? timeToLive = null,
+            TimeSpan? evictionInterval = null) =>
+            new(new MemoryCacheOptions(
+                Capacity: capacity,
+                TimeToLive: timeToLive ?? TimeToLive,
+                EvictionInterval: evictionInterval ?? NoSweep,
+                ThrowIfCapacityExceeded: throwIfCapacityExceeded,
+                SlidingExpiration: slidingExpiration,
+                EvictionPolicy: policy,
+                TimeProvider: clock));
+
+        private static ValueTask<int> Immediate(int value) => new(value);
+
+        private static async Task<Exception?> CatchAsync(Task task)
         {
-            // Arrange
-            MemoryCacheOptions options = new(Capacity: 10);
-            using MemoryCache<string, string> cache = new(options);
+            try
+            {
+                await task;
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex;
+            }
+        }
 
-            // Act
-            string value = await cache.GetOrCreateAsync("key1", _ => new("value1"));
+        // The sweep runs on the thread pool after the clock advances: wait for its outcome without sleeping.
+        // The timeout only guards against a hang when the sweep never removes the entry.
+        private static async Task WaitUntilAsync(Func<bool> condition)
+        {
+            using CancellationTokenSource guard = new(TimeSpan.FromSeconds(30));
 
-            // Assert
-            value.Should().Be("value1");
-            cache.TryGetValue("key1", out string? cachedValue).Should().BeTrue();
-            cachedValue.Should().Be("value1");
+            while (!condition())
+            {
+                guard.Token.ThrowIfCancellationRequested();
+                await Task.Yield();
+            }
+        }
+
+        // A factory that signals when it starts and runs until the test releases it.
+        private sealed class ControlledFactory(int value)
+        {
+            private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private int _calls;
+
+            public int Calls => Volatile.Read(ref _calls);
+            public Task Started => _started.Task;
+
+            public void Release() => _release.TrySetResult();
+
+            public async ValueTask<int> CreateAsync(CancellationToken cancellationToken)
+            {
+                Interlocked.Increment(ref _calls);
+                _started.TrySetResult();
+                await _release.Task.ConfigureAwait(false);
+                return value;
+            }
+
+            public async ValueTask<int> CreateHonouringTokenAsync(CancellationToken cancellationToken)
+            {
+                Interlocked.Increment(ref _calls);
+                _started.TrySetResult();
+                await _release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                return value;
+            }
+        }
+
+        #region GetOrCreateAsync
+
+        [Fact]
+        public async Task GetOrCreateAsync_MissingKey_CreatesAndCachesValue()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+
+            int value = await cache.GetOrCreateAsync("k", _ => Immediate(42));
+
+            value.Should().Be(42);
+            cache.TryGetValue("k", out int cached).Should().BeTrue();
+            cached.Should().Be(42);
         }
 
         [Fact]
-        public async Task GetOrCreateAsync_KeyExists_ReturnsExistingValue()
+        public async Task GetOrCreateAsync_LiveKey_ReturnsCachedValueWithoutInvokingFactory()
         {
-            // Arrange
-            MemoryCacheOptions options = new(Capacity: 10);
-            using MemoryCache<string, string> cache = new(options);
-            await cache.GetOrCreateAsync("key1", _ => new("value1"));
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.TryAdd("k", 1);
+            int calls = 0;
 
-            // Act
-            string value = await cache.GetOrCreateAsync("key1", _ => new("value2"));
+            int value = await cache.GetOrCreateAsync("k", _ => { calls++; return Immediate(2); });
 
-            // Assert
-            value.Should().Be("value1");
+            value.Should().Be(1);
+            calls.Should().Be(0);
         }
 
         [Fact]
-        public void TryGetValue_KeyDoesNotExist_ReturnsFalse()
+        public async Task GetOrCreateAsync_ConcurrentCallsOnSameKey_InvokesFactoryOnceAndSharesValue()
         {
-            // Arrange
-            MemoryCacheOptions options = new(Capacity: 10);
-            using MemoryCache<string, string> cache = new(options);
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(7);
 
-            // Act
-            bool result = cache.TryGetValue("key1", out string? value);
+            // Every call has joined the flight when the array is built: the factory has not been released yet.
+            Task<int>[] callers = Enumerable.Range(0, 10)
+                .Select(_ => cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask())
+                .ToArray();
+            await factory.Started;
+            factory.Release();
+            int[] values = await Task.WhenAll(callers);
 
-            // Assert
-            result.Should().BeFalse();
-            value.Should().BeNull();
+            values.Should().OnlyContain(x => x == 7).And.HaveCount(10);
+            factory.Calls.Should().Be(1);
         }
 
         [Fact]
-        public void TryAdd_KeyDoesNotExist_AddsItem()
+        public async Task GetOrCreateAsync_ConcurrentCallsOnManyKeysWhileSweepRuns_InvokesFactoryOncePerKeyWithoutErrors()
         {
-            // Arrange
-            MemoryCacheOptions options = new(Capacity: 10);
-            using MemoryCache<string, string> cache = new(options);
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, timeToLive: TimeSpan.FromHours(1), evictionInterval: SweepInterval);
+            ConcurrentDictionary<string, int> calls = new();
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            // Act
-            bool result = cache.TryAdd("key1", "value1");
+            ValueTask<int> Create(string key)
+            {
+                calls.AddOrUpdate(key, 1, (_, n) => n + 1);
+                return new ValueTask<int>(release.Task.ContinueWith(_ => int.Parse(key), TaskScheduler.Default));
+            }
 
-            // Assert
-            result.Should().BeTrue();
-            cache.TryGetValue("key1", out string? value).Should().BeTrue();
-            value.Should().Be("value1");
+            string[] keys = Enumerable.Range(0, 20).Select(x => x.ToString()).ToArray();
+            Task<int>[] callers = keys
+                .SelectMany(key => Enumerable.Range(0, 5).Select(_ => cache.GetOrCreateAsync(key, _ => Create(key)).AsTask()))
+                .ToArray();
+            for (int i = 0; i < 5; i++)
+            {
+                clock.Advance(SweepInterval);
+                await Task.Yield();
+            }
+
+            release.SetResult();
+            int[] values = await Task.WhenAll(callers);
+
+            values.Should().Equal(keys.SelectMany(key => Enumerable.Repeat(int.Parse(key), 5)));
+            calls.Values.Should().OnlyContain(x => x == 1).And.HaveCount(20);
         }
 
         [Fact]
-        public void TryAdd_CapacityExceededAndThrowEnabled_ThrowsIndexOutOfRangeException()
+        public async Task GetOrCreateAsync_CallerCancelsWhileFactoryRuns_CancelsWithoutWaitingAndOtherCallerStillGetsCachedValue()
         {
-            // Arrange
-            MemoryCacheOptions options = new(Capacity: 1, ThrowIfCapacityExceeded: true);
-            using MemoryCache<string, string> cache = new(options);
-            cache.TryAdd("key1", "value1");
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(5);
+            using CancellationTokenSource cts = new();
+            Task<int> cancelled = cache.GetOrCreateAsync("k", factory.CreateAsync, cts.Token).AsTask();
+            Task<int> other = cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask();
+            await factory.Started;
 
-            // Act
-            Action act = () => cache.TryAdd("key2", "value2");
+            cts.Cancel();
+            Exception? error = await CatchAsync(cancelled);
 
-            // Assert
-            act.Should().Throw<IndexOutOfRangeException>();
+            error.Should().BeAssignableTo<OperationCanceledException>();
+            other.IsCompleted.Should().BeFalse();
+            factory.Release();
+            (await other).Should().Be(5);
+            cache.TryGetValue("k", out int cached).Should().BeTrue();
+            cached.Should().Be(5);
+            factory.Calls.Should().Be(1);
         }
 
         [Fact]
-        public void TryRemove_KeyExists_RemovesItem()
+        public async Task GetOrCreateAsync_TokenCancelledBeforeCall_ThrowsAndNeverInvokesFactory()
         {
-            // Arrange
-            MemoryCacheOptions options = new(Capacity: 10);
-            using MemoryCache<string, string> cache = new(options);
-            cache.TryAdd("key1", "value1");
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            int calls = 0;
+            using CancellationTokenSource cts = new();
+            cts.Cancel();
 
-            // Act
-            bool result = cache.TryRemove("key1", out string? removedValue);
+            Func<Task> act = async () => await cache.GetOrCreateAsync("k", _ => { calls++; return Immediate(1); }, cts.Token);
 
-            // Assert
-            result.Should().BeTrue();
-            removedValue.Should().Be("value1");
-            cache.TryGetValue("key1", out _).Should().BeFalse();
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            calls.Should().Be(0);
         }
 
         [Fact]
-        public async Task GetOrCreateAsync_CapacityExceeded_EvictsOldestItem()
+        public async Task GetOrCreateAsync_ExpiredKey_InvokesFactoryAgainAndReturnsNewValue()
         {
-            // Arrange
-            MemoryCacheOptions options = new(Capacity: 2);
-            using MemoryCache<string, string> cache = new(options);
-            await cache.GetOrCreateAsync("key1", _ => new("value1"));
-            await cache.GetOrCreateAsync("key2", _ => new("value2"));
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            int calls = 0;
+            ValueTask<int> Create(CancellationToken _) => Immediate(++calls);
+            await cache.GetOrCreateAsync("k", Create);
 
-            // Act
-            await cache.GetOrCreateAsync("key3", _ => new("value3"));
+            clock.Advance(TimeToLive + TimeSpan.FromSeconds(1));
+            int value = await cache.GetOrCreateAsync("k", Create);
 
-            // Assert
-            cache.TryGetValue("key1", out _).Should().BeFalse();
-            cache.TryGetValue("key2", out _).Should().BeTrue();
-            cache.TryGetValue("key3", out _).Should().BeTrue();
+            value.Should().Be(2);
+            calls.Should().Be(2);
         }
 
         [Fact]
-        public async Task TryGetValue_TimeToLiveExceeded_ReturnsFalse()
+        public async Task GetOrCreateAsync_FactoryFailsWithConcurrentWaiters_EveryWaiterGetsItsOwnWrapperAroundTheSameException()
         {
-            // Arrange
-            MemoryCacheOptions options = new(TimeToLive: TimeSpan.FromMilliseconds(300));
-            using MemoryCache<string, string> cache = new(options);
-            await cache.GetOrCreateAsync("key1", _ => new("value1"));
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            InvalidOperationException failure = new("boom");
+            async ValueTask<int> Fail(CancellationToken _)
+            {
+                await release.Task;
+                throw failure;
+            }
 
-            // Act
-            await Task.Delay(500);
-            bool result = cache.TryGetValue("key1", out _);
+            Task<int>[] callers = Enumerable.Range(0, 5)
+                .Select(_ => cache.GetOrCreateAsync("k", Fail).AsTask())
+                .ToArray();
+            release.SetResult();
+            Exception?[] errors = await Task.WhenAll(callers.Select(CatchAsync));
 
-            // Assert
-            result.Should().BeFalse();
+            errors.Should().AllBeOfType<CacheFactoryException>();
+            errors.Distinct().Should().HaveCount(5);
+            errors.Select(x => x!.InnerException).Should().OnlyContain(x => ReferenceEquals(x, failure));
         }
 
         [Fact]
-        public async Task GetOrCreateAsync_TimeToLiveExceeded_RecreatesItem()
+        public async Task GetOrCreateAsync_FactoryFails_DoesNotCacheTheFailureAndNextCallInvokesFactoryAgain()
         {
-            // Arrange
-            MemoryCacheOptions options = new(TimeToLive: TimeSpan.FromMilliseconds(300));
-            using MemoryCache<string, string> cache = new(options);
-            Func<CancellationToken, ValueTask<string>> valueFactory = _ => new("value1");
-            await cache.GetOrCreateAsync("key1", valueFactory);
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            int calls = 0;
+            ValueTask<int> FailThenSucceed(CancellationToken _) =>
+                ++calls == 1 ? throw new InvalidOperationException("boom") : Immediate(9);
+            Exception? first = await CatchAsync(cache.GetOrCreateAsync("k", FailThenSucceed).AsTask());
 
-            // Act
-            await Task.Delay(500);
-            await cache.GetOrCreateAsync("key1", valueFactory);
-            bool result = cache.TryGetValue("key1", out _);
+            int value = await cache.GetOrCreateAsync("k", FailThenSucceed);
 
-            // Assert
-            result.Should().BeTrue();
+            first.Should().BeOfType<CacheFactoryException>();
+            value.Should().Be(9);
+            calls.Should().Be(2);
         }
 
         [Fact]
-        public async Task TryGetValue_SlidingExpirationAndAccess_ResetsExpiration()
+        public async Task GetOrCreateAsync_FactoryThrowsSynchronously_WrapsTheExceptionAndNextCallInvokesFactoryAgain()
         {
-            int ttlMilliseconds = 300;
-            int halfTTL = ttlMilliseconds / 2;
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            int calls = 0;
+            InvalidOperationException failure = new("boom");
+            Func<CancellationToken, ValueTask<int>> throwing = _ => { calls++; throw failure; };
 
-            // Arrange
-            using MemoryCache<string, int> cache = new(new(
-                TimeToLive: TimeSpan.FromMilliseconds(ttlMilliseconds),
-                SlidingExpiration: true
-            ));
+            Exception? first = await CatchAsync(cache.GetOrCreateAsync("k", throwing).AsTask());
+            Exception? second = await CatchAsync(cache.GetOrCreateAsync("k", throwing).AsTask());
 
-            string key = "test";
-            await cache.GetOrCreateAsync(key, _ => new(42));
-            await Task.Delay(halfTTL); // Half of TTL
-
-            // Act
-            bool firstAccess = cache.TryGetValue(key, out int _);
-            await Task.Delay(halfTTL); // Another half
-            bool secondAccess = cache.TryGetValue(key, out int _);
-
-            await Task.Delay(ttlMilliseconds); // Whole TTL
-
-            bool thirdAccess = cache.TryGetValue(key, out int _);
-
-            // Assert
-            firstAccess.Should().BeTrue();
-            secondAccess.Should().BeTrue();
-            thirdAccess.Should().BeFalse();
+            first.Should().BeOfType<CacheFactoryException>().Which.InnerException.Should().BeSameAs(failure);
+            second.Should().BeOfType<CacheFactoryException>();
+            calls.Should().Be(2);
         }
 
         [Fact]
-        public async Task ClearAsync_ItemsPresent_RemovesAllItems()
+        public async Task GetOrCreateAsync_FactoryThrowsOperationCanceled_ThrowsItUnwrapped()
         {
-            using MemoryCache<string, int> cache = new();
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
 
-            // Arrange
-            await cache.GetOrCreateAsync("key1", _ => new(1));
-            await cache.GetOrCreateAsync("key2", _ => new(1));
+            Func<Task> act = async () => await cache.GetOrCreateAsync("k", _ => throw new OperationCanceledException());
 
-            // Act
-            await cache.ClearAsync();
+            await act.Should().ThrowAsync<OperationCanceledException>();
+        }
 
-            // Assert
+        [Fact]
+        public async Task GetOrCreateAsync_FactoryBlocksSynchronously_SecondCallOnSameKeyReturnsPendingTaskWithoutBlocking()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            using ManualResetEventSlim unblock = new();
+            TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ValueTask<int> Blocking(CancellationToken _)
+            {
+                started.SetResult();
+                unblock.Wait();
+                return Immediate(3);
+            }
+
+            ValueTask<int> first = cache.GetOrCreateAsync("k", Blocking);
+            await started.Task;
+            ValueTask<int> second = cache.GetOrCreateAsync("k", Blocking);
+
+            first.IsCompleted.Should().BeFalse();
+            second.IsCompleted.Should().BeFalse();
+            unblock.Set();
+            (await first).Should().Be(3);
+            (await second).Should().Be(3);
+        }
+
+        [Fact]
+        public async Task GetOrCreateAsync_KeyRemovedAndAddedWhileFactoryRuns_WaitersGetFactoryValueAndCacheKeepsAddedValue()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            cache.TryRemove("k", out _);
+            cache.TryAdd("k", 99).Should().BeTrue();
+            factory.Release();
+
+            (await waiter).Should().Be(1);
+            cache.TryGetValue("k", out int cached).Should().BeTrue();
+            cached.Should().Be(99);
+        }
+
+        #endregion
+
+        #region TryGetValue
+
+        [Fact]
+        public void TryGetValue_MissingKey_ReturnsFalseAndDefault()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+
+            bool found = cache.TryGetValue("k", out int value);
+
+            found.Should().BeFalse();
+            value.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task TryGetValue_ConcurrentReadsAndUpdatesOnLiveKey_EveryReadFindsTheKey()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.TryAdd("k", 0);
+            int misses = 0;
+
+            Task[] readers = Enumerable.Range(0, 4)
+                .Select(_ => Task.Run(() =>
+                {
+                    for (int i = 0; i < 2000; i++)
+                    {
+                        if (!cache.TryGetValue("k", out _))
+                        {
+                            Interlocked.Increment(ref misses);
+                        }
+                    }
+                }))
+                .ToArray();
+            Task writer = Task.Run(() =>
+            {
+                for (int i = 0; i < 2000; i++)
+                {
+                    cache.TryUpdate("k", i);
+                }
+            });
+            await Task.WhenAll(readers.Append(writer));
+
+            misses.Should().Be(0);
+        }
+
+        #endregion
+
+        #region TryAdd
+
+        [Fact]
+        public void TryAdd_MissingKey_AddsValue()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+
+            bool added = cache.TryAdd("k", 1);
+
+            added.Should().BeTrue();
+            cache.TryGetValue("k", out int value).Should().BeTrue();
+            value.Should().Be(1);
+        }
+
+        [Fact]
+        public void TryAdd_PresentKey_ReturnsFalseAndKeepsOldValue()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.TryAdd("k", 1);
+
+            bool added = cache.TryAdd("k", 2);
+
+            added.Should().BeFalse();
+            cache.TryGetValue("k", out int value).Should().BeTrue();
+            value.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task TryAdd_KeyWithRunningFactory_ReturnsFalseAndLeavesFactoryAlone()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            bool added = cache.TryAdd("k", 99);
+            factory.Release();
+
+            added.Should().BeFalse();
+            (await waiter).Should().Be(1);
+            cache.TryGetValue("k", out int cached).Should().BeTrue();
+            cached.Should().Be(1);
+        }
+
+        #endregion
+
+        #region TryRemove
+
+        [Fact]
+        public void TryRemove_PresentKey_ReturnsValueAndRemovesKey()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.TryAdd("k", 1);
+
+            bool removed = cache.TryRemove("k", out int value);
+
+            removed.Should().BeTrue();
+            value.Should().Be(1);
+            cache.ContainsKey("k").Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryRemove_MissingKey_ReturnsFalse()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+
+            bool removed = cache.TryRemove("k", out int value);
+
+            removed.Should().BeFalse();
+            value.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task TryRemove_KeyWithRunningFactory_ReturnsFalseWaitersGetValueAndCacheStaysEmpty()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            bool removed = cache.TryRemove("k", out _);
+            factory.Release();
+
+            removed.Should().BeFalse();
+            (await waiter).Should().Be(1);
+            cache.Count.Should().Be(0);
+            cache.TryGetValue("k", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task GetOrCreateAsync_AfterTryRemoveOnRunningKey_InvokesFactoryAgain()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory detached = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", detached.CreateAsync).AsTask();
+            await detached.Started;
+            cache.TryRemove("k", out _);
+            int calls = 0;
+
+            int value = await cache.GetOrCreateAsync("k", _ => { calls++; return Immediate(2); });
+            detached.Release();
+            await waiter;
+
+            value.Should().Be(2);
+            calls.Should().Be(1);
+            cache.TryGetValue("k", out int cached).Should().BeTrue();
+            cached.Should().Be(2);
+        }
+
+        #endregion
+
+        #region TryUpdate
+
+        [Fact]
+        public void TryUpdate_LiveKey_ReplacesValue()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.TryAdd("k", 1);
+
+            bool updated = cache.TryUpdate("k", 2);
+
+            updated.Should().BeTrue();
+            cache.TryGetValue("k", out int value).Should().BeTrue();
+            value.Should().Be(2);
+        }
+
+        [Fact]
+        public void TryUpdate_MissingKey_ReturnsFalseAndAddsNothing()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+
+            bool updated = cache.TryUpdate("k", 2);
+
+            updated.Should().BeFalse();
             cache.Count.Should().Be(0);
         }
 
         [Fact]
-        public void ContainsKey_KeyExistsAndMissing_ReturnsExpectedResult()
+        public void TryUpdate_ExpiredKey_ReturnsFalse()
         {
-            // Arrange
-            MemoryCacheOptions options = new(Capacity: 10);
-            using MemoryCache<string, string> cache = new(options);
-            cache.TryAdd("key1", "value1");
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            cache.TryAdd("k", 1);
+            clock.Advance(TimeToLive + TimeSpan.FromSeconds(1));
 
-            // Act
-            bool result = cache.ContainsKey("key1");
-            bool result2 = cache.ContainsKey("key2");
+            bool updated = cache.TryUpdate("k", 2);
 
-            // Assert
-            result.Should().BeTrue();
-            result2.Should().BeFalse();
+            updated.Should().BeFalse();
+            cache.TryGetValue("k", out _).Should().BeFalse();
         }
 
         [Fact]
-        public void TryUpdate_KeyExists_UpdatesValue()
+        public async Task TryUpdate_KeyWithRunningFactory_ReturnsFalse()
         {
-            // Arrange
-            MemoryCacheOptions options = new(Capacity: 10);
-            using MemoryCache<string, string> cache = new(options);
-            cache.TryAdd("key1", "value1");
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask();
+            await factory.Started;
 
-            // Act
-            bool result = cache.TryUpdate("key1", "updatedValue");
-            bool result2 = cache.TryUpdate("key2", "updatedValue");
+            bool updated = cache.TryUpdate("k", 2);
+            factory.Release();
 
-            // Assert
-            result.Should().BeTrue();
-            cache.TryGetValue("key1", out string? value).Should().BeTrue();
-            value.Should().Be("updatedValue");
-            result2.Should().BeFalse();
+            updated.Should().BeFalse();
+            (await waiter).Should().Be(1);
         }
 
         [Fact]
-        public async Task TryUpdate_KeyExpired_ReturnsFalse()
+        public void TryUpdate_ValueType_GivesTheNewValueAFullTimeToLiveFromTheUpdate()
         {
-            // Arrange
-            MemoryCacheOptions options = new(TimeToLive: TimeSpan.FromMilliseconds(100));
-            using MemoryCache<string, string> cache = new(options);
-            await cache.GetOrCreateAsync("key1", _ => new("value1"));
-            await Task.Delay(200);
-
-            // Act
-            bool result = cache.TryUpdate("key1", "updatedValue");
-
-            // Assert
-            result.Should().BeFalse();
+            AssertUpdateStartsNewTimeToLive(1, 2);
         }
 
         [Fact]
-        public async Task GetOrCreateAsync_ConcurrentCalls_InvokesFactoryOnce()
+        public void TryUpdate_ReferenceType_GivesTheNewValueAFullTimeToLiveFromTheUpdate()
         {
-            // Arrange
-            using MemoryCache<int, int> cache = new();
-            int counter = 0;
+            AssertUpdateStartsNewTimeToLive(new object(), new object());
+        }
 
-            //Act
-            List<Task> tasks = [];
-            for(int i = 0; i < 1000; ++i)
+        private static void AssertUpdateStartsNewTimeToLive<T>(T original, T replacement)
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, T> cache = new(new MemoryCacheOptions(TimeToLive: TimeToLive, EvictionInterval: NoSweep, TimeProvider: clock));
+            TimeSpan epsilon = TimeSpan.FromSeconds(1);
+            cache.TryAdd("k", original);
+            clock.Advance(TimeToLive - epsilon);
+
+            cache.TryUpdate("k", replacement).Should().BeTrue();
+            clock.Advance(TimeToLive - epsilon);
+
+            cache.TryGetValue("k", out T? stillLive).Should().BeTrue();
+            stillLive.Should().Be(replacement);
+            clock.Advance(2 * epsilon);
+            cache.TryGetValue("k", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryUpdate_OldestCreatedPolicy_KeepsTheOriginalPlaceForEviction()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 2, policy: CacheEvictionPolicy.OldestCreated);
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryAdd("B", 2);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryUpdate("A", 10);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+
+            cache.TryAdd("C", 3);
+
+            cache.Keys.Should().BeEquivalentTo(["B", "C"]);
+        }
+
+        #endregion
+
+        #region Expiration
+
+        [Fact]
+        public void TryGetValue_AbsoluteExpirationAfterTimeToLive_ReturnsFalse()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            cache.TryAdd("k", 1);
+
+            clock.Advance(TimeToLive + TimeSpan.FromSeconds(1));
+
+            cache.TryGetValue("k", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryGetValue_AbsoluteExpirationWithReads_ReadsDoNotExtendTheLifetime()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            cache.TryAdd("k", 1);
+            clock.Advance(TimeToLive - TimeSpan.FromSeconds(1));
+            cache.TryGetValue("k", out _).Should().BeTrue();
+
+            clock.Advance(TimeSpan.FromSeconds(2));
+
+            cache.TryGetValue("k", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryGetValue_SlidingExpirationWithReads_EachReadPushesTheExpiryForward()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, slidingExpiration: true);
+            cache.TryAdd("k", 1);
+
+            for (int i = 0; i < 3; i++)
             {
-                tasks.Add(cache.GetOrCreateAsync(1, c =>
-                {
-                    Interlocked.Increment(ref counter);
-                    return new(1);
-                }).AsTask());
+                clock.Advance(TimeToLive - TimeSpan.FromSeconds(1));
+                cache.TryGetValue("k", out _).Should().BeTrue();
+            }
+        }
+
+        [Fact]
+        public void TryGetValue_SlidingExpirationWithoutReads_ReturnsFalseAfterTimeToLive()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, slidingExpiration: true);
+            cache.TryAdd("k", 1);
+            clock.Advance(TimeToLive - TimeSpan.FromSeconds(1));
+            cache.TryGetValue("k", out _).Should().BeTrue();
+
+            clock.Advance(TimeToLive + TimeSpan.FromSeconds(1));
+
+            cache.TryGetValue("k", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task Sweep_ExpiredEntryNeverRead_IsRemovedWithinOneEvictionInterval()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, evictionInterval: SweepInterval);
+            cache.TryAdd("k", 1);
+
+            clock.Advance(TimeToLive + SweepInterval);
+            await WaitUntilAsync(() => cache.Count == 0);
+
+            cache.ContainsKey("k").Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task Sweep_EntryReadBeforeExpiringAndNotReadAgain_IsRemoved()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, slidingExpiration: true, evictionInterval: SweepInterval);
+            cache.TryAdd("k", 1);
+            clock.Advance(TimeSpan.FromSeconds(30));
+            cache.TryGetValue("k", out _).Should().BeTrue();
+
+            clock.Advance(TimeToLive + SweepInterval);
+            await WaitUntilAsync(() => cache.Count == 0);
+
+            cache.ContainsKey("k").Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task Sweep_LiveEntry_SurvivesWhileExpiredOneIsRemoved()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, evictionInterval: SweepInterval);
+            cache.TryAdd("expired", 1);
+            clock.Advance(TimeSpan.FromSeconds(40));
+            cache.TryAdd("live", 2);
+
+            clock.Advance(TimeSpan.FromSeconds(30));
+            await WaitUntilAsync(() => cache.Count == 1);
+
+            cache.Keys.Should().Equal("live");
+            cache.TryGetValue("live", out int value).Should().BeTrue();
+            value.Should().Be(2);
+        }
+
+        [Fact]
+        public void Count_ExpiredEntryBeforeSweep_StillIncludesIt()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            cache.TryAdd("k", 1);
+
+            clock.Advance(TimeToLive + TimeSpan.FromSeconds(1));
+
+            cache.Count.Should().Be(1);
+        }
+
+        [Fact]
+        public void Constructor_InfiniteTimeToLive_EntryNeverExpires()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, timeToLive: Timeout.InfiniteTimeSpan);
+            cache.TryAdd("k", 1);
+
+            clock.Advance(TimeSpan.FromDays(3650));
+
+            cache.TryGetValue("k", out int value).Should().BeTrue();
+            value.Should().Be(1);
+            cache.Count.Should().Be(1);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-2)]
+        [InlineData(-60000)]
+        public void Constructor_NonPositiveTimeToLive_ThrowsArgumentOutOfRange(int milliseconds)
+        {
+            MemoryCacheOptions options = new(TimeToLive: TimeSpan.FromMilliseconds(milliseconds));
+
+            Action act = () => new MemoryCache<string, int>(options).Dispose();
+
+            act.Should().Throw<ArgumentOutOfRangeException>();
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        [InlineData(-60000)]
+        public void Constructor_NonPositiveEvictionInterval_ThrowsArgumentOutOfRange(int milliseconds)
+        {
+            MemoryCacheOptions options = new(EvictionInterval: TimeSpan.FromMilliseconds(milliseconds));
+
+            Action act = () => new MemoryCache<string, int>(options).Dispose();
+
+            act.Should().Throw<ArgumentOutOfRangeException>();
+        }
+
+        #endregion
+
+        #region Views
+
+        [Fact]
+        public void ContainsKey_PresentKey_ReturnsTrue()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.TryAdd("k", 1);
+
+            cache.ContainsKey("k").Should().BeTrue();
+        }
+
+        [Fact]
+        public void ContainsKey_MissingKey_ReturnsFalse()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+
+            cache.ContainsKey("k").Should().BeFalse();
+        }
+
+        [Fact]
+        public void ContainsKey_ExpiredKeyBeforeSweep_ReturnsFalse()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            cache.TryAdd("k", 1);
+
+            clock.Advance(TimeToLive + TimeSpan.FromSeconds(1));
+
+            cache.ContainsKey("k").Should().BeFalse();
+        }
+
+        [Fact]
+        public void Keys_ExpiredKeyBeforeSweep_LeavesItOut()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            cache.TryAdd("old", 1);
+            clock.Advance(TimeSpan.FromSeconds(40));
+            cache.TryAdd("new", 2);
+
+            clock.Advance(TimeSpan.FromSeconds(30));
+
+            cache.Keys.Should().Equal("new");
+        }
+
+        [Fact]
+        public void Values_ExpiredValueBeforeSweep_LeavesItOut()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            cache.TryAdd("old", 1);
+            clock.Advance(TimeSpan.FromSeconds(40));
+            cache.TryAdd("new", 2);
+
+            clock.Advance(TimeSpan.FromSeconds(30));
+
+            cache.Values.Should().Equal(2);
+        }
+
+        [Fact]
+        public async Task Views_KeyWithRunningFactory_IsAbsentFromEveryView()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            bool contains = cache.ContainsKey("k");
+            int count = cache.Count;
+            string[] keys = cache.Keys;
+            int[] values = cache.Values;
+            bool found = cache.TryGetValue("k", out _);
+            factory.Release();
+            await waiter;
+
+            contains.Should().BeFalse();
+            count.Should().Be(0);
+            keys.Should().BeEmpty();
+            values.Should().BeEmpty();
+            found.Should().BeFalse();
+        }
+
+        #endregion
+
+        #region Clear
+
+        [Fact]
+        public void Clear_CacheWithEntries_RemovesEveryEntry()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.TryAdd("a", 1);
+            cache.TryAdd("b", 2);
+
+            cache.Clear();
+
+            cache.Count.Should().Be(0);
+            cache.TryGetValue("a", out _).Should().BeFalse();
+            cache.TryGetValue("b", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task Clear_FactoryRunning_CompletesItsWaitersAndDoesNotCacheTheValue()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            cache.Clear();
+            factory.Release();
+
+            (await waiter).Should().Be(1);
+            cache.Count.Should().Be(0);
+            cache.TryGetValue("k", out _).Should().BeFalse();
+        }
+
+        #endregion
+
+        #region Capacity
+
+        [Fact]
+        public void TryAdd_ZeroCapacityWithThrowIfCapacityExceeded_AcceptsAnyNumberOfEntries()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider(), capacity: 0, throwIfCapacityExceeded: true);
+
+            for (int i = 0; i < 100; i++)
+            {
+                cache.TryAdd(i.ToString(), i).Should().BeTrue();
             }
 
-            await Task.WhenAll(tasks);
-
-            // Assert
-            counter.Should().Be(1);
+            cache.Count.Should().Be(100);
         }
+
+        [Fact]
+        public async Task GetOrCreateAsync_ZeroCapacityWithThrowIfCapacityExceeded_CreatesTheValue()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider(), capacity: 0, throwIfCapacityExceeded: true);
+
+            int value = await cache.GetOrCreateAsync("k", _ => Immediate(1));
+
+            value.Should().Be(1);
+        }
+
+        [Fact]
+        public void Constructor_NegativeCapacity_ThrowsArgumentOutOfRange()
+        {
+            MemoryCacheOptions options = new(Capacity: -1);
+
+            Action act = () => new MemoryCache<string, int>(options).Dispose();
+
+            act.Should().Throw<ArgumentOutOfRangeException>();
+        }
+
+        [Fact]
+        public void TryAdd_FullCacheWithThrowIfCapacityExceeded_ThrowsInvalidOperationAndKeepsEntries()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider(), capacity: 2, throwIfCapacityExceeded: true);
+            cache.TryAdd("A", 1);
+            cache.TryAdd("B", 2);
+
+            Action act = () => cache.TryAdd("C", 3);
+
+            act.Should().Throw<InvalidOperationException>();
+            cache.Keys.Should().BeEquivalentTo(["A", "B"]);
+        }
+
+        [Fact]
+        public async Task GetOrCreateAsync_FullCacheWithThrowIfCapacityExceeded_ThrowsInvalidOperationWithoutInvokingFactory()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider(), capacity: 1, throwIfCapacityExceeded: true);
+            cache.TryAdd("A", 1);
+            int calls = 0;
+
+            Func<Task> act = async () => await cache.GetOrCreateAsync("B", _ => { calls++; return Immediate(2); });
+
+            await act.Should().ThrowAsync<InvalidOperationException>();
+            calls.Should().Be(0);
+        }
+
+        [Fact]
+        public void TryAdd_FullCacheWithThrowIfCapacityExceededAndExistingKey_ReturnsFalseWithoutThrowing()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider(), capacity: 1, throwIfCapacityExceeded: true);
+            cache.TryAdd("A", 1);
+
+            bool added = cache.TryAdd("A", 2);
+
+            added.Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryAdd_FullCacheWithOnlyExpiredEntriesAndThrowIfCapacityExceeded_AddsTheValue()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 1, throwIfCapacityExceeded: true);
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeToLive + TimeSpan.FromSeconds(1));
+
+            bool added = cache.TryAdd("B", 2);
+
+            added.Should().BeTrue();
+            cache.Keys.Should().Equal("B");
+        }
+
+        [Fact]
+        public async Task GetOrCreateAsync_CacheFillsWhileFactoryRunsWithThrowIfCapacityExceeded_EveryWaiterGetsInvalidOperationAndValueIsDiscarded()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider(), capacity: 1, throwIfCapacityExceeded: true);
+            ControlledFactory factory = new(1);
+            Task<int>[] waiters = Enumerable.Range(0, 3)
+                .Select(_ => cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask())
+                .ToArray();
+            await factory.Started;
+            cache.TryAdd("A", 10).Should().BeTrue();
+
+            factory.Release();
+            Exception?[] errors = await Task.WhenAll(waiters.Select(CatchAsync));
+
+            errors.Should().AllBeOfType<InvalidOperationException>();
+            cache.Keys.Should().Equal("A");
+        }
+
+        [Fact]
+        public void TryAdd_ConcurrentAddsWithThrowIfCapacityExceeded_NeverExceedCapacity()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider(), capacity: 5, throwIfCapacityExceeded: true);
+
+            System.Threading.Tasks.Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+            {
+                try
+                {
+                    cache.TryAdd(i.ToString(), i);
+                }
+                catch (InvalidOperationException)
+                {
+                    // Expected once the cache is full.
+                }
+            });
+
+            cache.Count.Should().Be(5);
+        }
+
+        [Fact]
+        public void TryAdd_ConcurrentAddsWithEviction_NeverExceedCapacity()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider(), capacity: 5);
+
+            System.Threading.Tasks.Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => cache.TryAdd(i.ToString(), i));
+
+            cache.Count.Should().Be(5);
+        }
+
+        [Fact]
+        public void TryAdd_LeastRecentlyUsedPolicy_EvictsTheEntryNotReadForLongest()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 2, policy: CacheEvictionPolicy.LeastRecentlyUsed);
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryAdd("B", 2);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryGetValue("A", out _);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+
+            cache.TryAdd("C", 3);
+
+            cache.Keys.Should().BeEquivalentTo(["A", "C"]);
+        }
+
+        [Fact]
+        public async Task GetOrCreateAsync_LeastRecentlyUsedPolicy_EvictsTheEntryNotReadForLongest()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 2, policy: CacheEvictionPolicy.LeastRecentlyUsed);
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryAdd("B", 2);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryGetValue("A", out _);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+
+            await cache.GetOrCreateAsync("C", _ => Immediate(3));
+
+            cache.Keys.Should().BeEquivalentTo(["A", "C"]);
+        }
+
+        [Fact]
+        public void TryAdd_OldestCreatedPolicy_EvictsTheFirstEntryAddedEvenIfRecentlyRead()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 2, policy: CacheEvictionPolicy.OldestCreated);
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryAdd("B", 2);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryGetValue("A", out _);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+
+            cache.TryAdd("C", 3);
+
+            cache.Keys.Should().BeEquivalentTo(["B", "C"]);
+        }
+
+        [Fact]
+        public async Task GetOrCreateAsync_OldestCreatedPolicy_EvictsTheFirstEntryAddedEvenIfRecentlyRead()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 2, policy: CacheEvictionPolicy.OldestCreated);
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryAdd("B", 2);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryGetValue("A", out _);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+
+            await cache.GetOrCreateAsync("C", _ => Immediate(3));
+
+            cache.Keys.Should().BeEquivalentTo(["B", "C"]);
+        }
+
+        [Fact]
+        public void TryAdd_OldestCreatedPolicyAfterRemoveAndReAdd_EvictsTheOldestNotTheReAddedKey()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 2, policy: CacheEvictionPolicy.OldestCreated);
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryAdd("B", 2);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryRemove("A", out _);
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+
+            cache.TryAdd("C", 3);
+
+            cache.Keys.Should().BeEquivalentTo(["A", "C"]);
+        }
+
+        [Fact]
+        public async Task TryAdd_FactoryRunning_DoesNotCountTheRunningFactoryTowardCapacity()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider(), capacity: 2, throwIfCapacityExceeded: true);
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("running", factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            bool addedA = cache.TryAdd("A", 1);
+            bool addedB = cache.TryAdd("B", 2);
+            factory.Release();
+            await CatchAsync(waiter);
+
+            addedA.Should().BeTrue();
+            addedB.Should().BeTrue();
+            cache.Count.Should().Be(2);
+        }
+
+        [Fact]
+        public async Task TryAdd_FactoryRunningAndCacheFull_EvictsAnEntryAndLeavesTheRunningFactoryAlone()
+        {
+            FakeTimeProvider clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 1, policy: CacheEvictionPolicy.LeastRecentlyUsed);
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("running", factory.CreateAsync).AsTask();
+            await factory.Started;
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+
+            cache.TryAdd("B", 2);
+            factory.Release();
+
+            (await waiter).Should().Be(1);
+            cache.Keys.Should().Equal("running");
+        }
+
+        #endregion
+
+        #region Dispose
+
+        [Fact]
+        public async Task Dispose_WaiterOnFactoryHonouringTheToken_CompletesWithOperationCanceled()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", factory.CreateHonouringTokenAsync).AsTask();
+            await factory.Started;
+
+            cache.Dispose();
+            Exception? error = await CatchAsync(waiter);
+
+            error.Should().BeAssignableTo<OperationCanceledException>();
+        }
+
+        [Fact]
+        public async Task Dispose_WaiterOnFactoryIgnoringTheToken_GetsTheValue()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            cache.Dispose();
+            factory.Release();
+
+            (await waiter).Should().Be(1);
+        }
+
+        [Fact]
+        public async Task Dispose_FactoryStillRunning_ReturnsWithoutWaitingForIt()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync("k", factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            cache.Dispose();
+
+            waiter.IsCompleted.Should().BeFalse();
+            factory.Release();
+            await waiter;
+        }
+
+        [Fact]
+        public void Dispose_CalledTwice_DoesNotThrow()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Action act = cache.Dispose;
+
+            act.Should().NotThrow();
+        }
+
+        [Fact]
+        public async Task GetOrCreateAsync_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Func<Task> act = async () => await cache.GetOrCreateAsync("k", _ => Immediate(1));
+
+            await act.Should().ThrowAsync<ObjectDisposedException>();
+        }
+
+        [Fact]
+        public void TryGetValue_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Action act = () => cache.TryGetValue("k", out _);
+
+            act.Should().Throw<ObjectDisposedException>();
+        }
+
+        [Fact]
+        public void TryAdd_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Action act = () => cache.TryAdd("k", 1);
+
+            act.Should().Throw<ObjectDisposedException>();
+        }
+
+        [Fact]
+        public void Count_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Func<int> act = () => cache.Count;
+
+            act.Should().Throw<ObjectDisposedException>();
+        }
+
+        [Fact]
+        public void TryUpdate_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Action act = () => cache.TryUpdate("k", 1);
+
+            act.Should().Throw<ObjectDisposedException>();
+        }
+
+        [Fact]
+        public void TryRemove_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Action act = () => cache.TryRemove("k", out _);
+
+            act.Should().Throw<ObjectDisposedException>();
+        }
+
+        [Fact]
+        public void ContainsKey_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Action act = () => cache.ContainsKey("k");
+
+            act.Should().Throw<ObjectDisposedException>();
+        }
+
+        [Fact]
+        public void Clear_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Action act = cache.Clear;
+
+            act.Should().Throw<ObjectDisposedException>();
+        }
+
+        [Fact]
+        public void Keys_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Func<string[]> act = () => cache.Keys;
+
+            act.Should().Throw<ObjectDisposedException>();
+        }
+
+        [Fact]
+        public void Values_AfterDispose_ThrowsObjectDisposed()
+        {
+            MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            cache.Dispose();
+
+            Func<int[]> act = () => cache.Values;
+
+            act.Should().Throw<ObjectDisposedException>();
+        }
+
+        #endregion
     }
 }
