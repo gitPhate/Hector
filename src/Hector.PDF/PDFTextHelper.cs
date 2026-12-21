@@ -23,6 +23,7 @@ namespace Hector.PDF
 
         public static string[] ExtractPageTexts(string filePath)
         {
+            PDFPathGuard.EnsureFileExists(filePath);
             return ExtractPageTextsImpl(PdfDocument.Open(filePath));
         }
 

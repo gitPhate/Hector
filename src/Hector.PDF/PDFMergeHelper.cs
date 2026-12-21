@@ -15,6 +15,7 @@ namespace Hector.PDF
 
         public static byte[] MergePDFFiles(string[] filePathList)
         {
+            PDFPathGuard.EnsureFilesExist(filePathList);
             return PdfMerger.Merge(filePathList);
         }
 
