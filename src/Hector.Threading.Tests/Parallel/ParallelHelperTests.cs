@@ -198,5 +198,42 @@ namespace Hector.Threading.Tests.Parallel
             act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("degreeOfParallelism");
             invoked.Should().BeFalse();
         }
+
+        [Fact]
+        public async Task DoInParallelCollectingResultsAsync_FuncOverloadWithDuplicateModels_InvokesFunctionOncePerDistinctModel()
+        {
+            ConcurrentBag<int> invokedWith = [];
+
+            Dictionary<int, int[]> results =
+                await ParallelHelper.DoInParallelCollectingResultsAsync(
+                    [1, 1, 2],
+                    (a, ct) =>
+                    {
+                        invokedWith.Add(a);
+                        return Task.FromResult(new[] { a });
+                    });
+
+            invokedWith.Should().BeEquivalentTo([1, 2]);
+            results.Keys.Should().BeEquivalentTo([1, 2]);
+        }
+
+        [Fact]
+        public async Task DoInParallelCollectingResultsAsync_DictionaryOverloadWithDuplicateModels_InvokesActionOncePerDistinctModel()
+        {
+            ConcurrentBag<int> invokedWith = [];
+
+            Dictionary<int, int[]> results =
+                await ParallelHelper.DoInParallelCollectingResultsAsync<int, int>(
+                    [1, 1, 2],
+                    (a, dict, ct) =>
+                    {
+                        invokedWith.Add(a);
+                        dict.TryAdd(a, [a]);
+                        return Task.CompletedTask;
+                    });
+
+            invokedWith.Should().BeEquivalentTo([1, 2]);
+            results.Keys.Should().BeEquivalentTo([1, 2]);
+        }
     }
 }

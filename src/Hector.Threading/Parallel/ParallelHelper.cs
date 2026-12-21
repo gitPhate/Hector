@@ -53,7 +53,7 @@ namespace Hector.Threading.Parallel
             await ForEachAsyncHelper
                 .Parallel_ForEachAsync
                 (
-                    models,
+                    models.Distinct(),
                     new ParallelOptions { MaxDegreeOfParallelism = degreeOfParallelism },
                     (x, c) => actionTask(x, resultDataDict, c)
                 )
