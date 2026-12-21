@@ -41,13 +41,13 @@ namespace Hector.Mail.Tests
         }
 
         [Fact]
-        public void AddMailClient_NoConfigurationSection_ResolvingThrowsArgumentNullException()
+        public void AddMailClient_NoConfigurationSection_ResolvingThrowsInvalidOperationException()
         {
             using ServiceProvider provider = BuildProvider(services => services.AddMailClient());
 
             Action act = () => provider.GetRequiredService<IMailClient>();
 
-            act.Should().Throw<ArgumentNullException>().WithParameterName("SMTPOptions");
+            act.Should().Throw<InvalidOperationException>().WithMessage("Configuration section 'SMTPOptions' is missing or empty.");
         }
 
         [Fact]
