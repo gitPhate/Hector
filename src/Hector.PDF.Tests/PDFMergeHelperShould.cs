@@ -5,9 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Hector.PDF;
-using UglyToad.PdfPig;
 using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Writer;
 
 namespace Hector.PDF.Tests
 {
@@ -15,31 +13,17 @@ namespace Hector.PDF.Tests
     {
         public enum SourceKind { Streams, Paths, Bytes }
 
+        public enum Destination { Bytes, Stream, File }
+
         public static TheoryData<SourceKind> SourceKinds => new(SourceKind.Streams, SourceKind.Paths, SourceKind.Bytes);
+
+        public static TheoryData<Destination> Destinations => new(Destination.Bytes, Destination.Stream, Destination.File);
 
         readonly string tempDirectory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName;
 
         public void Dispose()
         {
             Directory.Delete(tempDirectory, recursive: true);
-        }
-
-        // Each page gets a distinct width so merged output can be told apart by page order,
-        // without needing real page content or a text-extraction library.
-        static byte[] CreatePdf(params double[] pageWidths)
-        {
-            using PdfDocumentBuilder builder = new();
-            foreach (double width in pageWidths)
-            {
-                builder.AddPage(width, 400);
-            }
-            return builder.Build();
-        }
-
-        static double[] PageWidths(byte[] pdf)
-        {
-            using PdfDocument document = PdfDocument.Open(pdf);
-            return document.GetPages().Select(p => p.Width).ToArray();
         }
 
         string[] WriteTempFiles(byte[][] sources)
@@ -88,23 +72,71 @@ namespace Hector.PDF.Tests
             };
         }
 
+        // The overloads of one source kind, one per destination. Async so the synchronous overload
+        // reports its exceptions the same way as the async ones: through the task.
+        async Task MergeStreamsTo(Destination destination, Stream[] sources)
+        {
+            switch (destination)
+            {
+                case Destination.Bytes:
+                    PDFMergeHelper.MergePDFFiles(sources);
+                    break;
+                case Destination.Stream:
+                    await PDFMergeHelper.MergePDFFilesAsync(sources, new MemoryStream());
+                    break;
+                default:
+                    await PDFMergeHelper.MergePDFFilesAsync(sources, Path.Combine(tempDirectory, "merged.pdf"));
+                    break;
+            }
+        }
+
+        async Task MergePathsTo(Destination destination, string[] sources)
+        {
+            switch (destination)
+            {
+                case Destination.Bytes:
+                    PDFMergeHelper.MergePDFFiles(sources);
+                    break;
+                case Destination.Stream:
+                    await PDFMergeHelper.MergePDFFilesAsync(sources, new MemoryStream());
+                    break;
+                default:
+                    await PDFMergeHelper.MergePDFFilesAsync(sources, Path.Combine(tempDirectory, "merged.pdf"));
+                    break;
+            }
+        }
+
         [Theory]
         [MemberData(nameof(SourceKinds))]
-        public void Merge_TwoSources_ReturnsPagesInSourceOrder(SourceKind kind)
+        public void MergePDFFiles_TwoSources_ReturnsPagesInSourceOrder(SourceKind kind)
         {
             // Arrange
-            byte[][] sources = [CreatePdf(150, 250), CreatePdf(350)];
+            byte[][] sources = [TestPdf.WithPageWidths(150, 250), TestPdf.WithPageWidths(350)];
 
             // Act
             byte[] merged = Merge(kind, sources);
 
             // Assert
-            PageWidths(merged).Should().Equal(150, 250, 350);
+            TestPdf.PageWidths(merged).Should().Equal(150, 250, 350);
         }
 
         [Theory]
         [MemberData(nameof(SourceKinds))]
-        public void Merge_NoSources_ThrowsInvalidOperationException(SourceKind kind)
+        public void MergePDFFiles_TwoSources_KeepsTextOfEachPageInSourceOrder(SourceKind kind)
+        {
+            // Arrange
+            byte[][] sources = [TestPdf.WithPageTexts("First", "Second"), TestPdf.WithPageTexts("Third")];
+
+            // Act
+            byte[] merged = Merge(kind, sources);
+
+            // Assert
+            TestPdf.PageTexts(merged).Should().Equal("First", "Second", "Third");
+        }
+
+        [Theory]
+        [MemberData(nameof(SourceKinds))]
+        public void MergePDFFiles_NoSources_ThrowsInvalidOperationException(SourceKind kind)
         {
             // Act
             Action merging = () => Merge(kind, []);
@@ -115,10 +147,10 @@ namespace Hector.PDF.Tests
 
         [Theory]
         [MemberData(nameof(SourceKinds))]
-        public void Merge_InvalidSource_ThrowsPdfDocumentFormatException(SourceKind kind)
+        public void MergePDFFiles_InvalidSource_ThrowsPdfDocumentFormatException(SourceKind kind)
         {
             // Arrange
-            byte[][] sources = [CreatePdf(100), Encoding.UTF8.GetBytes("not a pdf")];
+            byte[][] sources = [TestPdf.WithPageWidths(100), Encoding.UTF8.GetBytes("not a pdf")];
 
             // Act
             Action merging = () => Merge(kind, sources);
@@ -128,54 +160,134 @@ namespace Hector.PDF.Tests
         }
 
         [Theory]
-        [MemberData(nameof(SourceKinds))]
-        public async Task MergeAsync_StreamDestination_WritesMergedDocument(SourceKind kind)
+        [MemberData(nameof(Destinations))]
+        public async Task MergePDFFiles_MissingSourceFile_ThrowsFileNotFoundExceptionWithPath(Destination destination)
         {
             // Arrange
-            byte[][] sources = [CreatePdf(100), CreatePdf(200, 300)];
+            string existing = WriteTempFiles([TestPdf.WithPageWidths(100)])[0];
+            string missing = Path.Combine(tempDirectory, "missing.pdf");
+
+            // Act
+            Func<Task> merging = () => MergePathsTo(destination, [existing, missing]);
+
+            // Assert
+            FileNotFoundException exception = (await merging.Should().ThrowAsync<FileNotFoundException>()).Which;
+            exception.FileName.Should().Be(missing);
+            exception.Message.Should().Contain(missing);
+        }
+
+        [Theory]
+        [MemberData(nameof(Destinations))]
+        public async Task MergePDFFiles_MissingSourceFolder_ThrowsFileNotFoundExceptionWithPath(Destination destination)
+        {
+            // Arrange
+            string missing = Path.Combine(tempDirectory, "missing-folder", "source.pdf");
+
+            // Act
+            Func<Task> merging = () => MergePathsTo(destination, [missing]);
+
+            // Assert
+            FileNotFoundException exception = (await merging.Should().ThrowAsync<FileNotFoundException>()).Which;
+            exception.FileName.Should().Be(missing);
+            exception.Message.Should().Contain(missing);
+        }
+
+        [Theory]
+        [MemberData(nameof(Destinations))]
+        public async Task MergePDFFiles_SeveralMissingSources_ReportsTheFirstOne(Destination destination)
+        {
+            // Arrange
+            string existing = WriteTempFiles([TestPdf.WithPageWidths(100)])[0];
+            string firstMissing = Path.Combine(tempDirectory, "first-missing.pdf");
+            string secondMissing = Path.Combine(tempDirectory, "second-missing.pdf");
+
+            // Act
+            Func<Task> merging = () => MergePathsTo(destination, [existing, firstMissing, secondMissing]);
+
+            // Assert
+            (await merging.Should().ThrowAsync<FileNotFoundException>()).Which.FileName.Should().Be(firstMissing);
+        }
+
+        [Theory]
+        [MemberData(nameof(Destinations))]
+        public async Task MergePDFFiles_PathSources_ReleasesEverySourceFile(Destination destination)
+        {
+            // Arrange
+            string[] paths = WriteTempFiles([TestPdf.WithPageWidths(100), TestPdf.WithPageWidths(200)]);
+
+            // Act
+            await MergePathsTo(destination, paths);
+
+            // Assert
+            Action deleting = () => paths.ToList().ForEach(File.Delete);
+            deleting.Should().NotThrow();
+        }
+
+        [Theory]
+        [MemberData(nameof(Destinations))]
+        public async Task MergePDFFiles_StreamSources_LeavesStreamsOpen(Destination destination)
+        {
+            // Arrange
+            using MemoryStream first = new(TestPdf.WithPageWidths(100));
+            using MemoryStream second = new(TestPdf.WithPageWidths(200));
+
+            // Act
+            await MergeStreamsTo(destination, [first, second]);
+
+            // Assert
+            first.CanRead.Should().BeTrue();
+            second.CanRead.Should().BeTrue();
+        }
+
+        [Theory]
+        [MemberData(nameof(SourceKinds))]
+        public async Task MergePDFFilesAsync_StreamDestination_WritesMergedDocument(SourceKind kind)
+        {
+            // Arrange
+            byte[][] sources = [TestPdf.WithPageWidths(100), TestPdf.WithPageWidths(200, 300)];
             using MemoryStream output = new();
 
             // Act
             await MergeAsync(kind, sources, output);
 
             // Assert
-            PageWidths(output.ToArray()).Should().Equal(100, 200, 300);
+            TestPdf.PageWidths(output.ToArray()).Should().Equal(100, 200, 300);
         }
 
         [Theory]
         [MemberData(nameof(SourceKinds))]
-        public async Task MergeAsync_FileDestination_WritesMergedDocument(SourceKind kind)
+        public async Task MergePDFFilesAsync_FileDestination_WritesMergedDocument(SourceKind kind)
         {
             // Arrange
-            byte[][] sources = [CreatePdf(100), CreatePdf(200, 300)];
+            byte[][] sources = [TestPdf.WithPageWidths(100), TestPdf.WithPageWidths(200, 300)];
             string destFilePath = Path.Combine(tempDirectory, "merged.pdf");
 
             // Act
             await MergeAsync(kind, sources, destFilePath);
 
             // Assert
-            PageWidths(File.ReadAllBytes(destFilePath)).Should().Equal(100, 200, 300);
+            TestPdf.PageWidths(File.ReadAllBytes(destFilePath)).Should().Equal(100, 200, 300);
         }
 
         [Theory]
         [MemberData(nameof(SourceKinds))]
-        public async Task MergeAsync_ExistingDestinationFile_OverwritesIt(SourceKind kind)
+        public async Task MergePDFFilesAsync_ExistingDestinationFile_OverwritesIt(SourceKind kind)
         {
             // Arrange
-            byte[][] sources = [CreatePdf(100)];
+            byte[][] sources = [TestPdf.WithPageWidths(100)];
             string destFilePath = Path.Combine(tempDirectory, "merged.pdf");
-            File.WriteAllBytes(destFilePath, CreatePdf(500, 600, 700));
+            File.WriteAllBytes(destFilePath, TestPdf.WithPageWidths(500, 600, 700));
 
             // Act
             await MergeAsync(kind, sources, destFilePath);
 
             // Assert
-            PageWidths(File.ReadAllBytes(destFilePath)).Should().Equal(100);
+            TestPdf.PageWidths(File.ReadAllBytes(destFilePath)).Should().Equal(100);
         }
 
         [Theory]
         [MemberData(nameof(SourceKinds))]
-        public async Task MergeAsync_StreamDestinationNoSources_ReturnsFaultedTask(SourceKind kind)
+        public async Task MergePDFFilesAsync_StreamDestinationNoSources_ReturnsFaultedTask(SourceKind kind)
         {
             // Arrange
             using MemoryStream output = new();
@@ -192,7 +304,7 @@ namespace Hector.PDF.Tests
 
         [Theory]
         [MemberData(nameof(SourceKinds))]
-        public async Task MergeAsync_FileDestinationNoSources_ReturnsFaultedTaskAndNoFile(SourceKind kind)
+        public async Task MergePDFFilesAsync_FileDestinationNoSources_ReturnsFaultedTaskAndNoFile(SourceKind kind)
         {
             // Arrange
             string destFilePath = Path.Combine(tempDirectory, "merged.pdf");
@@ -208,30 +320,34 @@ namespace Hector.PDF.Tests
             File.Exists(destFilePath).Should().BeFalse();
         }
 
-        [Fact]
-        public void MergePDFFiles_StreamSources_LeavesStreamsOpen()
+        [Theory]
+        [MemberData(nameof(SourceKinds))]
+        public async Task MergePDFFilesAsync_FileDestinationInvalidSource_ReturnsFaultedTaskAndNoFile(SourceKind kind)
         {
             // Arrange
-            using MemoryStream first = new(CreatePdf(100));
-            using MemoryStream second = new(CreatePdf(200));
+            byte[][] sources = [TestPdf.WithPageWidths(100), Encoding.UTF8.GetBytes("not a pdf")];
+            string destFilePath = Path.Combine(tempDirectory, "merged.pdf");
+            Task merging = Task.CompletedTask;
 
             // Act
-            PDFMergeHelper.MergePDFFiles([first, second]);
+            Action starting = () => merging = MergeAsync(kind, sources, destFilePath);
 
             // Assert
-            first.CanRead.Should().BeTrue();
-            second.CanRead.Should().BeTrue();
+            starting.Should().NotThrow();
+            Func<Task> awaiting = () => merging;
+            await awaiting.Should().ThrowAsync<PdfDocumentFormatException>();
+            File.Exists(destFilePath).Should().BeFalse();
         }
 
         [Theory]
         [MemberData(nameof(SourceKinds))]
-        public async Task MergeAsync_StreamDestination_LeavesStreamOpen(SourceKind kind)
+        public async Task MergePDFFilesAsync_StreamDestination_LeavesStreamOpen(SourceKind kind)
         {
             // Arrange
             using MemoryStream output = new();
 
             // Act
-            await MergeAsync(kind, [CreatePdf(100)], output);
+            await MergeAsync(kind, [TestPdf.WithPageWidths(100)], output);
 
             // Assert
             output.CanWrite.Should().BeTrue();

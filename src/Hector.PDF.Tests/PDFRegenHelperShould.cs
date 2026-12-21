@@ -7,28 +7,31 @@ using FluentAssertions;
 using Hector.PDF;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
 using UglyToad.PdfPig.Writer;
 
 namespace Hector.PDF.Tests
 {
     public class PDFRegenHelperShould
     {
-        // Each page gets a distinct width so the regenerated output can be told apart by page order,
-        // without needing real page content or a text-extraction library.
-        static MemoryStream CreatePdf(params double[] pageWidths)
+        public enum RegenOutput { Stream, Bytes }
+
+        public static TheoryData<RegenOutput> Outputs => new(RegenOutput.Stream, RegenOutput.Bytes);
+
+        // The dispatcher is deliberately not async: the overload under test is called in the caller's frame,
+        // so a synchronous throw would reach the test instead of ending up in the returned task.
+        // `output` is the destination of the Stream overload and is left untouched by the Bytes one.
+        static Task<byte[]> Regenerate(RegenOutput kind, Stream input, MemoryStream output)
         {
-            using PdfDocumentBuilder builder = new();
-            foreach (double width in pageWidths)
-            {
-                builder.AddPage(width, 400);
-            }
-            return new MemoryStream(builder.Build());
+            return kind == RegenOutput.Stream
+                ? ReadOutput(PDFRegenHelper.RegeneratePDFAsync(input, output), output)
+                : PDFRegenHelper.RegeneratePDFAsync(input);
         }
 
-        static double[] PageWidths(byte[] pdf)
+        static async Task<byte[]> ReadOutput(Task regenerating, MemoryStream output)
         {
-            using PdfDocument document = PdfDocument.Open(pdf);
-            return document.GetPages().Select(p => p.Width).ToArray();
+            await regenerating;
+            return output.ToArray();
         }
 
         // PdfDocumentBuilder cannot author annotations, so the fixture is a hand-written one-page PDF
@@ -55,41 +58,59 @@ namespace Hector.PDF.Tests
                 .ToArray();
         }
 
-        [Fact]
-        public async Task RegeneratePDFAsync_AnnotatedPdfStreamDestination_KeepsAnnotations()
+        [Theory]
+        [MemberData(nameof(Outputs))]
+        public async Task RegeneratePDFAsync_AnnotatedPdf_KeepsAnnotations(RegenOutput kind)
         {
             // Arrange
             using MemoryStream input = CreatePdfWithLinkAnnotation("https://example.com/");
             using MemoryStream output = new();
 
             // Act
-            await PDFRegenHelper.RegeneratePDFAsync(input, output);
-
-            // Assert
-            LinkUris(output.ToArray()).Should().Equal("https://example.com/");
-        }
-
-        [Fact]
-        public async Task RegeneratePDFAsync_AnnotatedPdfBytesResult_KeepsAnnotations()
-        {
-            // Arrange
-            using MemoryStream input = CreatePdfWithLinkAnnotation("https://example.com/");
-
-            // Act
-            byte[] result = await PDFRegenHelper.RegeneratePDFAsync(input);
+            byte[] result = await Regenerate(kind, input, output);
 
             // Assert
             LinkUris(result).Should().Equal("https://example.com/");
         }
 
+        [Theory]
+        [MemberData(nameof(Outputs))]
+        public async Task RegeneratePDFAsync_ThreePages_PreservesPageCountAndOrder(RegenOutput kind)
+        {
+            // Arrange
+            using MemoryStream input = new(TestPdf.WithPageWidths(150, 250, 350));
+            using MemoryStream output = new();
+
+            // Act
+            byte[] result = await Regenerate(kind, input, output);
+
+            // Assert
+            TestPdf.PageWidths(result).Should().Equal(150, 250, 350);
+        }
+
+        [Theory]
+        [MemberData(nameof(Outputs))]
+        public async Task RegeneratePDFAsync_ThreePages_KeepsTextOfEachPage(RegenOutput kind)
+        {
+            // Arrange
+            using MemoryStream input = new(TestPdf.WithPageTexts("First", "Second", "Third"));
+            using MemoryStream output = new();
+
+            // Act
+            byte[] result = await Regenerate(kind, input, output);
+
+            // Assert
+            TestPdf.PageTexts(result).Should().Equal("First", "Second", "Third");
+        }
+
         [Fact]
-        public async Task RegeneratePDFAsync_DuplicatedPages_StoresIdenticalObjectsOnce()
+        public async Task RegeneratePDFAsync_DuplicatedPages_ReturnsSmallerDocument()
         {
             // Arrange
             using PdfDocumentBuilder builder = new();
-            PdfDocumentBuilder.AddedFont font = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+            PdfDocumentBuilder.AddedFont font = builder.AddStandard14Font(Standard14Font.Helvetica);
             PdfPageBuilder page = builder.AddPage(400, 400);
-            page.AddText(new string('x', 2000), 12, new UglyToad.PdfPig.Core.PdfPoint(25, 350), font);
+            page.AddText(new string('x', 2000), 12, new PdfPoint(25, 350), font);
             byte[] singlePage = builder.Build();
             byte[] duplicated = PDFMergeHelper.MergePDFFiles(Enumerable.Repeat(singlePage, 10).ToArray());
             using MemoryStream input = new(duplicated);
@@ -98,124 +119,43 @@ namespace Hector.PDF.Tests
             byte[] result = await PDFRegenHelper.RegeneratePDFAsync(input);
 
             // Assert
-            PageWidths(result).Should().HaveCount(10);
+            TestPdf.PageWidths(result).Should().HaveCount(10);
             result.Length.Should().BeLessThan(duplicated.Length);
         }
 
-        [Fact]
-        public async Task RegeneratePDFAsync_ThreePagesStreamDestination_PreservesPageCountAndOrder()
-        {
-            // Arrange
-            using MemoryStream input = CreatePdf(150, 250, 350);
-            using MemoryStream output = new();
-
-            // Act
-            await PDFRegenHelper.RegeneratePDFAsync(input, output);
-
-            // Assert
-            PageWidths(output.ToArray()).Should().Equal(150, 250, 350);
-        }
-
-        [Fact]
-        public async Task RegeneratePDFAsync_ThreePagesBytesResult_PreservesPageCountAndOrder()
-        {
-            // Arrange
-            using MemoryStream input = CreatePdf(150, 250, 350);
-
-            // Act
-            byte[] result = await PDFRegenHelper.RegeneratePDFAsync(input);
-
-            // Assert
-            PageWidths(result).Should().Equal(150, 250, 350);
-        }
-
-        [Fact]
-        public async Task RegeneratePDFAsync_InvalidPdfStreamDestination_ThrowsPdfDocumentFormatException()
+        [Theory]
+        [MemberData(nameof(Outputs))]
+        public async Task RegeneratePDFAsync_InvalidPdf_ReturnsFaultedTaskAndWritesNothing(RegenOutput kind)
         {
             // Arrange
             using MemoryStream invalid = new(Encoding.UTF8.GetBytes("not a pdf"));
             using MemoryStream output = new();
-
-            // Act
-            Func<Task> regenerating = () => PDFRegenHelper.RegeneratePDFAsync(invalid, output);
-
-            // Assert
-            await regenerating.Should().ThrowAsync<PdfDocumentFormatException>();
-            output.Length.Should().Be(0);
-        }
-
-        [Fact]
-        public async Task RegeneratePDFAsync_InvalidPdfBytesResult_ThrowsPdfDocumentFormatException()
-        {
-            // Arrange
-            using MemoryStream invalid = new(Encoding.UTF8.GetBytes("not a pdf"));
-
-            // Act
-            Func<Task> regenerating = () => PDFRegenHelper.RegeneratePDFAsync(invalid);
-
-            // Assert
-            await regenerating.Should().ThrowAsync<PdfDocumentFormatException>();
-        }
-
-        [Fact]
-        public async Task RegeneratePDFAsync_InvalidPdfStreamDestination_ReturnsFaultedTask()
-        {
-            // Arrange
-            using MemoryStream invalid = new(Encoding.UTF8.GetBytes("not a pdf"));
-            using MemoryStream output = new();
-            Task regenerating = Task.CompletedTask;
-
-            // Act
-            Action starting = () => regenerating = PDFRegenHelper.RegeneratePDFAsync(invalid, output);
-
-            // Assert
-            starting.Should().NotThrow();
-            Func<Task> awaiting = () => regenerating;
-            await awaiting.Should().ThrowAsync<PdfDocumentFormatException>();
-        }
-
-        [Fact]
-        public async Task RegeneratePDFAsync_InvalidPdfBytesResult_ReturnsFaultedTask()
-        {
-            // Arrange
-            using MemoryStream invalid = new(Encoding.UTF8.GetBytes("not a pdf"));
             Task<byte[]> regenerating = Task.FromResult(Array.Empty<byte>());
 
             // Act
-            Action starting = () => regenerating = PDFRegenHelper.RegeneratePDFAsync(invalid);
+            Action starting = () => regenerating = Regenerate(kind, invalid, output);
 
             // Assert
             starting.Should().NotThrow();
             Func<Task> awaiting = () => regenerating;
             await awaiting.Should().ThrowAsync<PdfDocumentFormatException>();
+            output.Length.Should().Be(0);
         }
 
-        [Fact]
-        public async Task RegeneratePDFAsync_StreamDestination_LeavesStreamsOpen()
+        [Theory]
+        [MemberData(nameof(Outputs))]
+        public async Task RegeneratePDFAsync_ValidPdf_LeavesStreamsOpen(RegenOutput kind)
         {
             // Arrange
-            using MemoryStream input = CreatePdf(100);
+            using MemoryStream input = new(TestPdf.WithPageWidths(100));
             using MemoryStream output = new();
 
             // Act
-            await PDFRegenHelper.RegeneratePDFAsync(input, output);
+            await Regenerate(kind, input, output);
 
             // Assert
             input.CanRead.Should().BeTrue();
             output.CanWrite.Should().BeTrue();
-        }
-
-        [Fact]
-        public async Task RegeneratePDFAsync_BytesResult_LeavesInputStreamOpen()
-        {
-            // Arrange
-            using MemoryStream input = CreatePdf(100);
-
-            // Act
-            await PDFRegenHelper.RegeneratePDFAsync(input);
-
-            // Assert
-            input.CanRead.Should().BeTrue();
         }
     }
 }

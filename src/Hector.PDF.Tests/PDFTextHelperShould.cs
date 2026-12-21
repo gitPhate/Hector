@@ -1,68 +1,90 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using FluentAssertions;
 using Hector.PDF;
 using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Fonts.Standard14Fonts;
-using UglyToad.PdfPig.Writer;
 
 namespace Hector.PDF.Tests
 {
-    public class PDFTextHelperShould
+    public class PDFTextHelperShould : IDisposable
     {
-        static byte[] CreatePdf(params string[] pageTexts)
+        public enum SourceKind { Streams, Paths, Bytes }
+
+        public enum TextMethod { ExtractPageTexts, ExtractText }
+
+        public static TheoryData<SourceKind> Sources => new(SourceKind.Streams, SourceKind.Paths, SourceKind.Bytes);
+
+        public static TheoryData<TextMethod> Methods => new(TextMethod.ExtractPageTexts, TextMethod.ExtractText);
+
+        readonly string tempDirectory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName;
+
+        public void Dispose()
         {
-            using PdfDocumentBuilder builder = new();
-            PdfDocumentBuilder.AddedFont font = builder.AddStandard14Font(Standard14Font.Helvetica);
-            foreach (string text in pageTexts)
-            {
-                PdfPageBuilder page = builder.AddPage(400, 400);
-                page.AddText(text, 12, new PdfPoint(25, 350), font);
-            }
-            return builder.Build();
+            Directory.Delete(tempDirectory, recursive: true);
         }
 
-        public static TheoryData<string> Sources => new() { "stream", "path", "bytes" };
+        string WriteTempFile(byte[] pdf)
+        {
+            string path = Path.Combine(tempDirectory, "source.pdf");
+            File.WriteAllBytes(path, pdf);
+            return path;
+        }
 
         // Runs the overload matching the given source over the PDF, so each scenario covers all three.
-        static T Extract<T>(string source, byte[] pdf, Func<Stream, T> fromStream, Func<string, T> fromPath, Func<byte[], T> fromBytes)
+        T Extract<T>(SourceKind source, byte[] pdf, Func<Stream, T> fromStream, Func<string, T> fromPath, Func<byte[], T> fromBytes)
         {
             switch (source)
             {
-                case "stream":
+                case SourceKind.Streams:
                     using (MemoryStream stream = new(pdf))
                     {
                         return fromStream(stream);
                     }
-                case "path":
-                    string path = Path.GetTempFileName();
-                    try
-                    {
-                        File.WriteAllBytes(path, pdf);
-                        return fromPath(path);
-                    }
-                    finally
-                    {
-                        File.Delete(path);
-                    }
+                case SourceKind.Paths:
+                    return fromPath(WriteTempFile(pdf));
                 default:
                     return fromBytes(pdf);
             }
         }
 
-        static string[] ExtractPageTexts(string source, byte[] pdf) =>
+        string[] ExtractPageTexts(SourceKind source, byte[] pdf) =>
             Extract(source, pdf, PDFTextHelper.ExtractPageTexts, PDFTextHelper.ExtractPageTexts, PDFTextHelper.ExtractPageTexts);
 
-        static string ExtractText(string source, byte[] pdf) =>
+        string ExtractText(SourceKind source, byte[] pdf) =>
             Extract(source, pdf, PDFTextHelper.ExtractText, PDFTextHelper.ExtractText, PDFTextHelper.ExtractText);
+
+        static void Run(TextMethod method, Stream pdf)
+        {
+            if (method == TextMethod.ExtractPageTexts)
+            {
+                PDFTextHelper.ExtractPageTexts(pdf);
+            }
+            else
+            {
+                PDFTextHelper.ExtractText(pdf);
+            }
+        }
+
+        static void Run(TextMethod method, string path)
+        {
+            if (method == TextMethod.ExtractPageTexts)
+            {
+                PDFTextHelper.ExtractPageTexts(path);
+            }
+            else
+            {
+                PDFTextHelper.ExtractText(path);
+            }
+        }
 
         [Theory]
         [MemberData(nameof(Sources))]
-        public void ExtractPageTexts_ThreePages_ReturnsTextOfEachPageInOrder(string source)
+        public void ExtractPageTexts_ThreePages_ReturnsTextOfEachPageInOrder(SourceKind source)
         {
             // Arrange
-            byte[] pdf = CreatePdf("First page", "Second page", "Third page");
+            byte[] pdf = TestPdf.WithPageTexts("First page", "Second page", "Third page");
 
             // Act
             string[] result = ExtractPageTexts(source, pdf);
@@ -73,10 +95,26 @@ namespace Hector.PDF.Tests
 
         [Theory]
         [MemberData(nameof(Sources))]
-        public void ExtractText_TwoPages_JoinsPageTextsWithNewLines(string source)
+        public void ExtractPageTexts_TwoLinesOnOnePage_ReturnsLinesInContentOrder(SourceKind source)
         {
             // Arrange
-            byte[] pdf = CreatePdf("First page", "Second page");
+            byte[] pdf = TestPdf.WithLinesOnOnePage("First line", "Second line");
+
+            // Act
+            string[] result = ExtractPageTexts(source, pdf);
+
+            // Assert
+            result.Should().HaveCount(1);
+            string[] lines = result[0].Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+            lines.Should().Equal("First line", "Second line");
+        }
+
+        [Theory]
+        [MemberData(nameof(Sources))]
+        public void ExtractText_TwoPages_JoinsPageTextsWithNewLines(SourceKind source)
+        {
+            // Arrange
+            byte[] pdf = TestPdf.WithPageTexts("First page", "Second page");
 
             // Act
             string result = ExtractText(source, pdf);
@@ -87,10 +125,24 @@ namespace Hector.PDF.Tests
 
         [Theory]
         [MemberData(nameof(Sources))]
-        public void ExtractPageTexts_PageWithoutText_ReturnsEmptyText(string source)
+        public void ExtractText_EmptyPageBetweenTwoPages_KeepsTheEmptyPage(SourceKind source)
         {
             // Arrange
-            byte[] pdf = CreatePdf("");
+            byte[] pdf = TestPdf.WithPageTexts("A", "", "B");
+
+            // Act
+            string result = ExtractText(source, pdf);
+
+            // Assert
+            result.Should().Be("A" + Environment.NewLine + Environment.NewLine + "B");
+        }
+
+        [Theory]
+        [MemberData(nameof(Sources))]
+        public void ExtractPageTexts_PageWithoutText_ReturnsEmptyText(SourceKind source)
+        {
+            // Arrange
+            byte[] pdf = TestPdf.WithPageTexts("");
 
             // Act
             string[] result = ExtractPageTexts(source, pdf);
@@ -101,7 +153,7 @@ namespace Hector.PDF.Tests
 
         [Theory]
         [MemberData(nameof(Sources))]
-        public void ExtractPageTexts_InvalidPdf_ThrowsPdfDocumentFormatException(string source)
+        public void ExtractPageTexts_InvalidPdf_ThrowsPdfDocumentFormatException(SourceKind source)
         {
             // Arrange
             byte[] invalid = Encoding.UTF8.GetBytes("not a pdf");
@@ -115,7 +167,7 @@ namespace Hector.PDF.Tests
 
         [Theory]
         [MemberData(nameof(Sources))]
-        public void ExtractText_InvalidPdf_ThrowsPdfDocumentFormatException(string source)
+        public void ExtractText_InvalidPdf_ThrowsPdfDocumentFormatException(SourceKind source)
         {
             // Arrange
             byte[] invalid = Encoding.UTF8.GetBytes("not a pdf");
@@ -127,60 +179,65 @@ namespace Hector.PDF.Tests
             extracting.Should().Throw<PdfDocumentFormatException>();
         }
 
-        [Fact]
-        public void ExtractPageTexts_StreamInput_LeavesStreamOpen()
+        [Theory]
+        [MemberData(nameof(Methods))]
+        public void ExtractText_StreamInput_LeavesStreamOpen(TextMethod method)
         {
             // Arrange
-            using MemoryStream input = new(CreatePdf("Text"));
+            using MemoryStream input = new(TestPdf.WithPageTexts("Text"));
 
             // Act
-            PDFTextHelper.ExtractPageTexts(input);
+            Run(method, input);
 
             // Assert
             input.CanRead.Should().BeTrue();
         }
 
-        [Fact]
-        public void ExtractText_StreamInput_LeavesStreamOpen()
+        [Theory]
+        [MemberData(nameof(Methods))]
+        public void ExtractText_PathInput_ReleasesFile(TextMethod method)
         {
             // Arrange
-            using MemoryStream input = new(CreatePdf("Text"));
+            string path = WriteTempFile(TestPdf.WithPageTexts("Text"));
 
             // Act
-            PDFTextHelper.ExtractText(input);
-
-            // Assert
-            input.CanRead.Should().BeTrue();
-        }
-
-        [Fact]
-        public void ExtractPageTexts_PathInput_ReleasesFile()
-        {
-            // Arrange
-            string path = Path.GetTempFileName();
-            File.WriteAllBytes(path, CreatePdf("Text"));
-
-            // Act
-            PDFTextHelper.ExtractPageTexts(path);
+            Run(method, path);
 
             // Assert
             Action deleting = () => File.Delete(path);
             deleting.Should().NotThrow();
         }
 
-        [Fact]
-        public void ExtractText_PathInput_ReleasesFile()
+        [Theory]
+        [MemberData(nameof(Methods))]
+        public void ExtractText_MissingFile_ThrowsFileNotFoundExceptionWithPath(TextMethod method)
         {
             // Arrange
-            string path = Path.GetTempFileName();
-            File.WriteAllBytes(path, CreatePdf("Text"));
+            string missing = Path.Combine(tempDirectory, "missing.pdf");
 
             // Act
-            PDFTextHelper.ExtractText(path);
+            Action extracting = () => Run(method, missing);
 
             // Assert
-            Action deleting = () => File.Delete(path);
-            deleting.Should().NotThrow();
+            FileNotFoundException exception = extracting.Should().Throw<FileNotFoundException>().Which;
+            exception.FileName.Should().Be(missing);
+            exception.Message.Should().Contain(missing);
+        }
+
+        [Theory]
+        [MemberData(nameof(Methods))]
+        public void ExtractText_MissingFolder_ThrowsFileNotFoundExceptionWithPath(TextMethod method)
+        {
+            // Arrange
+            string missing = Path.Combine(tempDirectory, "missing-folder", "source.pdf");
+
+            // Act
+            Action extracting = () => Run(method, missing);
+
+            // Assert
+            FileNotFoundException exception = extracting.Should().Throw<FileNotFoundException>().Which;
+            exception.FileName.Should().Be(missing);
+            exception.Message.Should().Contain(missing);
         }
     }
 }
