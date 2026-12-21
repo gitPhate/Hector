@@ -114,6 +114,105 @@ namespace Hector.Threading.Tests.Parallel
             (await following.WaitAsync(TestTimeout)).Should().Be(1);
         }
 
+        [Fact]
+        public async Task ExecuteLockedCallAsync_CallsOnSeveralKeysSucceed_TracksNoKeys()
+        {
+            using ParallelLockManager<string> manager = new();
+
+            await manager.ExecuteLockedCallAsync("a", () => Task.FromResult(1));
+            await manager.ExecuteLockedCallAsync("b", () => Task.FromResult(2));
+            await manager.ExecuteLockedCallAsync("c", () => Task.FromResult(3));
+
+            manager.TrackedKeyCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_ActionsThrowOnSeveralKeys_TracksNoKeys()
+        {
+            using ParallelLockManager<string> manager = new();
+
+            foreach (string key in new[] { "a", "b", "c" })
+            {
+                Func<Task> act = () => manager.ExecuteLockedCallAsync<int>(key, () => throw new InvalidOperationException());
+                await act.Should().ThrowAsync<InvalidOperationException>();
+            }
+
+            manager.TrackedKeyCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_CallsTimeOutOnSeveralKeys_TracksNoKeys()
+        {
+            using ParallelLockManager<string> manager = new();
+            Holder holderA = await Holder.StartAsync(manager, "a");
+            Holder holderB = await Holder.StartAsync(manager, "b");
+
+            foreach (string key in new[] { "a", "b" })
+            {
+                Func<Task> act = () => manager.ExecuteLockedCallAsync(key, () => Task.FromResult(0), TimeSpan.FromMilliseconds(20));
+                await act.Should().ThrowAsync<TimeoutException>();
+            }
+            await holderA.CompleteAsync();
+            await holderB.CompleteAsync();
+
+            manager.TrackedKeyCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_CallsCancelledOnSeveralKeys_TracksNoKeys()
+        {
+            using ParallelLockManager<string> manager = new();
+            Holder holderA = await Holder.StartAsync(manager, "a");
+            Holder holderB = await Holder.StartAsync(manager, "b");
+            using CancellationTokenSource cts = new();
+            cts.Cancel();
+
+            foreach (string key in new[] { "a", "b" })
+            {
+                Func<Task> act = () => manager.ExecuteLockedCallAsync(key, () => Task.FromResult(0), ctoken: cts.Token);
+                await act.Should().ThrowAsync<OperationCanceledException>();
+            }
+            await holderA.CompleteAsync();
+            await holderB.CompleteAsync();
+
+            manager.TrackedKeyCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_KeyHeldWithAnotherCallWaiting_TracksOneKey()
+        {
+            using ParallelLockManager<string> manager = new();
+            Holder holder = await Holder.StartAsync(manager, "key");
+            Task<int> waiting = manager.ExecuteLockedCallAsync("key", () => Task.FromResult(1));
+
+            manager.TrackedKeyCount.Should().Be(1);
+
+            await holder.CompleteAsync();
+            await waiting.WaitAsync(TestTimeout);
+            manager.TrackedKeyCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task ExecuteLockedCallAsync_KeyReusedAfterItsEntryWasRemoved_NeverRunsTwoActionsAtOnce()
+        {
+            using ParallelLockManager<string> manager = new();
+            ConcurrencyProbe probe = new();
+
+            for (int i = 0; i < 50; i++)
+            {
+                await manager.ExecuteLockedCallAsync("key", () => Task.FromResult(0));
+                manager.TrackedKeyCount.Should().Be(0);
+
+                TaskCompletionSource gate = NewGate();
+                Task first = manager.ExecuteLockedCallAsync("key", async () => { await probe.RunAsync(gate.Task); return 0; });
+                Task second = manager.ExecuteLockedCallAsync("key", async () => { await probe.RunAsync(gate.Task); return 0; });
+                gate.SetResult();
+                await Task.WhenAll(first, second).WaitAsync(TestTimeout);
+            }
+
+            probe.Peak.Should().Be(1);
+        }
+
         private static TaskCompletionSource NewGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>Tracks how many actions run at the same time.</summary>

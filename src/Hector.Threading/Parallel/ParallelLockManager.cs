@@ -1,5 +1,5 @@
 ﻿using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,18 +8,38 @@ namespace Hector.Threading.Parallel
     public class ParallelLockManager<TKey>(int initialCount = 1, int maxCount = 1) : IDisposable
         where TKey : notnull
     {
-        private readonly ConcurrentDictionary<TKey, SemaphoreSlim> _keyLocks = new();
+        private readonly Dictionary<TKey, KeyLock> _keyLocks = new();
+        private readonly object _keyLocksGate = new();
+
+        internal int TrackedKeyCount
+        {
+            get
+            {
+                lock (_keyLocksGate)
+                {
+                    return _keyLocks.Count;
+                }
+            }
+        }
 
         public Task<T> ExecuteLockedCallAsync<T>(TKey key, Func<Task<T>> action, int timeoutSeconds, CancellationToken ctoken = default) =>
             ExecuteLockedCallAsync(key, action, timeoutSeconds.Seconds(), ctoken);
 
         public async Task<T> ExecuteLockedCallAsync<T>(TKey key, Func<Task<T>> action, TimeSpan? timeout = null, CancellationToken ctoken = default)
         {
-            SemaphoreSlim lockItem = _keyLocks.GetOrAdd(key, x => new SemaphoreSlim(initialCount, maxCount));
+            KeyLock keyLock = Enter(key);
 
-            if (!await lockItem.WaitAsync(timeout ?? TimeSpan.FromSeconds(30), ctoken).ConfigureAwait(false))
+            try
             {
-                throw new TimeoutException($"The lock for key '{key}' was not acquired within the timeout.");
+                if (!await keyLock.Semaphore.WaitAsync(timeout ?? TimeSpan.FromSeconds(30), ctoken).ConfigureAwait(false))
+                {
+                    throw new TimeoutException($"The lock for key '{key}' was not acquired within the timeout.");
+                }
+            }
+            catch
+            {
+                Leave(key, keyLock);
+                throw;
             }
 
             try
@@ -28,16 +48,59 @@ namespace Hector.Threading.Parallel
             }
             finally
             {
-                lockItem.Release();
+                keyLock.Semaphore.Release();
+                Leave(key, keyLock);
             }
         }
 
         public void Dispose()
         {
-            foreach (SemaphoreSlim item in _keyLocks.Values)
+            lock (_keyLocksGate)
             {
-                item.Dispose();
+                foreach (KeyLock item in _keyLocks.Values)
+                {
+                    item.Semaphore.Dispose();
+                }
             }
+        }
+
+        // The entry is tracked from the moment a call starts waiting on the key until the last call ends.
+        // Get-or-create plus increment, and decrement plus removal, run under one lock: with a lock-free
+        // dictionary alone, an acquire racing a removal would hand out a semaphore no longer in the
+        // dictionary, and two calls on the same key would enter together.
+        private KeyLock Enter(TKey key)
+        {
+            lock (_keyLocksGate)
+            {
+                if (!_keyLocks.TryGetValue(key, out KeyLock? keyLock))
+                {
+                    keyLock = new KeyLock(new SemaphoreSlim(initialCount, maxCount));
+                    _keyLocks.Add(key, keyLock);
+                }
+
+                keyLock.Users++;
+                return keyLock;
+            }
+        }
+
+        private void Leave(TKey key, KeyLock keyLock)
+        {
+            lock (_keyLocksGate)
+            {
+                keyLock.Users--;
+                if (keyLock.Users == 0)
+                {
+                    _keyLocks.Remove(key);
+                    keyLock.Semaphore.Dispose();
+                }
+            }
+        }
+
+        private sealed class KeyLock(SemaphoreSlim semaphore)
+        {
+            public SemaphoreSlim Semaphore { get; } = semaphore;
+
+            public int Users { get; set; }
         }
     }
 }
