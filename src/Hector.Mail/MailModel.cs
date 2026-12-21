@@ -34,6 +34,13 @@ namespace Hector.Mail
 
         public MailModel(bool containsHtml, string? sender, string subject, string body, string? footer, string[] toAddressList, string[]? ccAddressList = null, string[]? bccAddressList = null)
         {
+            ArgumentNullException.ThrowIfNull(toAddressList);
+
+            if (toAddressList.Length == 0)
+            {
+                throw new ArgumentException("At least one recipient is required.", nameof(toAddressList));
+            }
+
             _attachments = [];
 
             BodyBuilder = new(body);
@@ -54,6 +61,11 @@ namespace Hector.Mail
             _attachments.Add(attachment);
         }
 
+        /// <summary>
+        /// Adds an attachment read from <paramref name="stream"/>. The model takes ownership of the stream:
+        /// it is closed after the mail is sent, or by <see cref="Dispose"/> if the mail is never sent.
+        /// The caller must not use or dispose it.
+        /// </summary>
         public void AddAttachment(string name, Stream stream)
         {
             Attachment attachment = new(stream, name);
