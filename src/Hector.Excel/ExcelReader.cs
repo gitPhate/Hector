@@ -29,7 +29,14 @@ namespace Hector.Excel
         /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
         public IEnumerable<T> EnumerateExcelWorksheet<T>(string filePath, ExcelWorksheetReadOptions? worksheet = null)
         {
-            worksheet ??= _options.Worksheet;
+            ArgumentNullException.ThrowIfNull(filePath);
+            return EnumerateFileRows<T>(filePath, worksheet ?? _options.Worksheet);
+        }
+
+        // An iterator runs nothing until the first element is asked for, so the public methods check their arguments
+        // and leave the iteration to these.
+        private IEnumerable<T> EnumerateFileRows<T>(string filePath, ExcelWorksheetReadOptions worksheet)
+        {
             using ExcelDataReader reader = ExcelDataReader.Create(filePath, BuildOptions(worksheet.HeaderMode));
 
             foreach (T item in EnumerateRows<T>(reader, worksheet))
@@ -60,9 +67,14 @@ namespace Hector.Excel
         /// Only copying a non-seekable <paramref name="fileStream"/> to a temp file is asynchronous: the parser has no async
         /// members, so reading the worksheet itself is synchronous.
         /// </remarks>
-        public async IAsyncEnumerable<T> EnumerateExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, [EnumeratorCancellation] CancellationToken ct = default)
+        public IAsyncEnumerable<T> EnumerateExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, CancellationToken ct = default)
         {
-            worksheet ??= _options.Worksheet;
+            ArgumentNullException.ThrowIfNull(fileStream);
+            return EnumerateStreamRowsAsync<T>(fileStream, worksheet ?? _options.Worksheet, ct);
+        }
+
+        private async IAsyncEnumerable<T> EnumerateStreamRowsAsync<T>(Stream fileStream, ExcelWorksheetReadOptions worksheet, [EnumeratorCancellation] CancellationToken ct)
+        {
             (Stream seekableStream, bool ownsStream) = await EnsureSeekableAsync(fileStream, ct).ConfigureAwait(false);
 
             try
@@ -87,12 +99,16 @@ namespace Hector.Excel
 
         public static string[] GetSheetNames(string filePath)
         {
+            ArgumentNullException.ThrowIfNull(filePath);
+
             using ExcelDataReader reader = ExcelDataReader.Create(filePath, new ExcelDataReaderOptions { ReadHiddenWorksheets = true });
             return reader.WorksheetNames.ToArray();
         }
 
         public static string[] GetSheetNames(Stream fileStream)
         {
+            ArgumentNullException.ThrowIfNull(fileStream);
+
             (Stream seekableStream, bool ownsStream) = EnsureSeekable(fileStream);
 
             try
