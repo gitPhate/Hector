@@ -432,7 +432,8 @@ namespace Hector.Excel.Tests
             Func<Task> write = () => writer.CreateExcelFileAsync(sheets, output);
 
             // Assert
-            (await write.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Contain("more than once");
+            ArgumentException exception = (await write.Should().ThrowAsync<ArgumentException>().WithMessage("*more than once*")).Which;
+            exception.ParamName.Should().Be("sheets");
             output.Length.Should().Be(0);
         }
 

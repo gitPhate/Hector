@@ -11,7 +11,7 @@ namespace Hector.Excel
         private static readonly char[] ForbiddenCharacters = [':', '\\', '/', '?', '*', '[', ']'];
 
         // Excel compares sheet names ignoring case, so "Orders" and "orders" cannot share a workbook.
-        public static void ValidateAll(string[] sheetNames)
+        public static void ValidateAll(string[] sheetNames, string sheetsParameterName)
         {
             HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
 
@@ -21,7 +21,7 @@ namespace Hector.Excel
 
                 if (!seen.Add(sheetName))
                 {
-                    throw new ArgumentException($"The sheet name '{sheetName}' is used more than once, and Excel compares sheet names ignoring case.", nameof(sheetNames));
+                    throw new ArgumentException($"The sheet name '{sheetName}' is used more than once, and Excel compares sheet names ignoring case.", sheetsParameterName);
                 }
             }
         }

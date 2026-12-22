@@ -74,7 +74,7 @@ namespace Hector.Excel
             }
 
             string[] sheetNames = sheets.Select(s => s.Name).ToArray();
-            ExcelSheetName.ValidateAll(sheetNames);
+            ExcelSheetName.ValidateAll(sheetNames, nameof(sheets));
 
             ExcelRowSource[] sources = sheets.Select(s => s.CreateSource(this)).ToArray();
             ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
