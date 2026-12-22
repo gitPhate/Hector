@@ -542,7 +542,7 @@ namespace Hector.Excel.Tests
             sheet.Cell(1, 1).Style.Font.FontColor.Color.ToArgb().Should().Be(Argb("#000080"));
 
             sheet.Cell(2, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: "row 2 is even, so RowStyle bands it");
-            sheet.Cell(3, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().NotBe(Argb("#E0E0E0"), because: "row 3 is odd, so RowStyle returns null for it");
+            sheet.Cell(3, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "row 3 is odd, so RowStyle returns null for it");
         }
 
         [Fact]
@@ -1037,6 +1037,125 @@ namespace Hector.Excel.Tests
             // Assert
             using XLWorkbook package = Reopen(output);
             package.Worksheet(1).IsEmpty().Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_HeaderRow_PutsAutoFilterUpToLastColumn()
+        {
+            // Arrange
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(_options).CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).AutoFilter.Range.RangeAddress.ToStringRelative().Should().Be("A1:D1");
+        }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public async Task CreateExcelFileAsync_FilterOrHeaderDisabled_WritesNoAutoFilter(bool createHeaderRow, bool autoFilterHeader)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options with { CreateHeaderRow = createHeaderRow, AutoFilterHeader = autoFilterHeader });
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).AutoFilter.IsEnabled.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_RowStyleWithoutHeader_NumbersFirstDataRowAsOne()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with { CreateHeaderRow = false, RowStyle = row => row == 1 ? new ExcelStyle(Bold: true) : null };
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(options).CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(1, 1).Style.Font.Bold.Should().BeTrue();
+            sheet.Cell(2, 1).Style.Font.Bold.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_RowStyle_AppliesFontSettings()
+        {
+            // Arrange
+            ExcelStyle style = new(FontColor: ExcelColor.FromHex("#C00000"), Bold: true, Italic: true, Underline: true);
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(_options with { RowStyle = row => row == 2 ? style : null }).CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLFont font = package.Worksheet(1).Cell(2, 1).Style.Font;
+            font.FontColor.Color.ToArgb().Should().Be(Argb("#C00000"));
+            font.Bold.Should().BeTrue();
+            font.Italic.Should().BeTrue();
+            font.Underline.Should().Be(XLFontUnderlineValues.Single);
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_LinkInStyledRow_KeepsFillAndBoldWithBlueUnderlinedText()
+        {
+            // Arrange
+            ExcelStyle style = new(BackgroundColor: ExcelColor.FromHex("#E0E0E0"), FontColor: ExcelColor.FromHex("#C00000"), Bold: true);
+            LinkRow[] rows = [new() { Link = "https://www.remira.com/" }];
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(_options with { RowStyle = _ => style }).CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLStyle cell = package.Worksheet(1).Cell(2, 1).Style;
+            cell.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"));
+            cell.Font.Bold.Should().BeTrue();
+            cell.Font.FontColor.Color.ToArgb().Should().Be(Color.Blue.ToArgb());
+            cell.Font.Underline.Should().Be(XLFontUnderlineValues.Single);
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_DataTableDbNull_WritesEmptyCell()
+        {
+            // Arrange
+            DataTable table = new();
+            table.Columns.Add("Name", typeof(string));
+            table.Columns.Add("Note", typeof(string));
+            table.Rows.Add("Anna", DBNull.Value);
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(_options).CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 2).IsEmpty().Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_ColumnNameOverExcelLimit_Throws()
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", [new string('x', 32_768)], UntypedRows(), output);
+
+            // Assert
+            await writing.Should().ThrowAsync<InvalidOperationException>().WithMessage("*32768*");
         }
 
         [Fact]
