@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The build assets must reach the consuming test project: WebApplicationFactory needs them -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" PrivateAssets="none" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Hector.Testing\Hector.Testing.csproj" />
+    <ProjectReference Include="..\Hector.Data\Hector.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hector.Testing.Fixtures.PostgreSQL" />
+    <InternalsVisibleTo Include="Hector.Testing.Fixtures.SqlServer" />
+  </ItemGroup>
+
+</Project>

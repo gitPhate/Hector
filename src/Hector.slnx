@@ -27,9 +27,12 @@
     <Project Path="Hector.Data.SqlServer.Tests/Hector.Data.SqlServer.Tests.csproj" />
   </Folder>
   <Folder Name="/Testing/Harness/">
+    <Project Path="Hector.Testing.Fixtures/Hector.Testing.Fixtures.csproj" />
     <Project Path="Hector.Testing/Hector.Testing.csproj" />
   </Folder>
   <Folder Name="/Testing/Harness/Tests/">
+    <Project Path="Hector.Testing.Fixtures.Tests.WebApp/Hector.Testing.Fixtures.Tests.WebApp.csproj" />
+    <Project Path="Hector.Testing.Fixtures.Tests/Hector.Testing.Fixtures.Tests.csproj" />
     <Project Path="Hector.Testing.Tests/Hector.Testing.Tests.csproj" />
   </Folder>
   <Project Path="Hector.DependencyInjection/Hector.DependencyInjection.csproj" />
