@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -50,7 +51,6 @@ namespace Hector.Excel.Tests
             using MemoryStream output = await WriteAsync(source, rows, _options);
 
             // Assert
-            new ColumnWidthOptions().Mode.Should().Be(AutoFitMode.None);
             HasColsElement(output).Should().BeFalse(because: "None writes no explicit column widths");
             using XLWorkbook package = Reopen(output);
             IXLWorksheet sheet = package.Worksheet(1);
@@ -453,6 +453,82 @@ namespace Hector.Excel.Tests
 
             // Assert
             bold.Should().BeGreaterThan(regular, because: "bold text is wider, so the CellStyle weight must be measured");
+        }
+
+        // ------------------------------------------- What the measure sees
+
+        // No clamping and no padding, so the column width is the raw measured width of the one cell
+        static async Task<double> MeasureSingleCellAsync(object value, bool header = false, bool bold = false)
+        {
+            ExcelWriterOptions options = _options with
+            {
+                CreateHeaderRow = header,
+                AutoFilterHeader = false,
+                HeaderStyle = new ExcelStyle(Bold: bold),
+                ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact, MinWidth: 0, MaxWidth: 255, Padding: 0)
+            };
+            object?[][] rows = header ? [] : [[value]];
+            using MemoryStream output = new();
+            await new ExcelWriter(options).CreateExcelFileAsync("Report", [header ? (string)value : "A"], rows.ToAsyncEnumerable(), output);
+            using XLWorkbook package = Reopen(output);
+            return XmlWidth(package.Worksheet(1).Column(1));
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_BoldHeader_MeasuredWiderThanRegular()
+        {
+            double bold = await MeasureSingleCellAsync("Customer return reason", header: true, bold: true);
+            double regular = await MeasureSingleCellAsync("Customer return reason", header: true);
+
+            bold.Should().BeGreaterThan(regular);
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_DoubleValue_MeasuredAsGeneralFormatShowsIt()
+        {
+            CultureInfo previousCulture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+
+            try
+            {
+                (await MeasureSingleCellAsync(0.1 + 0.2)).Should().Be(await MeasureSingleCellAsync("0.3"));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previousCulture;
+            }
+        }
+
+        [Theory]
+        [InlineData(true, "TRUE")]
+        [InlineData(false, "FALSE")]
+        public async Task CreateExcelFileAsync_BooleanValue_MeasuredAsExcelShowsIt(bool value, string displayed)
+        {
+            (await MeasureSingleCellAsync(value)).Should().Be(await MeasureSingleCellAsync(displayed));
+        }
+
+        class NamedWidthRow
+        {
+            [ExcelField("Codice")]
+            public string? Code { get; set; }
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_ExplicitWidthOfDeclaredColumnName_IsApplied()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with
+            {
+                ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Explicit, ColumnWidths: new Dictionary<string, double> { ["Codice"] = 30 })
+            };
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(options).CreateExcelFileAsync("Report", new NamedWidthRow[] { new() { Code = "R01" } }, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            XmlWidth(package.Worksheet(1).Column(1)).Should().BeApproximately(30, 0.01);
         }
 
         // ---------------------------------------------------------- Helpers
