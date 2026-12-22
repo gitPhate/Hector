@@ -3,6 +3,10 @@
   <Import Project="..\Hector.Tests.props" />
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Hector.Threading\Hector.Threading.csproj" />
   </ItemGroup>
 

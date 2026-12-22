@@ -1,52 +1,123 @@
-﻿using Nito.AsyncEx;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Hector.Threading.Caching
 {
-    record Result<TValue>(TValue Value, Exception? Error);
-    record Message<TKey, TValue>(TKey Key, Func<CancellationToken, ValueTask<TValue>> Factory, TaskCompletionSource<TValue> Sender);
-
     public class CacheFactoryException(string? message, Exception? innerException) : Exception(message, innerException)
     {
     }
 
+    public enum CacheEvictionPolicy
+    {
+        /// <summary>Evicts the entry with the oldest last access (read or write).</summary>
+        LeastRecentlyUsed,
+
+        /// <summary>Evicts the entry that entered the cache first; <see cref="MemoryCache{TKey, TValue}.TryUpdate"/> does not change it.</summary>
+        OldestCreated
+    }
+
+    /// <param name="Capacity">Maximum number of entries; 0 means unlimited.</param>
+    /// <param name="TimeToLive">Entry lifetime; null means 5 minutes, <see cref="Timeout.InfiniteTimeSpan"/> means no expiration.</param>
+    /// <param name="EvictionInterval">Period of the background sweep of expired entries; null means 10% of the time to live (at least 300 ms).</param>
+    /// <param name="ThrowIfCapacityExceeded">When the cache is full, throw <see cref="InvalidOperationException"/> instead of evicting. Ignored when <paramref name="Capacity"/> is 0.</param>
+    /// <param name="SlidingExpiration">Each read pushes the expiration forward.</param>
+    /// <param name="EvictionPolicy">Which entry is evicted when the cache is full.</param>
+    /// <param name="TimeProvider">Clock used for timestamps and the sweep; <see cref="System.TimeProvider.System"/> when null.</param>
     public record MemoryCacheOptions
     (
         int Capacity = 0,
         TimeSpan? TimeToLive = null,
         TimeSpan? EvictionInterval = null,
         bool ThrowIfCapacityExceeded = false,
-        bool SlidingExpiration = false
+        bool SlidingExpiration = false,
+        CacheEvictionPolicy EvictionPolicy = CacheEvictionPolicy.LeastRecentlyUsed,
+        TimeProvider? TimeProvider = null
     );
 
+    /// <summary>
+    /// In-memory cache whose main feature is <see cref="GetOrCreateAsync"/>: the value is created on the fly
+    /// when the key is missing, running the factory once per key even under concurrent calls.
+    /// </summary>
     public sealed class MemoryCache<TKey, TValue> : IDisposable
         where TKey : notnull
     {
-        private readonly ConcurrentDictionary<TKey, CacheChannel<TKey, TValue>> _channelPool = [];
-        private readonly ConcurrentDictionary<TKey, ICacheItem<TValue>> _cache = [];
-        private readonly ConcurrentQueue<TKey> _addedItemsQueue = [];
-        private readonly ConcurrentQueue<TKey> _accessedItemsQueue = new(); // Tracks accessed keys that might expire
-        private readonly CancellationTokenSource _cancellationTokenSource;
-        private readonly AsyncLock _evictionLock = new();
-        private readonly Task _backgroundTask;
+        // Thrown by a flight when the factory fails, so that every waiter can wrap it in its own CacheFactoryException.
+        private sealed class FactoryFailedException(Exception innerException) : Exception(null, innerException);
+
+        private sealed class Entry(TValue value, long created, long lastWritten, long lastAccess)
+        {
+            public TValue Value { get; } = value;
+            public long Created { get; } = created;
+            public long LastWritten { get; } = lastWritten;
+            public long LastAccess => Interlocked.Read(ref lastAccess);
+
+            public void Touch(long now) => Interlocked.Exchange(ref lastAccess, now);
+
+            public Entry WithValue(TValue value, long now) => new(value, Created, now, now);
+        }
+
+        private readonly ConcurrentDictionary<TKey, Entry> _entries = [];
+        private readonly ConcurrentDictionary<TKey, AsyncLazy<TValue>> _inFlight = [];
+        private readonly Lock _capacityLock = new();
+        private readonly CancellationTokenSource _cancellationTokenSource = new();
+        private readonly CancellationToken _cancellationToken;
+        private readonly TimeProvider _timeProvider;
+        private readonly PeriodicTimer? _sweepTimer;
+        private int _disposed;
 
         public readonly int Capacity;
         public readonly TimeSpan TimeToLive;
         public readonly TimeSpan EvictionInterval;
         public readonly bool ThrowIfCapacityExceeded;
         public readonly bool SlidingExpiration;
+        public readonly CacheEvictionPolicy EvictionPolicy;
 
-        public int Count => _cache.Count;
-        public TKey[] Keys => _cache.Keys.ToArray();
-        public TValue[] Values =>
-            _cache
-                .Values
-                .Select(x => x.Value)
-                .ToArray();
+        /// <summary>
+        /// Number of entries in the cache. It includes expired entries the background sweep has not removed yet,
+        /// so it can be late by at most one <see cref="EvictionInterval"/>. Running factories are not counted.
+        /// </summary>
+        public int Count
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return _entries.Count;
+            }
+        }
+
+        /// <summary>Keys of the live entries (expired entries are skipped). O(n).</summary>
+        public TKey[] Keys
+        {
+            get
+            {
+                ThrowIfDisposed();
+                long now = Now();
+                var keys = _entries
+                    .Where(x => !IsExpired(x.Value, now))
+                    .Select(x => x.Key);
+
+                return keys.ToArray();
+            }
+        }
+
+        /// <summary>Values of the live entries (expired entries are skipped). O(n).</summary>
+        public TValue[] Values
+        {
+            get
+            {
+                ThrowIfDisposed();
+                long now = Now();
+                var values = _entries
+                    .Where(x => !IsExpired(x.Value, now))
+                    .Select(x => x.Value.Value);
+
+                return values.ToArray();
+            }
+        }
 
         public MemoryCache() : this(new MemoryCacheOptions())
         {
@@ -54,312 +125,384 @@ namespace Hector.Threading.Caching
 
         public MemoryCache(MemoryCacheOptions options)
         {
-            _cancellationTokenSource = new();
+            ArgumentNullException.ThrowIfNull(options);
+
+            TimeSpan timeToLive = options.TimeToLive ?? TimeSpan.FromMinutes(5);
+
+            if (options.Capacity < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options), options.Capacity, "Capacity cannot be negative");
+            }
+
+            if (timeToLive != Timeout.InfiniteTimeSpan && timeToLive <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options), timeToLive, "TimeToLive must be positive or Timeout.InfiniteTimeSpan");
+            }
+
+            if (options.EvictionInterval is TimeSpan evictionInterval && evictionInterval <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options), evictionInterval, "EvictionInterval must be positive");
+            }
 
             Capacity = options.Capacity;
-            TimeToLive = options.TimeToLive ?? TimeSpan.FromMinutes(5);
-            EvictionInterval = options.EvictionInterval ?? new TimeSpan(Math.Max(new TimeSpan(TimeToLive.Ticks / 100L * 10).Ticks, TimeSpan.FromMilliseconds(300).Ticks)); // 10%
-
-            _backgroundTask = DoBackgroundWorkAsync();
+            TimeToLive = timeToLive;
+            EvictionInterval = options.EvictionInterval
+                ?? TimeSpan.FromTicks(Math.Max(timeToLive.Ticks / 10, TimeSpan.FromMilliseconds(300).Ticks)); // 10%
             ThrowIfCapacityExceeded = options.ThrowIfCapacityExceeded;
             SlidingExpiration = options.SlidingExpiration;
+            EvictionPolicy = options.EvictionPolicy;
+
+            _timeProvider = options.TimeProvider ?? TimeProvider.System;
+            _cancellationToken = _cancellationTokenSource.Token;
+
+            // Every field is assigned before the sweep starts.
+            if (timeToLive != Timeout.InfiniteTimeSpan)
+            {
+                _sweepTimer = new PeriodicTimer(EvictionInterval, _timeProvider);
+                _ = SweepAsync(_sweepTimer);
+            }
         }
 
         public async ValueTask<TValue> GetOrCreateAsync(TKey key, Func<CancellationToken, ValueTask<TValue>> valueFactory, CancellationToken cancellationToken = default)
         {
-            if (TryGetValue(key, out TValue? cacheItemValue))
+            ArgumentNullException.ThrowIfNull(valueFactory);
+            ThrowIfDisposed();
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (TryGetValue(key, out TValue? cachedValue))
             {
-                return cacheItemValue!;
+                return cachedValue!;
             }
 
-            if (ThrowIfCapacityExceeded && _cache.Count - Capacity == 0)
+            if (!_inFlight.TryGetValue(key, out AsyncLazy<TValue>? flight))
             {
-                throw new IndexOutOfRangeException("The capacity has been exceeded");
+                // A flight that finished between the two lookups has promoted its value before leaving _inFlight.
+                if (TryGetValue(key, out cachedValue))
+                {
+                    return cachedValue!;
+                }
+
+                ThrowIfFull();
+
+                AsyncLazy<TValue> candidate = null!;
+                candidate = new AsyncLazy<TValue>(() => RunFlightAsync(key, valueFactory, candidate));
+                flight = _inFlight.GetOrAdd(key, candidate);
             }
-
-            TaskCompletionSource<TValue> self = new();
-            CacheChannel<TKey, TValue> channel = GetCacheChannel(key);
-            channel.Start();
-
-            Message<TKey, TValue> msg = new(key, valueFactory, self);
-            await channel.WriteAsync(msg, cancellationToken).ConfigureAwait(false);
 
             try
             {
-                return await self.Task.ConfigureAwait(false);
+                return await flight.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (FactoryFailedException ex)
             {
-                throw new CacheFactoryException("An error occurred in creating the value", ex);
+                throw new CacheFactoryException("An error occurred in creating the value", ex.InnerException);
             }
         }
 
         public bool TryGetValue(TKey key, out TValue? value)
         {
+            ThrowIfDisposed();
+
             value = default;
-            if (_cache.TryGetValue(key, out ICacheItem<TValue>? cacheItem))
+            if (!_entries.TryGetValue(key, out Entry? entry))
             {
-                if (cacheItem.IsExpired())
-                {
-                    _cache.TryRemove(key, out _);
-                }
-                else
-                {
-                    if (_cache.TryUpdate(key, cacheItem.WithUpdatedAccessTime(), cacheItem))
-                    {
-                        _accessedItemsQueue.Enqueue(key); // Re-enqueue the key when accessed
-                        value = cacheItem.Value;
-                        return true;
-                    }
-                }
+                return false;
             }
 
-            return false;
+            long now = Now();
+            if (IsExpired(entry, now))
+            {
+                _entries.TryRemove(new KeyValuePair<TKey, Entry>(key, entry));
+                return false;
+            }
+
+            entry.Touch(now);
+            value = entry.Value;
+            return true;
         }
 
+        /// <summary>
+        /// Removes the key. When a factory is running for the key it is detached: its waiters still get the value,
+        /// which is not cached, and returns <c>false</c> because there is no value yet.
+        /// </summary>
         public bool TryRemove(TKey key, out TValue? value)
         {
-            bool removed = _cache.TryRemove(key, out ICacheItem<TValue>? cacheItem);
-            value = removed ? cacheItem!.Value : default;
-            return removed;
+            ThrowIfDisposed();
+
+            _inFlight.TryRemove(key, out _);
+
+            value = default;
+            if (!_entries.TryRemove(key, out Entry? entry))
+            {
+                return false;
+            }
+
+            if (IsExpired(entry, Now()))
+            {
+                return false;
+            }
+
+            value = entry.Value;
+            return true;
         }
 
-#pragma warning disable CS1998 // Async method lacks 'await' operators and will run synchronously
-        public async Task ClearAsync()
-#pragma warning restore CS1998 // Async method lacks 'await' operators and will run synchronously
+        /// <summary>Removes every entry and detaches every running factory: its waiters still get the value, which is not cached.</summary>
+        public void Clear()
         {
-            await CleanChannelPoolAsync().ConfigureAwait(false);
-            _cache.Clear();
+            ThrowIfDisposed();
 
-            _accessedItemsQueue.Clear();
-            _addedItemsQueue.Clear();
+            _inFlight.Clear();
+            _entries.Clear();
         }
 
+        /// <summary>Adds the value if the key is missing and has no running factory.</summary>
+        /// <exception cref="InvalidOperationException">The cache is full and <see cref="ThrowIfCapacityExceeded"/> is set.</exception>
         public bool TryAdd(TKey key, TValue value)
         {
-            if (ThrowIfCapacityExceeded && _cache.Count - Capacity == 0)
+            ThrowIfDisposed();
+
+            if (_inFlight.ContainsKey(key))
             {
-                throw new IndexOutOfRangeException("The capacity has been exceeded");
+                return false;
             }
 
-            if (Capacity > 0)
-            {
-                _addedItemsQueue.Enqueue(key);
-            }
-
-            return _cache.TryAdd(key, CacheItem.Create(value, TimeToLive, SlidingExpiration));
+            long now = Now();
+            return TryInsert(key, new Entry(value, now, now, now));
         }
 
         public bool TryUpdate(TKey key, TValue value)
         {
-            if (_cache.TryGetValue(key, out ICacheItem<TValue>? cacheItem))
+            ThrowIfDisposed();
+
+            while (_entries.TryGetValue(key, out Entry? entry))
             {
-                if (cacheItem.IsExpired())
+                long now = Now();
+                if (IsExpired(entry, now))
                 {
-                    _cache.TryRemove(key, out _);
+                    _entries.TryRemove(new KeyValuePair<TKey, Entry>(key, entry));
+                    return false;
                 }
-                else
+
+                if (_entries.TryUpdate(key, entry.WithValue(value, now), entry))
                 {
-                    if (_cache.TryUpdate(key, CacheItem.FromExisting(cacheItem, value, TimeToLive, SlidingExpiration), cacheItem))
-                    {
-                        _accessedItemsQueue.Enqueue(key); // Re-enqueue the key when accessed
-                        return true;
-                    }
+                    return true;
                 }
             }
 
             return false;
         }
 
-        public bool ContainsKey(TKey key) => _cache.ContainsKey(key);
-
-        private CacheChannel<TKey, TValue> GetCacheChannel(TKey key) =>
-            _channelPool
-                .GetOrAdd(key,
-                _ =>
-                    new
-                    (
-                        async msg =>
-                        {
-                            if (!TryGetValue(msg.Key, out TValue? cacheItemValue))
-                            {
-                                // Check and evict before adding new item
-                                ValueTask<TValue> factoryTask = msg.Factory(_cancellationTokenSource.Token);
-
-                                await TryEvictOldestIfNeededAsync().ConfigureAwait(false);
-
-                                cacheItemValue = await factoryTask.ConfigureAwait(false);
-
-                                _cache.TryAdd(msg.Key, CacheItem.Create(cacheItemValue, TimeToLive, SlidingExpiration));
-
-                                if (Capacity > 0)
-                                {
-                                    _addedItemsQueue.Enqueue(msg.Key);
-                                }
-                            }
-
-                            return cacheItemValue!;
-                        },
-                        _cancellationTokenSource.Token
-                    )
-                );
-
-        private Task DoBackgroundWorkAsync()
+        public bool ContainsKey(TKey key)
         {
-            Task evictAccessedItemsTask = EvictExpiredAccessedItemsAsync();
-            Task evictStaleItemsTask = EvictExpiredStaleItemsAsync();
-            Task cleaningTask = LoopCleanChannelPoolAsync();
+            ThrowIfDisposed();
 
-            return Task.WhenAll(evictAccessedItemsTask, evictStaleItemsTask, cleaningTask);
-        }
-
-        private async Task EvictExpiredAccessedItemsAsync()
-        {
-            while (!_cancellationTokenSource.Token.IsCancellationRequested && _accessedItemsQueue.TryDequeue(out TKey? key))
-            {
-                await Task.Delay(EvictionInterval, _cancellationTokenSource.Token).ConfigureAwait(false);
-                TryEvictItemIfExpired(key);
-            }
-        }
-
-        private async Task EvictExpiredStaleItemsAsync()
-        {
-            while (!_cancellationTokenSource.Token.IsCancellationRequested)
-            {
-                await Task.Delay(EvictionInterval, _cancellationTokenSource.Token).ConfigureAwait(false);
-
-                // Find keys in the cache that are not currently in the cleanup queue
-                foreach (TKey? key in _cache.Keys.Except(_accessedItemsQueue))
-                {
-                    if (_cancellationTokenSource.Token.IsCancellationRequested)
-                    {
-                        break;
-                    }
-
-                    TryEvictItemIfExpired(key);
-                }
-            }
-        }
-
-        private void TryEvictItemIfExpired(TKey key)
-        {
-            if (_cache.TryGetValue(key, out ICacheItem<TValue>? cacheItem))
-            {
-                if (cacheItem.IsExpired())
-                {
-                    _cache.TryRemove(key, out _); // Expired, so remove
-                }
-                else
-                {
-                    _accessedItemsQueue.Enqueue(key); // Not expired, enqueue for future cleanup
-                }
-            }
-        }
-
-        private async Task LoopCleanChannelPoolAsync()
-        {
-            while (!_cancellationTokenSource.Token.IsCancellationRequested)
-            {
-                await Task.Delay(EvictionInterval, _cancellationTokenSource.Token).ConfigureAwait(false);
-                await CleanChannelPoolAsync().ConfigureAwait(false);
-            }
-        }
-
-        private async Task CleanChannelPoolAsync()
-        {
-            foreach (TKey key in _channelPool.Keys)
-            {
-                if (_cancellationTokenSource.Token.IsCancellationRequested)
-                {
-                    break;
-                }
-
-                if (_channelPool.TryRemove(key, out CacheChannel<TKey, TValue>? channel))
-                {
-                    try
-                    {
-                        channel.Complete();
-                        await channel.StopAsync().ConfigureAwait(false);
-                    }
-                    catch (TaskCanceledException)
-                    {
-                        // Ignore cancellation exceptions during cleanup
-                    }
-                }
-            }
-        }
-
-        private async ValueTask TryEvictOldestIfNeededAsync()
-        {
-            if (Capacity <= 0
-                || ThrowIfCapacityExceeded
-                || _cache.Count - Capacity < 0)
-            {
-                return;
-            }
-
-            using (await _evictionLock.LockAsync(_cancellationTokenSource.Token).ConfigureAwait(false))
-            {
-                // Re-check after acquiring lock
-                if (_cache.Count - Capacity < 0)
-                {
-                    return;
-                }
-
-                int removedKeysCount = 0, itemsToRemoveCount = _cache.Count - Capacity + 1;
-
-                while (removedKeysCount++ < itemsToRemoveCount && _addedItemsQueue.TryDequeue(out TKey? key))
-                {
-                    if (!_cache.ContainsKey(key))
-                    {
-                        removedKeysCount--;
-                        continue;
-                    }
-
-                    _cache.TryRemove(key, out _);
-                }
-            }
+            return _entries.TryGetValue(key, out Entry? entry) && !IsExpired(entry, Now());
         }
 
         public void Dispose()
         {
-            foreach (CacheChannel<TKey, TValue> item in _channelPool.Values)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
             {
-                item.Complete();
+                return;
             }
 
             _cancellationTokenSource.Cancel();
-
-            foreach (CacheChannel<TKey, TValue> item in _channelPool.Values)
-            {
-                try
-                {
-                    item.Stop();
-                }
-                catch (TaskCanceledException)
-                {
-                    // Ignore cancellation exceptions during cleanup
-                }
-            }
-
-            _channelPool.Clear();
-            _cache.Clear();
-
-            StopTask(_backgroundTask);
-
+            _sweepTimer?.Dispose();
+            _inFlight.Clear();
+            _entries.Clear();
             _cancellationTokenSource.Dispose();
         }
 
-        private static void StopTask(Task task)
+        private async Task<TValue> RunFlightAsync(TKey key, Func<CancellationToken, ValueTask<TValue>> valueFactory, AsyncLazy<TValue> self)
+        {
+            // The factory starts behind a yield: the caller that creates the flight never runs its synchronous part,
+            // and a synchronous throw lands in the task.
+            await Task.Yield();
+
+            try
+            {
+                TValue value;
+                try
+                {
+                    value = await valueFactory(_cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    throw new FactoryFailedException(ex);
+                }
+
+                Promote(key, value, self);
+                return value;
+            }
+            finally
+            {
+                // After the promotion, so a caller arriving in between finds the value in one of the two dictionaries.
+                _inFlight.TryRemove(new KeyValuePair<TKey, AsyncLazy<TValue>>(key, self));
+            }
+        }
+
+        private void Promote(TKey key, TValue value, AsyncLazy<TValue> flight)
+        {
+            // A detached flight (TryRemove, Clear, Dispose) never caches its value.
+            if (!_inFlight.TryGetValue(key, out AsyncLazy<TValue>? current) || !ReferenceEquals(current, flight))
+            {
+                return;
+            }
+
+            long now = Now();
+            TryInsert(key, new Entry(value, now, now, now));
+        }
+
+        // Adds the entry unless the key already has a live one. Capacity is enforced here, under the capacity lock.
+        private bool TryInsert(TKey key, Entry entry)
+        {
+            if (Capacity <= 0)
+            {
+                return TryInsertCore(key, entry);
+            }
+
+            lock (_capacityLock)
+            {
+                return TryInsertCore(key, entry);
+            }
+        }
+
+        private bool TryInsertCore(TKey key, Entry entry)
+        {
+            long now = Now();
+
+            if (_entries.TryGetValue(key, out Entry? existing))
+            {
+                if (!IsExpired(existing, now))
+                {
+                    return false;
+                }
+
+                _entries.TryRemove(new KeyValuePair<TKey, Entry>(key, existing));
+            }
+
+            if (Capacity > 0 && _entries.Count >= Capacity)
+            {
+                RemoveExpired(now);
+
+                if (_entries.Count >= Capacity)
+                {
+                    if (ThrowIfCapacityExceeded)
+                    {
+                        throw new InvalidOperationException("The capacity has been exceeded");
+                    }
+
+                    EvictVictim();
+                }
+            }
+
+            bool added = _entries.TryAdd(key, entry);
+
+            if (added && Volatile.Read(ref _disposed) != 0)
+            {
+                _entries.Clear();
+            }
+
+            return added;
+        }
+
+        private void EvictVictim()
+        {
+            while (true)
+            {
+                KeyValuePair<TKey, Entry>? victim = null;
+                long victimTimestamp = long.MaxValue;
+
+                foreach (KeyValuePair<TKey, Entry> pair in _entries)
+                {
+                    long timestamp = EvictionPolicy == CacheEvictionPolicy.OldestCreated
+                        ? pair.Value.Created
+                        : pair.Value.LastAccess;
+
+                    if (victim is null || timestamp < victimTimestamp)
+                    {
+                        victim = pair;
+                        victimTimestamp = timestamp;
+                    }
+                }
+
+                if (victim is null || _entries.TryRemove(victim.Value))
+                {
+                    return;
+                }
+            }
+        }
+
+        // Before the factory starts: with ThrowIfCapacityExceeded a full cache fails fast.
+        private void ThrowIfFull()
+        {
+            if (Capacity <= 0 || !ThrowIfCapacityExceeded || _entries.Count < Capacity)
+            {
+                return;
+            }
+
+            lock (_capacityLock)
+            {
+                if (_entries.Count >= Capacity)
+                {
+                    RemoveExpired(Now());
+                }
+
+                if (_entries.Count >= Capacity)
+                {
+                    throw new InvalidOperationException("The capacity has been exceeded");
+                }
+            }
+        }
+
+        private async Task SweepAsync(PeriodicTimer timer)
         {
             try
             {
-                task.GetAwaiter().GetResult();
+                while (await timer.WaitForNextTickAsync(_cancellationToken).ConfigureAwait(false))
+                {
+                    RemoveExpired(Now());
+                }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException)
             {
-                // Ignore cancellation exceptions during cleanup
+                // The cache has been disposed.
             }
         }
+
+        private void RemoveExpired(long now)
+        {
+            if (TimeToLive == Timeout.InfiniteTimeSpan)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<TKey, Entry> pair in _entries)
+            {
+                if (IsExpired(pair.Value, now))
+                {
+                    _entries.TryRemove(pair);
+                }
+            }
+        }
+
+        private bool IsExpired(Entry entry, long now)
+        {
+            if (TimeToLive == Timeout.InfiniteTimeSpan)
+            {
+                return false;
+            }
+
+            long reference = SlidingExpiration ? entry.LastAccess : entry.LastWritten;
+            return now - reference > TimeToLive.Ticks;
+        }
+
+        private long Now() => _timeProvider.GetUtcNow().UtcTicks;
+
+        private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     }
 }
