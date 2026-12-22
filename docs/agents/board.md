@@ -16,11 +16,13 @@ Linking a draft PR moves the issue to `In progress`, and linking an open PR move
 ## Commit reference
 `#<id>`, found by the pattern `#[0-9]+`.
 
-## Default card type
-A plain issue with no type label.
+## Card type
+GitHub issue type: `Task`, `Bug` or `Feature`. Default `Task`.
+
+Set: `gh issue edit <id> --type <name>`. Remove: `gh issue edit <id> --remove-type`.
 
 ## Bug
-Label `bug`. Narrative (steps to reproduce) in the issue body; no extra fields.
+Issue type `Bug`. Narrative (steps to reproduce) in the issue body; no extra fields.
 
 ## Child placement
 Labels and milestone, copied from the parent. The link is a `Part of #<parent>` reference in the child's body.
