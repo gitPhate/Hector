@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -150,6 +151,54 @@ namespace Hector.Excel.Tests
             // Assert
             await writing.Should().ThrowAsync<OperationCanceledException>();
             WriterTempFiles(tempDirectory).Except(filesBefore).Should().BeEmpty();
+        }
+
+        [Theory]
+        [InlineData(AutoFitMode.None, false)]
+        [InlineData(AutoFitMode.None, true)]
+        [InlineData(AutoFitMode.Sample, false)]
+        [InlineData(AutoFitMode.Sample, true)]
+        [InlineData(AutoFitMode.Exact, false)]
+        [InlineData(AutoFitMode.Exact, true)]
+        public async Task CreateExcelFileAsync_CancelledOnMaterialisedSource_StopsAtThatRow(AutoFitMode mode, bool dataTable)
+        {
+            // Arrange: without a header row, RowStyle is called once per data row
+            const int cancelledRow = 10;
+            using CancellationTokenSource cancellation = new();
+            List<int> rowsStyled = [];
+            ExcelWriter writer = new(_options with
+            {
+                CreateHeaderRow = false,
+                ColumnWidths = new ColumnWidthOptions(Mode: mode),
+                RowStyle = row =>
+                {
+                    rowsStyled.Add(row);
+                    if (row == cancelledRow)
+                    {
+                        cancellation.Cancel();
+                    }
+
+                    return null;
+                }
+            });
+            ReportRow[] rows = Enumerable.Range(0, 1_000).Select(i => new ReportRow { Member = $"m{i}" }).ToArray();
+            DataTable table = new();
+            table.Columns.Add("Member", typeof(string));
+            foreach (ReportRow row in rows)
+            {
+                table.Rows.Add(row.Member);
+            }
+
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = dataTable
+                ? () => writer.CreateExcelFileAsync("Report", table, output, ct: cancellation.Token)
+                : () => writer.CreateExcelFileAsync("Report", rows, output, ct: cancellation.Token);
+
+            // Assert
+            await writing.Should().ThrowAsync<OperationCanceledException>();
+            rowsStyled.Max().Should().Be(cancelledRow);
         }
 
         // ExcelWriter names its temp files with Path.GetRandomFileName() ("abcdefgh.ijk"); other processes write unrelated files to the same folder.
