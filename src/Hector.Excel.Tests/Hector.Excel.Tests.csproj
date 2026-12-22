@@ -4,7 +4,6 @@
 
   <ItemGroup>
     <PackageReference Include="ClosedXML" />
-    <PackageReference Include="DotNetEnv" />
     <PackageReference Include="System.Linq.Async" />
   </ItemGroup>
 
