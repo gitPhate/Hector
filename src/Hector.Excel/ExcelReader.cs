@@ -125,6 +125,13 @@ namespace Hector.Excel
         {
             OpenSheet(reader, worksheet.SheetIndex, worksheet.SheetName);
 
+            // Without a header nothing is expected from a sheet that has no cell at all, such as the one written for an empty
+            // source. With one, the missing header is reported: it is usually the wrong file or sheet.
+            if (worksheet.HeaderMode == HeaderMode.NoHeader && reader.FieldCount == 0 && !HasAnyCell(reader))
+            {
+                yield break;
+            }
+
             ColumnReader[] columnReaders = BuildColumnReaders(BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode));
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
             ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate(typeof(T));
@@ -146,6 +153,19 @@ namespace Hector.Excel
 
                 yield return item;
             }
+        }
+
+        private static bool HasAnyCell(ExcelDataReader reader)
+        {
+            while (reader.Read())
+            {
+                if (reader.RowFieldCount > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static void OpenSheet(ExcelDataReader reader, int? requestedSheetIndex, string? sheetName)
