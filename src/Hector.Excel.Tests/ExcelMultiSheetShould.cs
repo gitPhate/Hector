@@ -253,8 +253,8 @@ namespace Hector.Excel.Tests
             using XLWorkbook package = Reopen(output);
             foreach (IXLWorksheet sheet in package.Worksheets)
             {
-                XmlWidth(sheet, 1).Should().BeLessThan(20, because: $"'{sheet.Name}' is not auto-fitted");
-                XmlWidth(sheet, 2).Should().BeLessThan(20);
+                sheet.Column(1).Width.Should().Be(sheet.ColumnWidth, because: $"'{sheet.Name}' is not auto-fitted");
+                sheet.Column(2).Width.Should().Be(sheet.ColumnWidth);
             }
         }
 
