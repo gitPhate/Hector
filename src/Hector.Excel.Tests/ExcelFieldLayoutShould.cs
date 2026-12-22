@@ -75,6 +75,16 @@ namespace Hector.Excel.Tests
             columns.Select(c => c.ColumnName).Should().Equal("Alpha", "Gamma", "Delta", "B");
         }
 
+        [Fact]
+        public void Resolve_BlankName_FallsBackToPropertyName()
+        {
+            // Act
+            ExcelColumn[] columns = ExcelFieldLayout.Resolve<BlankNameRow>();
+
+            // Assert
+            columns.Select(c => c.ColumnName).Should().Equal("Empty", "Blank", "BlankWithOrder");
+        }
+
         // ---- order resolution ----
 
         [Fact]
@@ -263,6 +273,18 @@ namespace Hector.Excel.Tests
 
             [ExcelField("Delta")]
             public string D { get; set; }
+        }
+
+        class BlankNameRow
+        {
+            [ExcelField("")]
+            public string Empty { get; set; }
+
+            [ExcelField(" ")]
+            public string Blank { get; set; }
+
+            [ExcelField(" ", 3)]
+            public string BlankWithOrder { get; set; }
         }
 
         class GetOnlyAttributedRow

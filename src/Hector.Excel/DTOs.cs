@@ -113,13 +113,9 @@ namespace Hector.Excel
         {
         }
 
+        /// <param name="columnName">The column header. When blank, the property name is used.</param>
         public ExcelFieldAttribute(string columnName)
         {
-            if (columnName.IsNullOrBlankString())
-            {
-                throw new NotSupportedException("Invalid values provided");
-            }
-
             ColumnName = columnName;
         }
 
