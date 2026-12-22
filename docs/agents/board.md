@@ -16,6 +16,9 @@ Linking a draft PR moves the issue to `In progress`, and linking an open PR move
 ## Commit reference
 `#<id>`, found by the pattern `#[0-9]+`.
 
+## Card link
+A closing line in the PR description: `Closes #<id>`.
+
 ## Card type
 GitHub issue type: `Task`, `Bug` or `Feature`. Default `Task`.
 
@@ -25,7 +28,7 @@ Set: `gh issue edit <id> --type <name>`. Remove: `gh issue edit <id> --remove-ty
 Issue type `Bug`. Narrative (steps to reproduce) in the issue body; no extra fields.
 
 ## Child placement
-Labels and milestone, copied from the parent. The link is a `Part of #<parent>` reference in the child's body.
+Labels and milestone, copied from the parent. The link is the native parent relationship (sub-issue), shown under Relationships: `gh issue create --parent <parent>` for a new child, `gh issue edit <id> --parent <parent>` for an existing one.
 
 ## Comment markup
 Markdown (GitHub-flavored).
