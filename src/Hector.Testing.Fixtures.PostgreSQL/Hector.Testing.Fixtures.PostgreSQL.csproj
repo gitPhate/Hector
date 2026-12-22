@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Hector.Testing.Fixtures\Hector.Testing.Fixtures.csproj" />
+    <ProjectReference Include="..\Hector.Data.PostgreSQL\Hector.Data.PostgreSQL.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hector.Testing.Fixtures.PostgreSQL.Tests" />
+  </ItemGroup>
+
+</Project>

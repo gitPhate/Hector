@@ -217,6 +217,7 @@ public sealed record PostgreSQLTestContainerOptions(string DatabaseName)
     public string Username { get; init; } = "postgres";
     public string Password { get; init; } = "Test123!";
     public int? DebugPort { get; init; } = 65473;
+    public string? DumpFolder { get; init; } // host folder mounted read-only (decision 11)
 }
 ```
 
@@ -229,8 +230,8 @@ public sealed record PostgreSQLTestContainerOptions(string DatabaseName)
   sessions do not block it), `CloneDatabaseAsync(template, target)` (terminates other sessions on the
   template, then `CREATE DATABASE target TEMPLATE template STRATEGY = FILE_COPY`, decision 12). Identifiers are double-quoted with embedded
   quotes doubled. Maintenance commands run on the `postgres` database without pooling.
-- `RestoreDatabaseDumpAsync(dumpFilePath, databaseName)` copies the file into the container (from its path,
-  never loaded into memory: decision 11) and runs
+- `RestoreDatabaseDumpAsync(dumpFilePath, databaseName)` brings the file into the container (never loaded
+  into memory: decision 11) and runs
   `pg_restore --no-owner --no-privileges --disable-triggers` as `Username` (fix 3). A non-zero exit code
   throws `InvalidOperationException` carrying stderr. Blank arguments: `ArgumentException`.
 - `StartAsync`, `DisposeAsync` start and remove the container.
@@ -297,11 +298,11 @@ a parameterless type and registers it as an xUnit v3 assembly fixture.
 Same shape as PostgreSQL; only the differences are listed.
 
 - `SqlServerTestContainerOptions(DatabaseName)`: `Image = "mcr.microsoft.com/mssql/server:2022-latest"`,
-  `Password = "Test123!"`, `DebugPort = 61433`. The Testcontainers module creates `DatabaseName` at start.
+  `Password = "Test123!"`, `DebugPort = 61433`, `DumpFolder` as PostgreSQL. The Testcontainers module creates `DatabaseName` at start.
 - Connection strings set `Encrypt = false`, `TrustServerCertificate = true`. Maintenance commands run on
   `master` without pooling. Identifiers are bracket-quoted (`]` doubled), literals escape `'`.
 - `DropDatabaseAsync`: if the database exists, `SET SINGLE_USER WITH ROLLBACK IMMEDIATE`, then drop.
-- `RestoreDatabaseDumpAsync(bakFilePath, databaseName)` copies the `.bak` (from its path, as PostgreSQL) to
+- `RestoreDatabaseDumpAsync(bakFilePath, databaseName)` brings the `.bak` (as PostgreSQL) to
   `/var/opt/mssql/backup/test-database.bak`, reads `RESTORE FILELISTONLY`, drops the target, and restores
   with a `MOVE` per file to `/var/opt/mssql/data/<db>_<i>.<mdf|ndf|ldf>`, `REPLACE, RECOVERY`. A backup
   with no files: `InvalidOperationException`.
@@ -463,16 +464,17 @@ file runs, and fires again on a later insert (decision 8).
     consumer use: starting backups are made once, outside the tests, with the standard tools; fixtures are
     sped up by the shared server's templates; a failing test's database is inspected through `DebugPort`.
     Making it public later breaks nothing.
-11. **Dumps are copied from their path, not loaded into memory.** The ported code reads the whole dump
-    into a `byte[]` and copies that: a production backup of a few GB takes that much memory in the test
-    process, and one over ~2 GB (the `byte[]` limit) cannot be restored at all. The containers copy the
-    file through the Testcontainers `CopyAsync` overload taking a file (`FileInfo`). **To verify during
-    implementation**, with a test (a throwaway one is enough) restoring a dump larger than 2 GB: the copy
-    succeeds and the test process memory stays well below the file size. If the `FileInfo` overload
-    buffers the whole file, the fallback is a bind mount of the dump folder (`WithBindMount`), which
-    Testcontainers discourages because host paths are not available on every Docker setup.
+11. **Dumps are never loaded into memory.** The ported code reads the whole dump into a `byte[]` and copies
+    that: a production backup of a few GB takes that much memory in the test process, and one over ~2 GB
+    cannot be restored at all. Verified on Testcontainers 4.17.0: its `CopyAsync` overload taking a
+    `FileInfo` builds the archive in memory too and fails over 2 GB. So the folder of the dump is mounted
+    read-only (`WithBindMount`): the providers set `DumpFolder` from `DumpFilePath`. The file is then copied
+    to the container's own disk before the restore: `pg_restore` seeks through it, and a 2.3 GB dump took
+    212 s from a mounted folder on Docker Desktop for Windows against 41 s with the copy. A dump outside
+    `DumpFolder` is copied through Testcontainers, up to 2 GB. Accepted: mounting needs a Docker daemon that
+    sees the host paths.
 12. **PostgreSQL clones use `STRATEGY = FILE_COPY`.** The default `WAL_LOG` (PostgreSQL 15+) copies the
     template block by block through the WAL and suits small templates; with a template restored from a
     production dump, every acquire would write the whole database twice. `FILE_COPY` copies the files and
-    forces a checkpoint, which is cheap in this container (`fsync=off`). **To confirm by measurement** in
-    the same large-dump test as decision 11: clone time with `FILE_COPY` against `WAL_LOG`.
+    forces a checkpoint, which is cheap in this container (`fsync=off`). Measured on a 1.3 GB database: 0.4–1.2 s
+    with `FILE_COPY` against about 2.5 s with `WAL_LOG`.
