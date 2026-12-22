@@ -17,7 +17,7 @@ namespace Hector.Excel
 {
     public class ExcelWriter(ExcelWriterOptions options)
     {
-        private readonly ExcelWriterOptions _options = options;
+        private readonly ExcelWriterOptions _options = options ?? throw new ArgumentNullException(nameof(options));
         private readonly Dictionary<Type, string> _typeFormatMap = BuildTypeFormatMap(options);
 
         /// <remarks>
@@ -25,32 +25,44 @@ namespace Hector.Excel
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync<T>(string sheetName, T[] data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
-            CreateExcelFileAsync([new ExcelArraySheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
+        public Task CreateExcelFileAsync<T>(string sheetName, T[] data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(sheetName);
+            return CreateExcelFileAsync([new ExcelArraySheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
+        }
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync<T>(string sheetName, IAsyncEnumerable<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
-            CreateExcelFileAsync([new ExcelAsyncSheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
+        public Task CreateExcelFileAsync<T>(string sheetName, IAsyncEnumerable<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(sheetName);
+            return CreateExcelFileAsync([new ExcelAsyncSheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
+        }
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync(string sheetName, string[] columnNames, IAsyncEnumerable<object?[]> rows, Stream stream, CancellationToken ct = default) =>
-            CreateExcelFileAsync([new ExcelAsyncSheet(sheetName, columnNames, rows)], stream, ct);
+        public Task CreateExcelFileAsync(string sheetName, string[] columnNames, IAsyncEnumerable<object?[]> rows, Stream stream, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(sheetName);
+            return CreateExcelFileAsync([new ExcelAsyncSheet(sheetName, columnNames, rows)], stream, ct);
+        }
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
-            CreateExcelFileAsync([new ExcelDataTableSheet(sheetName, data, propertiesToExclude)], stream, ct);
+        public Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(sheetName);
+            return CreateExcelFileAsync([new ExcelDataTableSheet(sheetName, data, propertiesToExclude)], stream, ct);
+        }
 
         /// <summary>
         /// Writes one worksheet per entry of <paramref name="sheets"/>, in order, into a single workbook.
@@ -63,6 +75,9 @@ namespace Hector.Excel
         /// </remarks>
         public async Task CreateExcelFileAsync(ExcelSheet[] sheets, Stream stream, CancellationToken ct = default)
         {
+            ArgumentNullException.ThrowIfNull(sheets);
+            ArgumentNullException.ThrowIfNull(stream);
+
             if (sheets.Length == 0)
             {
                 throw new ArgumentException("At least one sheet is required: a workbook without worksheets is not a valid xlsx file.", nameof(sheets));

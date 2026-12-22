@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Data;
 
@@ -11,7 +12,7 @@ namespace Hector.Excel
     {
         private protected ExcelSheet(string name, string[]? propertiesToExclude)
         {
-            Name = name;
+            Name = name ?? throw new ArgumentNullException(nameof(name));
             PropertiesToExclude = propertiesToExclude;
         }
 
@@ -27,7 +28,9 @@ namespace Hector.Excel
     /// <summary>A worksheet filled from an array.</summary>
     public sealed class ExcelArraySheet<T>(string name, T[] data, string[]? propertiesToExclude = null) : ExcelSheet(name, propertiesToExclude)
     {
-        internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateArraySource(data, PropertiesToExclude);
+        private readonly T[] _data = data ?? throw new ArgumentNullException(nameof(data));
+
+        internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateArraySource(_data, PropertiesToExclude);
     }
 
     /// <summary>
@@ -36,7 +39,9 @@ namespace Hector.Excel
     /// </summary>
     public sealed class ExcelAsyncSheet<T>(string name, IAsyncEnumerable<T> data, string[]? propertiesToExclude = null) : ExcelSheet(name, propertiesToExclude)
     {
-        internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateAsyncSource(data, PropertiesToExclude);
+        private readonly IAsyncEnumerable<T> _data = data ?? throw new ArgumentNullException(nameof(data));
+
+        internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateAsyncSource(_data, PropertiesToExclude);
     }
 
     /// <summary>
@@ -50,12 +55,17 @@ namespace Hector.Excel
     /// </remarks>
     public sealed class ExcelAsyncSheet(string name, string[] columnNames, IAsyncEnumerable<object?[]> rows) : ExcelSheet(name, null)
     {
-        internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateUntypedAsyncSource(columnNames, rows);
+        private readonly string[] _columnNames = columnNames ?? throw new ArgumentNullException(nameof(columnNames));
+        private readonly IAsyncEnumerable<object?[]> _rows = rows ?? throw new ArgumentNullException(nameof(rows));
+
+        internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateUntypedAsyncSource(_columnNames, _rows);
     }
 
     /// <summary>A worksheet filled from a <see cref="DataTable"/>.</summary>
     public sealed class ExcelDataTableSheet(string name, DataTable data, string[]? propertiesToExclude = null) : ExcelSheet(name, propertiesToExclude)
     {
-        internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateDataTableSource(data, PropertiesToExclude);
+        private readonly DataTable _data = data ?? throw new ArgumentNullException(nameof(data));
+
+        internal override ExcelRowSource CreateSource(ExcelWriter writer) => writer.CreateDataTableSource(_data, PropertiesToExclude);
     }
 }
