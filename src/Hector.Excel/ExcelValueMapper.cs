@@ -85,6 +85,8 @@ namespace Hector.Excel
                     return new Cell(time.ToTimeSpan().TotalDays, styleId);
                 case short sh:
                     return new Cell((int)sh, styleId);
+                case ushort us:
+                    return new Cell((int)us, styleId);
                 case byte by:
                     return new Cell((int)by, styleId);
                 case sbyte sb:

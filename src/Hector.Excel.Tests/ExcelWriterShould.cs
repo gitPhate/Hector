@@ -659,7 +659,7 @@ namespace Hector.Excel.Tests
         [InlineData(typeof(uint))]
         [InlineData(typeof(long))]
         [InlineData(typeof(ulong))]
-        public async Task CreateExcelFileAsync_FormatIntegerValues_AppliesGroupingToEveryIntegralType(Type integerType)
+        public async Task CreateExcelFileAsync_FormatIntegerValues_WritesGroupedNumberForEveryIntegralType(Type integerType)
         {
             // Arrange
             ExcelWriterOptions options = _options with { FormatIntegerValues = true };
@@ -674,7 +674,39 @@ namespace Hector.Excel.Tests
 
             // Assert
             using XLWorkbook package = Reopen(output);
-            package.Worksheet(1).Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0");
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.DataType.Should().Be(XLDataType.Number);
+            cell.GetValue<int>().Should().Be(1);
+            cell.Style.NumberFormat.Format.Should().Be("#,##0");
+        }
+
+        [Theory]
+        [InlineData(typeof(byte))]
+        [InlineData(typeof(sbyte))]
+        [InlineData(typeof(short))]
+        [InlineData(typeof(ushort))]
+        [InlineData(typeof(int))]
+        [InlineData(typeof(uint))]
+        [InlineData(typeof(long))]
+        [InlineData(typeof(ulong))]
+        public async Task CreateExcelFileAsync_IntegralType_WritesNumberWithoutGroupingByDefault(Type integerType)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+            DataTable table = new();
+            table.Columns.Add("Value", integerType);
+            table.Rows.Add(Convert.ChangeType(1, integerType));
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.DataType.Should().Be(XLDataType.Number);
+            cell.GetValue<int>().Should().Be(1);
+            cell.Style.NumberFormat.Format.Should().BeEmpty();
         }
 
         [Fact]
