@@ -9,6 +9,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -21,6 +22,9 @@ namespace Hector.Excel
         // DateTime.FromOADate throws for values at or beyond either bound.
         const double OADateExclusiveMin = -657435.0;
         const double OADateExclusiveMax = 2958466.0;
+
+        // .xls files declare a Windows code page (usually 1252), which .NET only knows once this provider is registered.
+        static ExcelReader() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
         /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
         public T[] GetExcelWorksheet<T>(string filePath, ExcelWorksheetReadOptions? worksheet = null) =>
