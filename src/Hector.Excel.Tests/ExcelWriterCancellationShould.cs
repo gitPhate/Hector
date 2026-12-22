@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Data;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -11,38 +10,14 @@ using Hector.Excel;
 
 namespace Hector.Excel.Tests
 {
-    // The temp-file check lists the temp directory: it is redirected to a per-test folder, so no other test (or test project) can write there
-    [CollectionDefinition(nameof(ExcelWriterCancellationShould), DisableParallelization = true)]
-    public class ExcelWriterCancellationCollection;
-
-    [Collection(nameof(ExcelWriterCancellationShould))]
-    public class ExcelWriterCancellationShould : IDisposable
+    [Collection(TempDirectoryCollection.Name)]
+    public sealed class ExcelWriterCancellationShould : IDisposable
     {
-        static readonly string[] _tempVariables = ["TMP", "TEMP", "TMPDIR"];
-
         static readonly ExcelWriterOptions _options = new("REMIRA Italia SRL", "Excel report");
 
-        readonly string _tempDirectory = Path.Combine(Path.GetTempPath(), "hector-excel-cancel-" + Path.GetRandomFileName());
-        readonly Dictionary<string, string?> _originalTempVariables = new();
+        readonly RedirectedTempDirectory _temp = new();
 
-        public ExcelWriterCancellationShould()
-        {
-            Directory.CreateDirectory(_tempDirectory);
-            foreach (string variable in _tempVariables)
-            {
-                _originalTempVariables[variable] = Environment.GetEnvironmentVariable(variable);
-                Environment.SetEnvironmentVariable(variable, _tempDirectory);
-            }
-        }
-
-        public void Dispose()
-        {
-            foreach (KeyValuePair<string, string?> original in _originalTempVariables)
-            {
-                Environment.SetEnvironmentVariable(original.Key, original.Value);
-            }
-            Directory.Delete(_tempDirectory, recursive: true);
-        }
+        public void Dispose() => _temp.Dispose();
 
         public static IEnumerable<object[]> EveryModeAndSourceShape() =>
             from mode in new[] { AutoFitMode.None, AutoFitMode.Sample, AutoFitMode.Exact }
@@ -54,8 +29,6 @@ namespace Hector.Excel.Tests
         public async Task CreateExcelFileAsync_Cancelled_ThrowsAndLeavesNoTempFile(AutoFitMode mode, bool untyped)
         {
             // Arrange
-            string tempDirectory = Path.GetTempPath();
-            HashSet<string> filesBefore = [.. WriterTempFiles(tempDirectory)];
             using CancellationTokenSource cancellation = new();
             ExcelWriter writer = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: mode) });
             using MemoryStream output = new();
@@ -95,7 +68,7 @@ namespace Hector.Excel.Tests
 
             // Assert
             await writing.Should().ThrowAsync<OperationCanceledException>();
-            WriterTempFiles(tempDirectory).Except(filesBefore).Should().BeEmpty();
+            _temp.Files().Should().BeEmpty();
         }
 
         [Theory]
@@ -103,8 +76,6 @@ namespace Hector.Excel.Tests
         public async Task CreateExcelFileAsync_CancelledDuringLaterSheet_ThrowsAndLeavesNoTempFile(AutoFitMode mode, bool untyped)
         {
             // Arrange
-            string tempDirectory = Path.GetTempPath();
-            HashSet<string> filesBefore = [.. WriterTempFiles(tempDirectory)];
             using CancellationTokenSource cancellation = new();
             ExcelWriter writer = new(_options with { ColumnWidths = new ColumnWidthOptions(Mode: mode) });
             using MemoryStream output = new();
@@ -150,7 +121,7 @@ namespace Hector.Excel.Tests
 
             // Assert
             await writing.Should().ThrowAsync<OperationCanceledException>();
-            WriterTempFiles(tempDirectory).Except(filesBefore).Should().BeEmpty();
+            _temp.Files().Should().BeEmpty();
         }
 
         [Theory]
@@ -200,9 +171,5 @@ namespace Hector.Excel.Tests
             await writing.Should().ThrowAsync<OperationCanceledException>();
             rowsStyled.Max().Should().Be(cancelledRow);
         }
-
-        // ExcelWriter names its temp files with Path.GetRandomFileName() ("abcdefgh.ijk"); other processes write unrelated files to the same folder.
-        static string[] WriterTempFiles(string directory) =>
-            Directory.GetFiles(directory).Where(path => Regex.IsMatch(Path.GetFileName(path), @"^[a-z0-9]{8}\.[a-z0-9]{3}$", RegexOptions.IgnoreCase)).ToArray();
     }
 }
