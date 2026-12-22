@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Testcontainers.MsSql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Hector.Testing.Fixtures\Hector.Testing.Fixtures.csproj" />
+    <ProjectReference Include="..\Hector.Data.SqlServer\Hector.Data.SqlServer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hector.Testing.Fixtures.SqlServer.Tests" />
+  </ItemGroup>
+
+</Project>

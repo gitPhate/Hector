@@ -21,4 +21,8 @@
     <PackageReference Include="coverlet.MTP" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Hector.Testing\Hector.Testing.csproj" />
+  </ItemGroup>
+
 </Project>

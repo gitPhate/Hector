@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\Hector.Tests.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="..\Hector.Testing.Fixtures.PostgreSQL\Hector.Testing.Fixtures.PostgreSQL.csproj" />
+    <ProjectReference Include="..\Hector.Testing.Fixtures.Tests.Shared\Hector.Testing.Fixtures.Tests.Shared.csproj" />
+  </ItemGroup>
+
+</Project>
