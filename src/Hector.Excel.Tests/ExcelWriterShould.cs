@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Excel;
-using Hector.Excel.Tests.IntegrationTests;
 
 namespace Hector.Excel.Tests
 {
@@ -963,14 +962,6 @@ namespace Hector.Excel.Tests
 
 #nullable disable
 
-    public class ReportRow
-    {
-        public string Member { get; set; }
-        public DateTime Date { get; set; }
-        public decimal Hours { get; set; }
-        public string Note { get; set; }
-    }
-
     public class AttributedWriteRow
     {
         [ExcelField(5)]
@@ -992,11 +983,6 @@ namespace Hector.Excel.Tests
 
         [ExcelField(2)]
         public string Second { get; set; }
-    }
-
-    public class LinkRow
-    {
-        public string Link { get; set; }
     }
 
     public class CountRow

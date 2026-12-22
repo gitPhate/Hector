@@ -12,12 +12,6 @@ namespace Hector.Excel.Tests
 {
     public class ReadValueShould
     {
-        public enum Colour
-        {
-            Red,
-            Green
-        }
-
         public class ReadValueRow<T>
         {
             public int Id { get; set; }

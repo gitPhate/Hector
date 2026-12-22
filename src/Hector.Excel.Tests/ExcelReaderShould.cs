@@ -222,8 +222,8 @@ namespace Hector.Excel.Tests
             // Assert
             rows.Should().BeEquivalentTo(new ColouredRow[]
             {
-                new() { Count = 0, Colour = ReadValueShould.Colour.Red },
-                new() { Count = 7, Colour = ReadValueShould.Colour.Green }
+                new() { Count = 0, Colour = Colour.Red },
+                new() { Count = 7, Colour = Colour.Green }
             }, options => options.WithStrictOrdering());
         }
 
@@ -388,43 +388,5 @@ namespace Hector.Excel.Tests
             public override void SetLength(long value) => throw new NotSupportedException();
             public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
-
-        /// <summary>
-        /// Wraps a seekable stream to simulate a genuinely forward-only source (e.g. a network stream), so
-        /// tests can exercise the async temp-file-copy path rather than the already-seekable shortcut.
-        /// </summary>
-        sealed class NonSeekableStream(Stream inner) : Stream
-        {
-            public override bool CanRead => true;
-            public override bool CanSeek => false;
-            public override bool CanWrite => false;
-            public override long Length => throw new NotSupportedException();
-            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-            public override void Flush() => inner.Flush();
-            public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
-            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-            public override void SetLength(long value) => throw new NotSupportedException();
-            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        }
-    }
-
-#nullable disable
-
-    public class Person
-    {
-        public string Name { get; set; }
-        public DateTime BirthDate { get; set; }
-        public decimal Score { get; set; }
-    }
-
-    public class ColouredRow
-    {
-        public int Count { get; set; }
-        public ReadValueShould.Colour Colour { get; set; }
-    }
-
-    public class SequenceRow
-    {
-        public string Label { get; set; }
     }
 }

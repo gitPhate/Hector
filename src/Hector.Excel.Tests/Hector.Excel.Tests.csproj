@@ -9,6 +9,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="Hector.Excel.Tests.Fixtures" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

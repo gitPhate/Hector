@@ -602,14 +602,6 @@ namespace Hector.Excel.Tests.IntegrationTests
         public string Note { get; set; }
     }
 
-    public class DateAndTimeRow
-    {
-        public DateOnly Day { get; set; }
-        public TimeOnly Time { get; set; }
-        public DateOnly? OptionalDay { get; set; }
-        public TimeOnly? OptionalTime { get; set; }
-    }
-
     public class StreamRow
     {
         public int Id { get; set; }

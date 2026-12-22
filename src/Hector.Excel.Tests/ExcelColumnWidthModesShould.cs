@@ -555,12 +555,4 @@ namespace Hector.Excel.Tests
 
     /// <summary>The four kinds of row source, each with its own column-width code path.</summary>
     public enum RowSource { Array, DataTable, Stream, UntypedStream }
-
-#nullable disable
-
-    public class WidthRow
-    {
-        public string ShortColumn { get; set; }
-        public string LongColumn { get; set; }
-    }
 }
