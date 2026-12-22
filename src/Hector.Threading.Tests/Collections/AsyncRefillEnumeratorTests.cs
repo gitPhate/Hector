@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Hector.Threading.Collections;
@@ -17,7 +18,7 @@ namespace Hector.Threading.Tests.Collections
 
             AsyncRefillEnumerator<long> enumerator = new(getDataAsync, 10);
 
-            Task<long>[] tasks = Enumerable.Range(0, 30).Select(_ => enumerator.GetNextValueAsync()).ToArray();
+            var tasks = Enumerable.Range(0, 30).Select(_ => enumerator.GetNextValueAsync().AsTask());
             long[] values = await Task.WhenAll(tasks);
 
             var grouped = values.GroupBy(n => n).ToArray();
@@ -79,9 +80,9 @@ namespace Hector.Threading.Tests.Collections
         {
             AsyncRefillEnumerator<int> enumerator = new(_ => Array.Empty<int>().AsResultTask(), 5);
 
-            await FluentActions
-                .Awaiting(enumerator.GetNextValueAsync)
-                .Should().ThrowAsync<InvalidOperationException>()
+            Func<Task> act = async () => await enumerator.GetNextValueAsync();
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("Unable to generate more values");
         }
 
@@ -90,9 +91,77 @@ namespace Hector.Threading.Tests.Collections
         {
             AsyncRefillEnumerator<int> enumerator = new(_ => throw new ApplicationException("boom"), 5);
 
-            await FluentActions
-                .Awaiting(enumerator.GetNextValueAsync)
-                .Should().ThrowAsync<ApplicationException>().WithMessage("boom");
+            Func<Task> act = async () => await enumerator.GetNextValueAsync();
+
+            await act.Should().ThrowAsync<ApplicationException>().WithMessage("boom");
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_TokenAlreadyCancelled_ThrowsWithoutCallingFactory()
+        {
+            int calls = 0;
+            AsyncRefillEnumerator<int> enumerator = new(_ =>
+            {
+                calls++;
+                return new[] { 1 }.AsResultTask();
+            }, 1);
+
+            Func<Task> act = async () => await enumerator.GetNextValueAsync(new CancellationToken(canceled: true));
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            calls.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_TokenCancelledWithBufferedItems_ThrowsWithoutConsumingItem()
+        {
+            AsyncRefillEnumerator<int> enumerator = new(n => Enumerable.Range(1, n).ToArray().AsResultTask(), 3);
+            await enumerator.GetNextValueAsync();
+
+            Func<Task> act = async () => await enumerator.GetNextValueAsync(new CancellationToken(canceled: true));
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            (await enumerator.GetNextValueAsync()).Should().Be(2);
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_TokenCancelledDuringRefill_CancelsOnlyThatCaller()
+        {
+            int calls = 0;
+            TaskCompletionSource<int[]> refill = new();
+            AsyncRefillEnumerator<int> enumerator = new(_ =>
+            {
+                calls++;
+                return refill.Task;
+            }, 1);
+            using CancellationTokenSource cts = new();
+
+            Task<int> cancelled = enumerator.GetNextValueAsync(cts.Token).AsTask();
+            Task<int> waiting = enumerator.GetNextValueAsync().AsTask();
+            await cts.CancelAsync();
+
+            await FluentActions.Awaiting(() => cancelled).Should().ThrowAsync<OperationCanceledException>();
+            refill.SetResult([42]);
+            (await waiting).Should().Be(42);
+            calls.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_TokenCancelledBeforeNextRefill_DoesNotCallFactoryAgain()
+        {
+            int calls = 0;
+            using CancellationTokenSource cts = new();
+            AsyncRefillEnumerator<int> enumerator = new(_ =>
+            {
+                calls++;
+                cts.Cancel();
+                return Array.Empty<int>().AsResultTask();
+            }, 1);
+
+            Func<Task> act = async () => await enumerator.GetNextValueAsync(cts.Token);
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            calls.Should().Be(1);
         }
     }
 }
