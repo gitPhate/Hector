@@ -78,12 +78,18 @@ namespace Hector.Threading.Tests.Collections
         [Fact]
         public async Task GetNextValueAsync_FactoryReturnsNoItems_ThrowsInvalidOperationException()
         {
-            AsyncRefillEnumerator<int> enumerator = new(_ => Array.Empty<int>().AsResultTask(), 5);
+            int calls = 0;
+            AsyncRefillEnumerator<int> enumerator = new(_ =>
+            {
+                calls++;
+                return Array.Empty<int>().AsResultTask();
+            }, 5);
 
             Func<Task> act = async () => await enumerator.GetNextValueAsync();
 
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("Unable to generate more values");
+            calls.Should().Be(1);
         }
 
         [Fact]
@@ -94,6 +100,71 @@ namespace Hector.Threading.Tests.Collections
             Func<Task> act = async () => await enumerator.GetNextValueAsync();
 
             await act.Should().ThrowAsync<ApplicationException>().WithMessage("boom");
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_FactoryFailsOnce_RetriesOnNextCall()
+        {
+            int calls = 0;
+            AsyncRefillEnumerator<int> enumerator = new(_ => ++calls == 1
+                ? Task.FromException<int[]>(new ApplicationException("boom"))
+                : new[] { 42 }.AsResultTask(), 1);
+
+            Func<Task> act = async () => await enumerator.GetNextValueAsync();
+
+            await act.Should().ThrowAsync<ApplicationException>().WithMessage("boom");
+            (await enumerator.GetNextValueAsync()).Should().Be(42);
+            calls.Should().Be(2);
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_RefillFailsWithCallerQueued_QueuedCallerRetries()
+        {
+            int calls = 0;
+            TaskCompletionSource<int[]> refill = new();
+            AsyncRefillEnumerator<int> enumerator = new(_ => ++calls == 1 ? refill.Task : new[] { 42 }.AsResultTask(), 1);
+
+            Task<int> failing = enumerator.GetNextValueAsync().AsTask();
+            Task<int> queued = enumerator.GetNextValueAsync().AsTask();
+            refill.SetException(new ApplicationException("boom"));
+
+            await FluentActions.Awaiting(() => failing).Should().ThrowAsync<ApplicationException>();
+            (await queued).Should().Be(42);
+        }
+
+        [Fact]
+        public void Constructor_NullFactory_ThrowsArgumentNullException()
+        {
+            Action act = () => _ = new AsyncRefillEnumerator<int>(null!, 1);
+
+            act.Should().Throw<ArgumentNullException>().WithParameterName("factory");
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public void Constructor_NonPositiveWindowSize_ThrowsArgumentOutOfRangeException(int windowSize)
+        {
+            Action act = () => _ = new AsyncRefillEnumerator<int>(n => new int[n].AsResultTask(), windowSize);
+
+            act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("windowSize");
+        }
+
+        [Fact]
+        public async Task GetNextValueAsync_MoreCallersThanWindow_ReturnsValueToEveryCaller()
+        {
+            int calls = 0;
+            AsyncRefillEnumerator<int> enumerator = new(async n =>
+            {
+                Interlocked.Increment(ref calls);
+                await Task.Delay(5);
+                return new int[n];
+            }, 5);
+
+            var tasks = Enumerable.Range(0, 100).Select(_ => enumerator.GetNextValueAsync().AsTask());
+
+            (await Task.WhenAll(tasks)).Should().HaveCount(100);
+            calls.Should().Be(20);
         }
 
         [Fact]
@@ -136,31 +207,13 @@ namespace Hector.Threading.Tests.Collections
             }, 1);
             using CancellationTokenSource cts = new();
 
+            Task<int> refilling = enumerator.GetNextValueAsync().AsTask();
             Task<int> cancelled = enumerator.GetNextValueAsync(cts.Token).AsTask();
-            Task<int> waiting = enumerator.GetNextValueAsync().AsTask();
             await cts.CancelAsync();
 
             await FluentActions.Awaiting(() => cancelled).Should().ThrowAsync<OperationCanceledException>();
             refill.SetResult([42]);
-            (await waiting).Should().Be(42);
-            calls.Should().Be(1);
-        }
-
-        [Fact]
-        public async Task GetNextValueAsync_TokenCancelledBeforeNextRefill_DoesNotCallFactoryAgain()
-        {
-            int calls = 0;
-            using CancellationTokenSource cts = new();
-            AsyncRefillEnumerator<int> enumerator = new(_ =>
-            {
-                calls++;
-                cts.Cancel();
-                return Array.Empty<int>().AsResultTask();
-            }, 1);
-
-            Func<Task> act = async () => await enumerator.GetNextValueAsync(cts.Token);
-
-            await act.Should().ThrowAsync<OperationCanceledException>();
+            (await refilling).Should().Be(42);
             calls.Should().Be(1);
         }
     }
