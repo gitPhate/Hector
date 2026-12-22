@@ -1,0 +1,115 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using FluentAssertions;
+
+namespace Hector.Excel.Tests;
+
+/// <summary>What the writer writes, the reader gives back.</summary>
+public class ExcelRoundTripShould
+{
+    static async Task<T[]> RoundTripAsync<T>(T[] rows)
+    {
+        using MemoryStream workbook = new();
+        await new ExcelWriter(new ExcelWriterOptions("REMIRA Italia SRL", "Excel report")).CreateExcelFileAsync("Report", rows, workbook);
+        workbook.Position = 0;
+        return await new ExcelReader().GetExcelWorksheetAsync<T>(workbook);
+    }
+
+    class AllTypesRow
+    {
+        public string? Text { get; set; }
+        public int IntValue { get; set; }
+        public long LongValue { get; set; }
+        public short ShortValue { get; set; }
+        public ushort UShortValue { get; set; }
+        public byte ByteValue { get; set; }
+        public sbyte SByteValue { get; set; }
+        public uint UIntValue { get; set; }
+        public ulong ULongValue { get; set; }
+        public float FloatValue { get; set; }
+        public double DoubleValue { get; set; }
+        public decimal DecimalValue { get; set; }
+        public bool BoolValue { get; set; }
+        public DateTime DateValue { get; set; }
+        public DateTime? OptionalDate { get; set; }
+        public Colour Colour { get; set; }
+        public Guid Identifier { get; set; }
+        public TimeSpan Duration { get; set; }
+        public DateTimeOffset Offset { get; set; }
+        public char Initial { get; set; }
+        public string? Note { get; set; }
+    }
+
+    [Fact]
+    public async Task GetExcelWorksheetAsync_EveryMappedType_GivesBackWrittenValues()
+    {
+        // Arrange
+        AllTypesRow[] rows =
+        [
+            new()
+            {
+                Text = "Perché è già l'ora? <&> \"quote\" 😀\nsecond line",
+                IntValue = -42,
+                LongValue = 9_000_000_000L,
+                ShortValue = -123,
+                UShortValue = 1234,
+                ByteValue = 200,
+                SByteValue = -100,
+                UIntValue = 123_456u,
+                ULongValue = 987_654_321UL,
+                FloatValue = 1.5f,
+                DoubleValue = 3.25,
+                DecimalValue = 12.5m,
+                BoolValue = true,
+                DateValue = new DateTime(2026, 3, 15),
+                OptionalDate = new DateTime(2026, 3, 18),
+                Colour = Colour.Green,
+                Identifier = Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301"),
+                Duration = TimeSpan.FromMinutes(90),
+                Offset = new DateTimeOffset(2026, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)),
+                Initial = 'R',
+                Note = null
+            }
+        ];
+
+        // Act and Assert
+        (await RoundTripAsync(rows)).Should().BeEquivalentTo(rows);
+    }
+
+    [Fact]
+    public async Task GetExcelWorksheetAsync_DateOnlyAndTimeOnly_GivesBackWrittenValues()
+    {
+        // Arrange
+        DateAndTimeRow[] rows =
+        [
+            new() { Day = new DateOnly(2026, 3, 15), Time = new TimeOnly(10, 30, 15), OptionalDay = new DateOnly(2026, 12, 31), OptionalTime = new TimeOnly(23, 59, 59) },
+            new() { Day = new DateOnly(1999, 1, 2), Time = new TimeOnly(0, 0, 0), OptionalDay = null, OptionalTime = null }
+        ];
+
+        // Act and Assert
+        (await RoundTripAsync(rows)).Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+    }
+
+    class AttributedRow
+    {
+        [ExcelField("Codice", Order = 5)]
+        public string? Code { get; set; }
+
+        [ExcelField(1)]
+        public int Id { get; set; }
+
+        [ExcelField("Nota")]
+        public string? Note { get; set; }
+    }
+
+    [Fact]
+    public async Task GetExcelWorksheetAsync_AttributedClass_GivesBackWrittenValues()
+    {
+        // Arrange
+        AttributedRow[] rows = [new() { Id = 7, Code = "R01", Note = "kept" }];
+
+        // Act and Assert
+        (await RoundTripAsync(rows)).Should().BeEquivalentTo(rows);
+    }
+}

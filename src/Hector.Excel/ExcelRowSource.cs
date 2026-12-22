@@ -48,6 +48,7 @@ namespace Hector.Excel
         {
             foreach (object?[] values in ReadRows())
             {
+                ct.ThrowIfCancellationRequested();
                 yield return values;
             }
         }

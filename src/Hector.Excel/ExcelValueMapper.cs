@@ -55,6 +55,27 @@ namespace Hector.Excel
         public static Cell ToHyperlinkCell(string text, Uri uri, StyleId? styleId) =>
             new(Formula.Hyperlink(uri, text), text, styleId);
 
+        private const int FirstExcelYear = 1900;
+
+        // Excel has no date before 1900: as serials those would show as "########", and years 1 to 99 throw while writing.
+        // A default value becomes an empty cell and any other date ISO text, both of which the reader converts back.
+        private static Cell ToDateCell(DateTime date, StyleId? styleId)
+        {
+            if (date.Year >= FirstExcelYear)
+            {
+                return new Cell(date, styleId);
+            }
+
+            if (date == default)
+            {
+                return new Cell((string?)null, styleId);
+            }
+
+            string format = date.TimeOfDay == TimeSpan.Zero ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss.FFFFFFF";
+
+            return new Cell(date.ToString(format, CultureInfo.InvariantCulture), styleId);
+        }
+
         public static Cell ToCell(object? value, StyleId? styleId)
         {
             switch (value)
@@ -68,6 +89,10 @@ namespace Hector.Excel
                     return new Cell(i, styleId);
                 case long l:
                     return new Cell(l, styleId);
+                // NaN and the infinities have no representation in the format: written as numbers, Excel cannot open the file.
+                case float f when !float.IsFinite(f):
+                case double nonFinite when !double.IsFinite(nonFinite):
+                    return new Cell((string?)null, styleId);
                 case float f:
                     return new Cell(f, styleId);
                 case double d:
@@ -77,14 +102,16 @@ namespace Hector.Excel
                 case bool b:
                     return new Cell(b, styleId);
                 case DateTime dt:
-                    return new Cell(dt, styleId);
+                    return ToDateCell(dt, styleId);
                 case DateOnly date:
-                    return new Cell(date.ToDateTime(TimeOnly.MinValue), styleId);
+                    return ToDateCell(date.ToDateTime(TimeOnly.MinValue), styleId);
                 case TimeOnly time:
                     // Excel stores a time of day as the fraction of a day
                     return new Cell(time.ToTimeSpan().TotalDays, styleId);
                 case short sh:
                     return new Cell((int)sh, styleId);
+                case ushort us:
+                    return new Cell((int)us, styleId);
                 case byte by:
                     return new Cell((int)by, styleId);
                 case sbyte sb:

@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Excel;
-using Hector.Excel.Tests.IntegrationTests;
 
 namespace Hector.Excel.Tests
 {
@@ -394,11 +393,13 @@ namespace Hector.Excel.Tests
             }
         }
 
+        const int MaxDistinctStyles = 4_000;
+
         [Fact]
         public async Task CreateExcelFileAsync_RowStyleOverStyleLimit_LeavesCellsUnstyled()
         {
-            // Arrange: every row asks for a different background color, far more than the 256 styles a sheet supports
-            const int rowCount = 300;
+            // Arrange: every row asks for a different background color, more than the workbook keeps
+            const int rowCount = MaxDistinctStyles + 100;
             ExcelWriterOptions options = _options with
             {
                 RowStyle = row => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
@@ -415,6 +416,58 @@ namespace Hector.Excel.Tests
             IXLWorksheet sheet = package.Worksheet(1);
             sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
             sheet.Cell(rowCount + 1, 1).GetText().Should().Be($"row {rowCount - 1}");
+            sheet.Cell(MaxDistinctStyles, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
+            sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_CellOverStyleLimit_KeepsNumberFormatAndLinkLook()
+        {
+            // Arrange
+            const int rowCount = MaxDistinctStyles + 100;
+            ExcelWriterOptions options = _options with
+            {
+                RowStyle = row => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
+            };
+            object?[][] rows = Enumerable.Range(0, rowCount).Select(i => new object?[] { "https://www.remira.com/", 1.5m }).ToArray();
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Link", "Amount"], UntypedRows(rows), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            IXLCell link = sheet.Cell(rowCount + 1, 1);
+            IXLCell amount = sheet.Cell(rowCount + 1, 2);
+            link.Style.Fill.PatternType.Should().Be(XLFillPatternValues.None);
+            link.Style.Font.Underline.Should().Be(XLFontUnderlineValues.Single);
+            link.Style.Font.FontColor.Color.ToArgb().Should().Be(Color.Blue.ToArgb());
+            amount.Style.Fill.PatternType.Should().Be(XLFillPatternValues.None);
+            amount.Style.NumberFormat.Format.Should().Be("#,##0.00");
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_CellStyleOverStyleLimit_LeavesCellsUnstyled()
+        {
+            // Arrange: every row asks for a different background color, more than the workbook keeps
+            const int rowCount = MaxDistinctStyles + 100;
+            ExcelWriterOptions options = _options with
+            {
+                CellStyle = (row, column, values) => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
+            };
+            LinkRow[] rows = Enumerable.Range(0, rowCount).Select(i => new LinkRow { Link = $"row {i}" }).ToArray();
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
             sheet.Cell(2, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
             sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
         }
@@ -489,7 +542,7 @@ namespace Hector.Excel.Tests
             sheet.Cell(1, 1).Style.Font.FontColor.Color.ToArgb().Should().Be(Argb("#000080"));
 
             sheet.Cell(2, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: "row 2 is even, so RowStyle bands it");
-            sheet.Cell(3, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().NotBe(Argb("#E0E0E0"), because: "row 3 is odd, so RowStyle returns null for it");
+            sheet.Cell(3, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "row 3 is odd, so RowStyle returns null for it");
         }
 
         [Fact]
@@ -579,30 +632,6 @@ namespace Hector.Excel.Tests
             sheet.Cell(2, 2).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: "RowStyle still applies where CellStyle adds nothing");
         }
 
-        [Fact]
-        public async Task CreateExcelFileAsync_CellStyleOverStyleLimit_LeavesCellsUnstyled()
-        {
-            // Arrange: every row asks for a different background color, far more than the 256 styles a sheet supports
-            const int rowCount = 300;
-            ExcelWriterOptions options = _options with
-            {
-                CellStyle = (row, column, values) => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
-            };
-            LinkRow[] rows = Enumerable.Range(0, rowCount).Select(i => new LinkRow { Link = $"row {i}" }).ToArray();
-            ExcelWriter writer = new(options);
-            using MemoryStream output = new();
-
-            // Act
-            await writer.CreateExcelFileAsync("Report", rows, output);
-
-            // Assert
-            using XLWorkbook package = Reopen(output);
-            IXLWorksheet sheet = package.Worksheet(1);
-            sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
-            sheet.Cell(2, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
-            sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
-        }
-
         [Theory]
         [InlineData(Hector.Excel.ExcelHorizontalAlignment.Left, XLAlignmentHorizontalValues.Left)]
         [InlineData(Hector.Excel.ExcelHorizontalAlignment.Center, XLAlignmentHorizontalValues.Center)]
@@ -660,7 +689,7 @@ namespace Hector.Excel.Tests
         [InlineData(typeof(uint))]
         [InlineData(typeof(long))]
         [InlineData(typeof(ulong))]
-        public async Task CreateExcelFileAsync_FormatIntegerValues_AppliesGroupingToEveryIntegralType(Type integerType)
+        public async Task CreateExcelFileAsync_FormatIntegerValues_WritesGroupedNumberForEveryIntegralType(Type integerType)
         {
             // Arrange
             ExcelWriterOptions options = _options with { FormatIntegerValues = true };
@@ -675,7 +704,75 @@ namespace Hector.Excel.Tests
 
             // Assert
             using XLWorkbook package = Reopen(output);
-            package.Worksheet(1).Cell(2, 1).Style.NumberFormat.Format.Should().Be("#,##0");
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.DataType.Should().Be(XLDataType.Number);
+            cell.GetValue<int>().Should().Be(1);
+            cell.Style.NumberFormat.Format.Should().Be("#,##0");
+        }
+
+        [Theory]
+        [InlineData(typeof(byte))]
+        [InlineData(typeof(sbyte))]
+        [InlineData(typeof(short))]
+        [InlineData(typeof(ushort))]
+        [InlineData(typeof(int))]
+        [InlineData(typeof(uint))]
+        [InlineData(typeof(long))]
+        [InlineData(typeof(ulong))]
+        public async Task CreateExcelFileAsync_IntegralType_WritesNumberWithoutGroupingByDefault(Type integerType)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+            DataTable table = new();
+            table.Columns.Add("Value", integerType);
+            table.Rows.Add(Convert.ChangeType(1, integerType));
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.DataType.Should().Be(XLDataType.Number);
+            cell.GetValue<int>().Should().Be(1);
+            cell.Style.NumberFormat.Format.Should().BeEmpty();
+        }
+
+        [Theory]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        [InlineData(double.NegativeInfinity)]
+        public async Task CreateExcelFileAsync_NonFiniteDouble_WritesEmptyCell(double value)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Value"], UntypedRows([value]), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).IsEmpty().Should().BeTrue();
+        }
+
+        [Theory]
+        [InlineData(float.NaN)]
+        [InlineData(float.PositiveInfinity)]
+        [InlineData(float.NegativeInfinity)]
+        public async Task CreateExcelFileAsync_NonFiniteFloat_WritesEmptyCell(float value)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Value"], UntypedRows([value]), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).IsEmpty().Should().BeTrue();
         }
 
         [Fact]
@@ -943,6 +1040,125 @@ namespace Hector.Excel.Tests
         }
 
         [Fact]
+        public async Task CreateExcelFileAsync_HeaderRow_PutsAutoFilterUpToLastColumn()
+        {
+            // Arrange
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(_options).CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).AutoFilter.Range.RangeAddress.ToStringRelative().Should().Be("A1:D1");
+        }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public async Task CreateExcelFileAsync_FilterOrHeaderDisabled_WritesNoAutoFilter(bool createHeaderRow, bool autoFilterHeader)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options with { CreateHeaderRow = createHeaderRow, AutoFilterHeader = autoFilterHeader });
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).AutoFilter.IsEnabled.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_RowStyleWithoutHeader_NumbersFirstDataRowAsOne()
+        {
+            // Arrange
+            ExcelWriterOptions options = _options with { CreateHeaderRow = false, RowStyle = row => row == 1 ? new ExcelStyle(Bold: true) : null };
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(options).CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.Cell(1, 1).Style.Font.Bold.Should().BeTrue();
+            sheet.Cell(2, 1).Style.Font.Bold.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_RowStyle_AppliesFontSettings()
+        {
+            // Arrange
+            ExcelStyle style = new(FontColor: ExcelColor.FromHex("#C00000"), Bold: true, Italic: true, Underline: true);
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(_options with { RowStyle = row => row == 2 ? style : null }).CreateExcelFileAsync("Report", SampleRows(), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLFont font = package.Worksheet(1).Cell(2, 1).Style.Font;
+            font.FontColor.Color.ToArgb().Should().Be(Argb("#C00000"));
+            font.Bold.Should().BeTrue();
+            font.Italic.Should().BeTrue();
+            font.Underline.Should().Be(XLFontUnderlineValues.Single);
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_LinkInStyledRow_KeepsFillAndBoldWithBlueUnderlinedText()
+        {
+            // Arrange
+            ExcelStyle style = new(BackgroundColor: ExcelColor.FromHex("#E0E0E0"), FontColor: ExcelColor.FromHex("#C00000"), Bold: true);
+            LinkRow[] rows = [new() { Link = "https://www.remira.com/" }];
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(_options with { RowStyle = _ => style }).CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLStyle cell = package.Worksheet(1).Cell(2, 1).Style;
+            cell.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"));
+            cell.Font.Bold.Should().BeTrue();
+            cell.Font.FontColor.Color.ToArgb().Should().Be(Color.Blue.ToArgb());
+            cell.Font.Underline.Should().Be(XLFontUnderlineValues.Single);
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_DataTableDbNull_WritesEmptyCell()
+        {
+            // Arrange
+            DataTable table = new();
+            table.Columns.Add("Name", typeof(string));
+            table.Columns.Add("Note", typeof(string));
+            table.Rows.Add("Anna", DBNull.Value);
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(_options).CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 2).IsEmpty().Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_ColumnNameOverExcelLimit_Throws()
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", [new string('x', 32_768)], UntypedRows(), output);
+
+            // Assert
+            await writing.Should().ThrowAsync<InvalidOperationException>().WithMessage("*32768*");
+        }
+
+        [Fact]
         public async Task CreateExcelFileAsync_DocumentProperties_WritesAuthorTitleSubject()
         {
             // Arrange
@@ -962,14 +1178,6 @@ namespace Hector.Excel.Tests
     }
 
 #nullable disable
-
-    public class ReportRow
-    {
-        public string Member { get; set; }
-        public DateTime Date { get; set; }
-        public decimal Hours { get; set; }
-        public string Note { get; set; }
-    }
 
     public class AttributedWriteRow
     {
@@ -992,11 +1200,6 @@ namespace Hector.Excel.Tests
 
         [ExcelField(2)]
         public string Second { get; set; }
-    }
-
-    public class LinkRow
-    {
-        public string Link { get; set; }
     }
 
     public class CountRow

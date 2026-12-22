@@ -8,12 +8,14 @@ namespace Hector.Excel
 {
     internal sealed class ExcelStyleRegistry
     {
-        private const int MaxDistinctStyles = 256;
+        private const int MaxDistinctStyles = 4_000;
 
         private static readonly Color HyperlinkColor = Color.Blue;
 
         private readonly Spreadsheet _spreadsheet;
         private readonly Dictionary<(ExcelStyle? Style, string? NumberFormat, bool IsHyperlink), StyleId?> _cache = [];
+
+        private int _styledCount;
 
         public ExcelStyleRegistry(Spreadsheet spreadsheet)
         {
@@ -29,18 +31,24 @@ namespace Hector.Excel
                 return cached;
             }
 
-            if (_cache.Count >= MaxDistinctStyles)
+            if (style is not null && _styledCount >= MaxDistinctStyles)
             {
-                // Past the cap the cell is written unstyled: throwing here would happen mid-write, after rows
-                // were already flushed, leaving the caller with a truncated file. Almost always caused by
+                // Past the cap only the style is dropped, so numbers, dates and links stay readable. Throwing here would
+                // happen mid-write, leaving the caller with a truncated file. Almost always caused by
                 // ExcelWriterOptions.RowStyle returning a unique style per row.
-                return null;
+                return GetOrAdd(null, numberFormat, isHyperlink);
             }
 
             Style? mergedStyle = BuildStyle(style, numberFormat, isHyperlink);
             StyleId? styleId = mergedStyle is null ? null : _spreadsheet.AddStyle(mergedStyle);
 
             _cache[key] = styleId;
+
+            if (style is not null)
+            {
+                _styledCount++;
+            }
+
             return styleId;
         }
 

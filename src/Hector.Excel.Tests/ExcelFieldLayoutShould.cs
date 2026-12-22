@@ -37,20 +37,27 @@ namespace Hector.Excel.Tests
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<MixedRow>();
 
             // Assert
-            columns.Select(c => c.Property.Name).Should().NotContain(nameof(MixedRow.NotAttributed));
-            columns.Should().HaveCount(4);
+            columns.Select(c => c.Property.Name).Should().Equal("A", "C", "D", "B");
         }
 
         [Fact]
-        public void Resolve_GetOnlyProperties_KeepsThemAsColumns()
+        public void Resolve_GetOnlyPropertyPlainClass_KeepsItAsColumn()
         {
             // Act
-            ExcelColumn[] plain = ExcelFieldLayout.Resolve<PlainRow>();
-            ExcelColumn[] attributed = ExcelFieldLayout.Resolve<GetOnlyAttributedRow>();
+            ExcelColumn[] columns = ExcelFieldLayout.Resolve<PlainRow>();
 
             // Assert
-            plain.Select(c => c.Property.Name).Should().Contain(nameof(PlainRow.Computed));
-            attributed.Select(c => c.Property.Name).Should().Equal("Amount", "Doubled");
+            columns.Select(c => c.Property.Name).Should().Equal("Zeta", "Alpha", "Computed");
+        }
+
+        [Fact]
+        public void Resolve_GetOnlyPropertyAttributedClass_KeepsItAsColumn()
+        {
+            // Act
+            ExcelColumn[] columns = ExcelFieldLayout.Resolve<GetOnlyAttributedRow>();
+
+            // Assert
+            columns.Select(c => c.Property.Name).Should().Equal("Amount", "Doubled");
         }
 
         // ---- name resolution ----
@@ -75,18 +82,17 @@ namespace Hector.Excel.Tests
             columns.Select(c => c.ColumnName).Should().Equal("Alpha", "Gamma", "Delta", "B");
         }
 
-        // ---- order resolution ----
-
         [Fact]
-        public void Resolve_NoAttributes_UsesDeclarationIndexAsOrder()
+        public void Resolve_BlankName_FallsBackToPropertyName()
         {
             // Act
-            ExcelColumn[] columns = ExcelFieldLayout.Resolve<PlainRow>();
+            ExcelColumn[] columns = ExcelFieldLayout.Resolve<BlankNameRow>();
 
             // Assert
-            columns.Select(c => c.SortOrder).Should().Equal(0, 1, 2);
-            columns.Should().OnlyContain(c => c.Order == null);
+            columns.Select(c => c.ColumnName).Should().Equal("Empty", "Blank", "BlankWithOrder");
         }
+
+        // ---- order resolution ----
 
         [Fact]
         public void Resolve_MixedOrders_FallsBackToDeclarationIndex()
@@ -95,29 +101,6 @@ namespace Hector.Excel.Tests
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<MixedRow>();
 
             // Assert: A has no order (index 0), B declares 5, C declares 2, D has no order (index 3, the unattributed property is not counted)
-            columns.ToDictionary(c => c.Property.Name, c => c.SortOrder).Should().Equal(new Dictionary<string, int>
-            {
-                ["A"] = 0,
-                ["B"] = 5,
-                ["C"] = 2,
-                ["D"] = 3
-            });
-            columns.ToDictionary(c => c.Property.Name, c => c.Order).Should().Equal(new Dictionary<string, ushort?>
-            {
-                ["A"] = null,
-                ["B"] = 5,
-                ["C"] = 2,
-                ["D"] = null
-            });
-        }
-
-        [Fact]
-        public void Resolve_ResolvedOrders_SortsColumns()
-        {
-            // Act
-            ExcelColumn[] columns = ExcelFieldLayout.Resolve<MixedRow>();
-
-            // Assert
             columns.Select(c => c.Property.Name).Should().Equal("A", "C", "D", "B");
         }
 
@@ -213,8 +196,8 @@ namespace Hector.Excel.Tests
             // Act
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<MixedRow>([nameof(MixedRow.A)]);
 
-            // Assert: D keeps its index 3 although A is gone
-            columns.Select(c => c.SortOrder).Should().Equal(2, 3, 5);
+            // Assert: D keeps its index 3 although A is gone, so it stays between C (2) and B (5)
+            columns.Select(c => c.Property.Name).Should().Equal("C", "D", "B");
         }
 
         [Fact]
@@ -263,6 +246,18 @@ namespace Hector.Excel.Tests
 
             [ExcelField("Delta")]
             public string D { get; set; }
+        }
+
+        class BlankNameRow
+        {
+            [ExcelField("")]
+            public string Empty { get; set; }
+
+            [ExcelField(" ")]
+            public string Blank { get; set; }
+
+            [ExcelField(" ", 3)]
+            public string BlankWithOrder { get; set; }
         }
 
         class GetOnlyAttributedRow

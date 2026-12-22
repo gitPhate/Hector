@@ -7,8 +7,8 @@ namespace Hector.Excel
 {
     /// <param name="RowStyle">
     /// Style for a given row number. Keep the set of distinct styles it returns small and bounded (e.g. two styles
-    /// alternated for banding): a sheet supports at most 256 distinct cell styles, and any further new style is
-    /// silently ignored (the cell is written without it).
+    /// alternated for banding): a workbook keeps at most 4,000 distinct cell styles, and any further new style is
+    /// silently ignored (the cell keeps its number format and link look only).
     /// </param>
     /// <param name="CellStyle">
     /// Style for a single cell, as (row number, 0-based column index, the row's values); numbering as in
@@ -17,7 +17,7 @@ namespace Hector.Excel
     /// win, while Bold/Italic/Underline/WrapText are OR-ed. Return <c>null</c> to add nothing.
     /// It must be a pure function of its arguments (with <see cref="AutoFitMode.Sample"/> and <see cref="AutoFitMode.Exact"/>
     /// the rows are read twice, so it may be called twice per cell) and must not keep the values array, which
-    /// is reused between rows. The 256 distinct styles cap described for <paramref name="RowStyle"/> applies.
+    /// is reused between rows. The 4,000 distinct styles cap described for <paramref name="RowStyle"/> applies.
     /// </param>
     public sealed record ExcelWriterOptions(
         string Author,
@@ -64,9 +64,9 @@ namespace Hector.Excel
                 throw new FormatException($"'{hex}' is not a valid hex color. Expected 6 hex digits, optionally prefixed with '#'.");
             }
 
-            byte r = byte.Parse(digits.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            byte g = byte.Parse(digits.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            byte b = byte.Parse(digits.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            byte r = byte.Parse(digits.Substring(0, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+            byte g = byte.Parse(digits.Substring(2, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+            byte b = byte.Parse(digits.Substring(4, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
 
             return Color.FromArgb(r, g, b);
         }
@@ -113,13 +113,9 @@ namespace Hector.Excel
         {
         }
 
+        /// <param name="columnName">The column header. When blank, the property name is used.</param>
         public ExcelFieldAttribute(string columnName)
         {
-            if (columnName.IsNullOrBlankString())
-            {
-                throw new NotSupportedException("Invalid values provided");
-            }
-
             ColumnName = columnName;
         }
 

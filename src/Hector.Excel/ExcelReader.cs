@@ -9,6 +9,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,6 +23,9 @@ namespace Hector.Excel
         const double OADateExclusiveMin = -657435.0;
         const double OADateExclusiveMax = 2958466.0;
 
+        // .xls files declare a Windows code page (usually 1252), which .NET only knows once this provider is registered.
+        static ExcelReader() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
         /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
         public T[] GetExcelWorksheet<T>(string filePath, ExcelWorksheetReadOptions? worksheet = null) =>
             EnumerateExcelWorksheet<T>(filePath, worksheet).ToArray();
@@ -29,7 +33,14 @@ namespace Hector.Excel
         /// <param name="worksheet">Overrides <see cref="ExcelReaderOptions.Worksheet"/> for this read.</param>
         public IEnumerable<T> EnumerateExcelWorksheet<T>(string filePath, ExcelWorksheetReadOptions? worksheet = null)
         {
-            worksheet ??= _options.Worksheet;
+            ArgumentNullException.ThrowIfNull(filePath);
+            return EnumerateFileRows<T>(filePath, worksheet ?? _options.Worksheet);
+        }
+
+        // An iterator runs nothing until the first element is asked for, so the public methods check their arguments
+        // and leave the iteration to these.
+        private IEnumerable<T> EnumerateFileRows<T>(string filePath, ExcelWorksheetReadOptions worksheet)
+        {
             using ExcelDataReader reader = ExcelDataReader.Create(filePath, BuildOptions(worksheet.HeaderMode));
 
             foreach (T item in EnumerateRows<T>(reader, worksheet))
@@ -60,9 +71,14 @@ namespace Hector.Excel
         /// Only copying a non-seekable <paramref name="fileStream"/> to a temp file is asynchronous: the parser has no async
         /// members, so reading the worksheet itself is synchronous.
         /// </remarks>
-        public async IAsyncEnumerable<T> EnumerateExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, [EnumeratorCancellation] CancellationToken ct = default)
+        public IAsyncEnumerable<T> EnumerateExcelWorksheetAsync<T>(Stream fileStream, ExcelWorksheetReadOptions? worksheet = null, CancellationToken ct = default)
         {
-            worksheet ??= _options.Worksheet;
+            ArgumentNullException.ThrowIfNull(fileStream);
+            return EnumerateStreamRowsAsync<T>(fileStream, worksheet ?? _options.Worksheet, ct);
+        }
+
+        private async IAsyncEnumerable<T> EnumerateStreamRowsAsync<T>(Stream fileStream, ExcelWorksheetReadOptions worksheet, [EnumeratorCancellation] CancellationToken ct)
+        {
             (Stream seekableStream, bool ownsStream) = await EnsureSeekableAsync(fileStream, ct).ConfigureAwait(false);
 
             try
@@ -87,12 +103,16 @@ namespace Hector.Excel
 
         public static string[] GetSheetNames(string filePath)
         {
+            ArgumentNullException.ThrowIfNull(filePath);
+
             using ExcelDataReader reader = ExcelDataReader.Create(filePath, new ExcelDataReaderOptions { ReadHiddenWorksheets = true });
             return reader.WorksheetNames.ToArray();
         }
 
         public static string[] GetSheetNames(Stream fileStream)
         {
+            ArgumentNullException.ThrowIfNull(fileStream);
+
             (Stream seekableStream, bool ownsStream) = EnsureSeekable(fileStream);
 
             try
@@ -125,6 +145,13 @@ namespace Hector.Excel
         {
             OpenSheet(reader, worksheet.SheetIndex, worksheet.SheetName);
 
+            // Without a header nothing is expected from a sheet that has no cell at all, such as the one written for an empty
+            // source. With one, the missing header is reported: it is usually the wrong file or sheet.
+            if (worksheet.HeaderMode == HeaderMode.NoHeader && reader.FieldCount == 0 && !HasAnyCell(reader))
+            {
+                yield break;
+            }
+
             ColumnReader[] columnReaders = BuildColumnReaders(BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode));
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
             ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate(typeof(T));
@@ -146,6 +173,19 @@ namespace Hector.Excel
 
                 yield return item;
             }
+        }
+
+        private static bool HasAnyCell(ExcelDataReader reader)
+        {
+            while (reader.Read())
+            {
+                if (reader.RowFieldCount > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static void OpenSheet(ExcelDataReader reader, int? requestedSheetIndex, string? sheetName)
@@ -236,14 +276,14 @@ namespace Hector.Excel
         // A get-only property (e.g. a computed one) is written like any other, but there is nothing to assign on read:
         // its column is left unread. It is dropped here, after the ordinals are fixed, so the other columns keep their
         // positions.
-        private ColumnReader[] BuildColumnReaders(Dictionary<int, PropertyInfo> propertyByOrdinal) =>
+        private static ColumnReader[] BuildColumnReaders(Dictionary<int, PropertyInfo> propertyByOrdinal) =>
             propertyByOrdinal
                 .Where(entry => entry.Value.SetMethod?.IsPublic == true)
                 .Select(entry =>
                 {
                     Type propertyType = entry.Value.PropertyType;
                     Type underlyingType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
-                    return new ColumnReader(entry.Key, entry.Value, _options.DateTimeTypes.Contains(propertyType), ClassifyKind(underlyingType), underlyingType);
+                    return new ColumnReader(entry.Key, entry.Value, underlyingType == typeof(DateTime), ClassifyKind(underlyingType), underlyingType);
                 })
                 .ToArray();
 
@@ -299,7 +339,7 @@ namespace Hector.Excel
 
                 if (isDateTimeProperty && reader.GetExcelDataType(ordinal) == ExcelDataType.Numeric)
                 {
-                    return DateTime.FromOADate(reader.GetDouble(ordinal));
+                    return FromExcelSerial(reader.GetDouble(ordinal));
                 }
 
                 object cellValue = reader.GetValue(ordinal);
@@ -312,7 +352,7 @@ namespace Hector.Excel
                     && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double oaDate)
                     && oaDate > OADateExclusiveMin && oaDate < OADateExclusiveMax)
                 {
-                    return DateTime.FromOADate(oaDate);
+                    return FromExcelSerial(oaDate);
                 }
 
                 // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell)
@@ -330,7 +370,8 @@ namespace Hector.Excel
                         return cellValue switch
                         {
                             DateTime dateTime => DateOnly.FromDateTime(dateTime),
-                            double serial => DateOnly.FromDateTime(DateTime.FromOADate(serial)),
+                            // Sylvan returns a whole number as an int, not as a double
+                            int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
                             _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                         };
                     case ValueKind.TimeOnly:
@@ -338,7 +379,7 @@ namespace Hector.Excel
                         {
                             DateTime dateTime => TimeOnly.FromDateTime(dateTime),
                             TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
-                            double fraction => TimeOnly.FromTimeSpan(TimeSpan.FromDays(fraction)),
+                            int or double => TimeOnly.FromTimeSpan(TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
                             _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                         };
                     case ValueKind.Enum:
@@ -352,6 +393,11 @@ namespace Hector.Excel
                 return _options.ConversionErrorHandler(new ExcelConversionError(property, reader.RowNumber, ordinal + 1, rawCellValue), ex);
             }
         }
+
+        // Excel counts a 29 February 1900 (serial 60) that never existed, so from 1 January to 28 February 1900 its serials
+        // are one lower than the OLE Automation dates DateTime.FromOADate expects.
+        private static DateTime FromExcelSerial(double serial) =>
+            DateTime.FromOADate(serial >= 1 && serial < 60 ? serial + 1 : serial);
 
         private static (Stream Stream, bool OwnsStream) EnsureSeekable(Stream stream)
         {

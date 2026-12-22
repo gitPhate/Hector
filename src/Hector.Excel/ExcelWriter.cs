@@ -17,40 +17,53 @@ namespace Hector.Excel
 {
     public class ExcelWriter(ExcelWriterOptions options)
     {
-        private readonly ExcelWriterOptions _options = options;
+        private readonly ExcelWriterOptions _options = options ?? throw new ArgumentNullException(nameof(options));
         private readonly Dictionary<Type, string> _typeFormatMap = BuildTypeFormatMap(options);
+        private readonly ColumnWidthOptions _columnWidthOptions = ValidateColumnWidths(options.ColumnWidths ?? new ColumnWidthOptions());
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync<T>(string sheetName, T[] data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
-            CreateExcelFileAsync([new ExcelArraySheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
+        public Task CreateExcelFileAsync<T>(string sheetName, T[] data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(sheetName);
+            return CreateExcelFileAsync([new ExcelArraySheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
+        }
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync<T>(string sheetName, IAsyncEnumerable<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
-            CreateExcelFileAsync([new ExcelAsyncSheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
+        public Task CreateExcelFileAsync<T>(string sheetName, IAsyncEnumerable<T> data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(sheetName);
+            return CreateExcelFileAsync([new ExcelAsyncSheet<T>(sheetName, data, propertiesToExclude)], stream, ct);
+        }
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync(string sheetName, string[] columnNames, IAsyncEnumerable<object?[]> rows, Stream stream, CancellationToken ct = default) =>
-            CreateExcelFileAsync([new ExcelAsyncSheet(sheetName, columnNames, rows)], stream, ct);
+        public Task CreateExcelFileAsync(string sheetName, string[] columnNames, IAsyncEnumerable<object?[]> rows, Stream stream, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(sheetName);
+            return CreateExcelFileAsync([new ExcelAsyncSheet(sheetName, columnNames, rows)], stream, ct);
+        }
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
         /// Async-only streams (e.g. ASP.NET Core <c>Response.Body</c> with <c>AllowSynchronousIO = false</c>) are not supported
         /// and produce a truncated file; pass a buffering stream instead.
         /// </remarks>
-        public Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default) =>
-            CreateExcelFileAsync([new ExcelDataTableSheet(sheetName, data, propertiesToExclude)], stream, ct);
+        public Task CreateExcelFileAsync(string sheetName, DataTable data, Stream stream, string[]? propertiesToExclude = null, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(sheetName);
+            return CreateExcelFileAsync([new ExcelDataTableSheet(sheetName, data, propertiesToExclude)], stream, ct);
+        }
 
         /// <summary>
         /// Writes one worksheet per entry of <paramref name="sheets"/>, in order, into a single workbook.
@@ -63,6 +76,9 @@ namespace Hector.Excel
         /// </remarks>
         public async Task CreateExcelFileAsync(ExcelSheet[] sheets, Stream stream, CancellationToken ct = default)
         {
+            ArgumentNullException.ThrowIfNull(sheets);
+            ArgumentNullException.ThrowIfNull(stream);
+
             if (sheets.Length == 0)
             {
                 throw new ArgumentException("At least one sheet is required: a workbook without worksheets is not a valid xlsx file.", nameof(sheets));
@@ -74,14 +90,13 @@ namespace Hector.Excel
             }
 
             string[] sheetNames = sheets.Select(s => s.Name).ToArray();
-            ExcelSheetName.ValidateAll(sheetNames);
+            ExcelSheetName.ValidateAll(sheetNames, nameof(sheets));
 
             ExcelRowSource[] sources = sheets.Select(s => s.CreateSource(this)).ToArray();
-            ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
 
-            if (sources.Any(source => NeedsDeferredExactWidths(source, columnWidthOptions)))
+            if (sources.Any(source => NeedsDeferredExactWidths(source, _columnWidthOptions)))
             {
-                await WriteWithExactWidthsAsync(sheetNames, sources, stream, columnWidthOptions, ct).ConfigureAwait(false);
+                await WriteWithExactWidthsAsync(sheetNames, sources, stream, _columnWidthOptions, ct).ConfigureAwait(false);
                 return;
             }
 
@@ -90,7 +105,7 @@ namespace Hector.Excel
 
             for (int i = 0; i < sources.Length; ++i)
             {
-                await WriteSheetAsync(spreadsheet, styleRegistry, sheetNames[i], sources[i], columnWidthOptions, ct).ConfigureAwait(false);
+                await WriteSheetAsync(spreadsheet, styleRegistry, sheetNames[i], sources[i], _columnWidthOptions, ct).ConfigureAwait(false);
             }
 
             await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
@@ -245,7 +260,7 @@ namespace Hector.Excel
             CancellationToken ct)
         {
             ColumnWidthAccumulator accumulator = CreateAccumulator(source, columnWidthOptions);
-            List<Cell[]> pending = new(Math.Max(columnWidthOptions.SampleRows, 0));
+            List<Cell[]> pending = new(columnWidthOptions.SampleRows);
             bool started = false;
 
             async Task StartAsync()
@@ -534,6 +549,41 @@ namespace Hector.Excel
 
         private static readonly Type[] IntegerTypes =
             [typeof(byte), typeof(sbyte), typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong)];
+
+        // Excel's widest column, which SpreadCheetah enforces too but only once the write has started
+        private const double MaxColumnWidth = 255;
+
+        private static ColumnWidthOptions ValidateColumnWidths(ColumnWidthOptions options)
+        {
+            static bool IsColumnWidth(double width) => width is >= 0 and <= MaxColumnWidth;
+
+            if (!IsColumnWidth(options.MinWidth) || options.MinWidth > options.MaxWidth)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.MinWidth), options.MinWidth, $"MinWidth must be between 0 and {MaxColumnWidth}, and not greater than MaxWidth.");
+            }
+
+            if (!IsColumnWidth(options.MaxWidth))
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.MaxWidth), options.MaxWidth, $"MaxWidth must be between 0 and {MaxColumnWidth}.");
+            }
+
+            if (!double.IsFinite(options.Padding) || options.Padding < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.Padding), options.Padding, "Padding must be a finite number, 0 or greater.");
+            }
+
+            if (options.SampleRows < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.SampleRows), options.SampleRows, "SampleRows must be at least 1.");
+            }
+
+            if (options.ColumnWidths is not null && !options.ColumnWidths.Values.All(IsColumnWidth))
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.ColumnWidths), $"Every column width must be between 0 and {MaxColumnWidth}.");
+            }
+
+            return options;
+        }
 
         private static Dictionary<Type, string> BuildTypeFormatMap(ExcelWriterOptions options)
         {

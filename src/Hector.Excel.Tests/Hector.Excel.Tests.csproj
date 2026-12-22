@@ -4,12 +4,15 @@
 
   <ItemGroup>
     <PackageReference Include="ClosedXML" />
-    <PackageReference Include="DotNetEnv" />
     <PackageReference Include="System.Linq.Async" />
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <Using Include="Hector.Excel.Tests.Fixtures" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures\Files\*" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

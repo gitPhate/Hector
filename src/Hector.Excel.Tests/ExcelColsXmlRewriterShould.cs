@@ -2,11 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
-using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Excel;
 
@@ -26,9 +24,6 @@ namespace Hector.Excel.Tests
                 }
             }
         }
-
-        public static IEnumerable<object[]> EveryAutoFitMode() =>
-            Enum.GetValues(typeof(AutoFitMode)).Cast<object>().Select(mode => new object[] { mode });
 
         [Theory]
         [MemberData(nameof(MarkerAtEveryOffsetAroundTheWindowBoundary))]
@@ -80,27 +75,6 @@ namespace Hector.Excel.Tests
 
             // Assert
             await rezip.Should().ThrowAsync<InvalidOperationException>().WithMessage("*sheet2.xml*");
-        }
-
-        [Theory]
-        [MemberData(nameof(EveryAutoFitMode))]
-        public async Task RezipWithColumnWidthsAsync_EmptyWorksheet_WritesInAnyAutoFitMode(AutoFitMode mode)
-        {
-            // Arrange
-            ExcelWriter writer = new(new ExcelWriterOptions("REMIRA Italia SRL", "Excel report") with
-            {
-                CreateHeaderRow = false,
-                ColumnWidths = new ColumnWidthOptions(Mode: mode)
-            });
-            using MemoryStream output = new();
-
-            // Act
-            Func<Task> write = () => writer.CreateExcelFileAsync("Report", Array.Empty<ReportRow>(), output);
-
-            // Assert
-            await write.Should().NotThrowAsync(because: "an empty dataset is a valid export in every mode");
-            using XLWorkbook package = new(new MemoryStream(output.ToArray()));
-            package.Worksheets.Should().ContainSingle();
         }
 
         static MemoryStream BuildWorkbook(byte[] worksheet) => BuildWorkbook((WorksheetEntryName, worksheet));
