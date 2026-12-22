@@ -34,6 +34,16 @@ namespace Hector.Reflection.Tests
             public string? Count { get; set; }
         }
 
+        private class PlainLongCount
+        {
+            public long Count { get; set; }
+        }
+
+        private class NullableLongCount
+        {
+            public long? Count { get; set; }
+        }
+
         private static readonly DateTime SampleDate = new(2024, 5, 17);
 
         [Fact]
@@ -147,6 +157,13 @@ namespace Hector.Reflection.Tests
 
             PropertiesComparer.CompareProperties(obj, obj2, useUnderlyingTypeForNullables: false).Should().BeFalse();
             PropertiesComparer.CompareProperties(obj2, obj, useUnderlyingTypeForNullables: false).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_IntAgainstLongWithoutUnderlyingTypes_ReturnsFalse()
+        {
+            PropertiesComparer.CompareProperties(new PlainCount(), new PlainLongCount(), useUnderlyingTypeForNullables: false).Should().BeFalse();
+            PropertiesComparer.CompareProperties(new NullableCount(), new NullableLongCount(), useUnderlyingTypeForNullables: false).Should().BeFalse();
         }
 
         [Fact]
