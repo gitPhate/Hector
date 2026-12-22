@@ -236,14 +236,14 @@ namespace Hector.Excel
         // A get-only property (e.g. a computed one) is written like any other, but there is nothing to assign on read:
         // its column is left unread. It is dropped here, after the ordinals are fixed, so the other columns keep their
         // positions.
-        private ColumnReader[] BuildColumnReaders(Dictionary<int, PropertyInfo> propertyByOrdinal) =>
+        private static ColumnReader[] BuildColumnReaders(Dictionary<int, PropertyInfo> propertyByOrdinal) =>
             propertyByOrdinal
                 .Where(entry => entry.Value.SetMethod?.IsPublic == true)
                 .Select(entry =>
                 {
                     Type propertyType = entry.Value.PropertyType;
                     Type underlyingType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
-                    return new ColumnReader(entry.Key, entry.Value, _options.DateTimeTypes.Contains(propertyType), ClassifyKind(underlyingType), underlyingType);
+                    return new ColumnReader(entry.Key, entry.Value, underlyingType == typeof(DateTime), ClassifyKind(underlyingType), underlyingType);
                 })
                 .ToArray();
 

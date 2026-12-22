@@ -27,9 +27,6 @@ namespace Hector.Excel
         /// <summary>Worksheet settings used by reads that don't pass their own <see cref="ExcelWorksheetReadOptions"/>.</summary>
         public ExcelWorksheetReadOptions Worksheet { get; init; } = new();
 
-        /// <summary>Property types whose numeric cells are read as OLE Automation dates.</summary>
-        public Type[] DateTimeTypes { get; init; } = [typeof(DateTime), typeof(DateTime?)];
-
         /// <summary>
         /// Called when a cell value cannot be converted (<see cref="InvalidCastException"/>, <see cref="FormatException"/>,
         /// <see cref="OverflowException"/> or <see cref="ArgumentException"/>) or when the cell holds a formula error such as
