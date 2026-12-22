@@ -19,6 +19,7 @@ namespace Hector.Excel
     {
         private readonly ExcelWriterOptions _options = options ?? throw new ArgumentNullException(nameof(options));
         private readonly Dictionary<Type, string> _typeFormatMap = BuildTypeFormatMap(options);
+        private readonly ColumnWidthOptions _columnWidthOptions = ValidateColumnWidths(options.ColumnWidths ?? new ColumnWidthOptions());
 
         /// <remarks>
         /// <paramref name="stream"/> must support synchronous writes: the underlying zip writer flushes synchronously on dispose.
@@ -92,11 +93,10 @@ namespace Hector.Excel
             ExcelSheetName.ValidateAll(sheetNames, nameof(sheets));
 
             ExcelRowSource[] sources = sheets.Select(s => s.CreateSource(this)).ToArray();
-            ColumnWidthOptions columnWidthOptions = _options.ColumnWidths ?? new ColumnWidthOptions();
 
-            if (sources.Any(source => NeedsDeferredExactWidths(source, columnWidthOptions)))
+            if (sources.Any(source => NeedsDeferredExactWidths(source, _columnWidthOptions)))
             {
-                await WriteWithExactWidthsAsync(sheetNames, sources, stream, columnWidthOptions, ct).ConfigureAwait(false);
+                await WriteWithExactWidthsAsync(sheetNames, sources, stream, _columnWidthOptions, ct).ConfigureAwait(false);
                 return;
             }
 
@@ -105,7 +105,7 @@ namespace Hector.Excel
 
             for (int i = 0; i < sources.Length; ++i)
             {
-                await WriteSheetAsync(spreadsheet, styleRegistry, sheetNames[i], sources[i], columnWidthOptions, ct).ConfigureAwait(false);
+                await WriteSheetAsync(spreadsheet, styleRegistry, sheetNames[i], sources[i], _columnWidthOptions, ct).ConfigureAwait(false);
             }
 
             await spreadsheet.FinishAsync(ct).ConfigureAwait(false);
@@ -260,7 +260,7 @@ namespace Hector.Excel
             CancellationToken ct)
         {
             ColumnWidthAccumulator accumulator = CreateAccumulator(source, columnWidthOptions);
-            List<Cell[]> pending = new(Math.Max(columnWidthOptions.SampleRows, 0));
+            List<Cell[]> pending = new(columnWidthOptions.SampleRows);
             bool started = false;
 
             async Task StartAsync()
@@ -549,6 +549,41 @@ namespace Hector.Excel
 
         private static readonly Type[] IntegerTypes =
             [typeof(byte), typeof(sbyte), typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong)];
+
+        // Excel's widest column, which SpreadCheetah enforces too but only once the write has started
+        private const double MaxColumnWidth = 255;
+
+        private static ColumnWidthOptions ValidateColumnWidths(ColumnWidthOptions options)
+        {
+            static bool IsColumnWidth(double width) => width is >= 0 and <= MaxColumnWidth;
+
+            if (!IsColumnWidth(options.MinWidth) || options.MinWidth > options.MaxWidth)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.MinWidth), options.MinWidth, $"MinWidth must be between 0 and {MaxColumnWidth}, and not greater than MaxWidth.");
+            }
+
+            if (!IsColumnWidth(options.MaxWidth))
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.MaxWidth), options.MaxWidth, $"MaxWidth must be between 0 and {MaxColumnWidth}.");
+            }
+
+            if (!double.IsFinite(options.Padding) || options.Padding < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.Padding), options.Padding, "Padding must be a finite number, 0 or greater.");
+            }
+
+            if (options.SampleRows < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.SampleRows), options.SampleRows, "SampleRows must be at least 1.");
+            }
+
+            if (options.ColumnWidths is not null && !options.ColumnWidths.Values.All(IsColumnWidth))
+            {
+                throw new ArgumentOutOfRangeException(nameof(options.ColumnWidths), $"Every column width must be between 0 and {MaxColumnWidth}.");
+            }
+
+            return options;
+        }
 
         private static Dictionary<Type, string> BuildTypeFormatMap(ExcelWriterOptions options)
         {
