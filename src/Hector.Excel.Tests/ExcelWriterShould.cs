@@ -393,11 +393,13 @@ namespace Hector.Excel.Tests
             }
         }
 
+        const int MaxDistinctStyles = 4_000;
+
         [Fact]
         public async Task CreateExcelFileAsync_RowStyleOverStyleLimit_LeavesCellsUnstyled()
         {
-            // Arrange: every row asks for a different background color, far more than the 256 styles a sheet supports
-            const int rowCount = 300;
+            // Arrange: every row asks for a different background color, more than the workbook keeps
+            const int rowCount = MaxDistinctStyles + 100;
             ExcelWriterOptions options = _options with
             {
                 RowStyle = row => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
@@ -414,6 +416,58 @@ namespace Hector.Excel.Tests
             IXLWorksheet sheet = package.Worksheet(1);
             sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
             sheet.Cell(rowCount + 1, 1).GetText().Should().Be($"row {rowCount - 1}");
+            sheet.Cell(MaxDistinctStyles, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
+            sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_CellOverStyleLimit_KeepsNumberFormatAndLinkLook()
+        {
+            // Arrange
+            const int rowCount = MaxDistinctStyles + 100;
+            ExcelWriterOptions options = _options with
+            {
+                RowStyle = row => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
+            };
+            object?[][] rows = Enumerable.Range(0, rowCount).Select(i => new object?[] { "https://www.remira.com/", 1.5m }).ToArray();
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Link", "Amount"], UntypedRows(rows), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            IXLCell link = sheet.Cell(rowCount + 1, 1);
+            IXLCell amount = sheet.Cell(rowCount + 1, 2);
+            link.Style.Fill.PatternType.Should().Be(XLFillPatternValues.None);
+            link.Style.Font.Underline.Should().Be(XLFontUnderlineValues.Single);
+            link.Style.Font.FontColor.Color.ToArgb().Should().Be(Color.Blue.ToArgb());
+            amount.Style.Fill.PatternType.Should().Be(XLFillPatternValues.None);
+            amount.Style.NumberFormat.Format.Should().Be("#,##0.00");
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_CellStyleOverStyleLimit_LeavesCellsUnstyled()
+        {
+            // Arrange: every row asks for a different background color, more than the workbook keeps
+            const int rowCount = MaxDistinctStyles + 100;
+            ExcelWriterOptions options = _options with
+            {
+                CellStyle = (row, column, values) => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
+            };
+            LinkRow[] rows = Enumerable.Range(0, rowCount).Select(i => new LinkRow { Link = $"row {i}" }).ToArray();
+            ExcelWriter writer = new(options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
             sheet.Cell(2, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
             sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
         }
@@ -576,30 +630,6 @@ namespace Hector.Excel.Tests
             sheet.Cell(2, 1).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#00AA00"), because: "CellStyle wins over RowStyle");
             sheet.Cell(2, 1).Style.Font.Italic.Should().BeTrue(because: "RowStyle's Italic survives");
             sheet.Cell(2, 2).Style.Fill.BackgroundColor.Color.ToArgb().Should().Be(Argb("#E0E0E0"), because: "RowStyle still applies where CellStyle adds nothing");
-        }
-
-        [Fact]
-        public async Task CreateExcelFileAsync_CellStyleOverStyleLimit_LeavesCellsUnstyled()
-        {
-            // Arrange: every row asks for a different background color, far more than the 256 styles a sheet supports
-            const int rowCount = 300;
-            ExcelWriterOptions options = _options with
-            {
-                CellStyle = (row, column, values) => new ExcelStyle(BackgroundColor: ExcelColor.FromHex($"#{row:X6}"))
-            };
-            LinkRow[] rows = Enumerable.Range(0, rowCount).Select(i => new LinkRow { Link = $"row {i}" }).ToArray();
-            ExcelWriter writer = new(options);
-            using MemoryStream output = new();
-
-            // Act
-            await writer.CreateExcelFileAsync("Report", rows, output);
-
-            // Assert
-            using XLWorkbook package = Reopen(output);
-            IXLWorksheet sheet = package.Worksheet(1);
-            sheet.LastRowUsed()!.RowNumber().Should().Be(rowCount + 1, because: "the write must complete with every row");
-            sheet.Cell(2, 1).Style.Fill.PatternType.Should().NotBe(XLFillPatternValues.None, because: "styles registered before the cap stay applied");
-            sheet.Cell(rowCount + 1, 1).Style.Fill.PatternType.Should().Be(XLFillPatternValues.None, because: "styles past the cap are dropped");
         }
 
         [Theory]
