@@ -709,6 +709,42 @@ namespace Hector.Excel.Tests
             cell.Style.NumberFormat.Format.Should().BeEmpty();
         }
 
+        [Theory]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        [InlineData(double.NegativeInfinity)]
+        public async Task CreateExcelFileAsync_NonFiniteDouble_WritesEmptyCell(double value)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Value"], UntypedRows([value]), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).IsEmpty().Should().BeTrue();
+        }
+
+        [Theory]
+        [InlineData(float.NaN)]
+        [InlineData(float.PositiveInfinity)]
+        [InlineData(float.NegativeInfinity)]
+        public async Task CreateExcelFileAsync_NonFiniteFloat_WritesEmptyCell(float value)
+        {
+            // Arrange
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", ["Value"], UntypedRows([value]), output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            package.Worksheet(1).Cell(2, 1).IsEmpty().Should().BeTrue();
+        }
+
         [Fact]
         public async Task CreateExcelFileAsync_ExplicitTypeFormat_OverridesIntegerGroupingFlag()
         {

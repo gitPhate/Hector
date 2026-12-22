@@ -68,6 +68,10 @@ namespace Hector.Excel
                     return new Cell(i, styleId);
                 case long l:
                     return new Cell(l, styleId);
+                // NaN and the infinities have no representation in the format: written as numbers, Excel cannot open the file.
+                case float f when !float.IsFinite(f):
+                case double nonFinite when !double.IsFinite(nonFinite):
+                    return new Cell((string?)null, styleId);
                 case float f:
                     return new Cell(f, styleId);
                 case double d:
