@@ -66,6 +66,50 @@ namespace Hector.Threading.Tests
         }
 
         [Fact]
+        public void Value_FactoryThrowsSynchronouslyWithDefaultMode_DoesNotRerunFactory()
+        {
+            int calls = 0;
+            AsyncLazy<int> lazy = new(() => { calls++; throw new InvalidOperationException("boom"); });
+
+            Action access = () => _ = lazy.Value;
+
+            access.Should().Throw<InvalidOperationException>().WithMessage("boom");
+            access.Should().Throw<InvalidOperationException>().WithMessage("boom");
+            calls.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task Value_FactoryThrowsSynchronouslyWithPublicationOnly_RerunsFactory()
+        {
+            int calls = 0;
+            AsyncLazy<int> lazy = new(
+                () => ++calls == 1 ? throw new InvalidOperationException("boom") : Task.FromResult(calls),
+                LazyThreadSafetyMode.PublicationOnly);
+
+            Action firstAccess = () => _ = lazy.Value;
+
+            firstAccess.Should().Throw<InvalidOperationException>().WithMessage("boom");
+            (await lazy.Value).Should().Be(2);
+            (await lazy.Value).Should().Be(2);
+        }
+
+        [Fact]
+        public async Task NonGenericValue_FactoryThrowsSynchronouslyWithPublicationOnly_RerunsFactory()
+        {
+            int calls = 0;
+            AsyncLazy lazy = new(
+                () => ++calls == 1 ? throw new InvalidOperationException("boom") : Task.CompletedTask,
+                LazyThreadSafetyMode.PublicationOnly);
+
+            Action firstAccess = () => _ = lazy.Value;
+
+            firstAccess.Should().Throw<InvalidOperationException>().WithMessage("boom");
+            await lazy.Value;
+            await lazy.Value;
+            calls.Should().Be(2);
+        }
+
+        [Fact]
         public async Task NonGenericValue_AccessedRepeatedly_InvokesFactoryOnce()
         {
             int calls = 0;
