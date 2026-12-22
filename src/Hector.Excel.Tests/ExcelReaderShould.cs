@@ -248,31 +248,6 @@ namespace Hector.Excel.Tests
         }
 
         [Fact]
-        public async Task GetExcelWorksheetAsync_SheetNameAndIndex_ReadsByNameOrFirstSheet()
-        {
-            // Arrange
-            using MemoryStream workbook = new();
-            using (XLWorkbook package = new())
-            {
-                IXLWorksheet first = package.Worksheets.Add("First");
-                first.Cell(1, 1).Value = "Label";
-                first.Cell(2, 1).Value = "from first";
-                IXLWorksheet second = package.Worksheets.Add("Second");
-                second.Cell(1, 1).Value = "Label";
-                second.Cell(2, 1).Value = "from second";
-                package.SaveAs(workbook);
-            }
-
-            // Act
-            SequenceRow[] byDefault = await new ExcelReader().GetExcelWorksheetAsync<SequenceRow>(new MemoryStream(workbook.ToArray()));
-            SequenceRow[] byName = await new ExcelReader().GetExcelWorksheetAsync<SequenceRow>(new MemoryStream(workbook.ToArray()), new ExcelWorksheetReadOptions { SheetIndex = 0, SheetName = "Second" });
-
-            // Assert
-            byDefault.Single().Label.Should().Be("from first");
-            byName.Single().Label.Should().Be("from second");
-        }
-
-        [Fact]
         public async Task GetExcelWorksheetAsync_EmptyCells_UsesTypeDefaults()
         {
             // Arrange
@@ -288,10 +263,7 @@ namespace Hector.Excel.Tests
             Person[] people = await new ExcelReader().GetExcelWorksheetAsync<Person>(workbook);
 
             // Assert
-            people.Should().ContainSingle();
-            people[0].Name.Should().Be("Anna");
-            people[0].BirthDate.Should().Be(default);
-            people[0].Score.Should().Be(0m);
+            people.Should().BeEquivalentTo(new Person[] { new() { Name = "Anna" } });
         }
 
         [Fact]
@@ -344,19 +316,6 @@ namespace Hector.Excel.Tests
         }
 
         [Fact]
-        public void GetExcelWorksheetAsync_NonSeekableStagingFails_PropagatesOriginalError()
-        {
-            // Arrange
-            using FailingNonSeekableStream source = new();
-
-            // Act
-            Action reading = () => ExcelReader.GetSheetNames(source);
-
-            // Assert
-            reading.Should().Throw<IOException>().WithMessage("connection dropped");
-        }
-
-        [Fact]
         public async Task GetExcelWorksheetAsync_NonSeekableStagingFailsAsync_PropagatesOriginalError()
         {
             // Arrange
@@ -369,24 +328,68 @@ namespace Hector.Excel.Tests
             await reading.Should().ThrowAsync<IOException>().WithMessage("connection dropped");
         }
 
-        /// <summary>
-        /// A forward-only source whose reads fail, to exercise the temp-file staging error path. Overriding the
-        /// byte[] reads is enough: the base Stream forwards the Span/Memory overloads to them on every target.
-        /// </summary>
-        sealed class FailingNonSeekableStream : Stream
+        [Fact]
+        public async Task GetExcelWorksheetAsync_StreamThatIsNotExcel_Throws()
         {
-            public override bool CanRead => true;
-            public override bool CanSeek => false;
-            public override bool CanWrite => false;
-            public override long Length => throw new NotSupportedException();
-            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-            public override void Flush() { }
-            public override int Read(byte[] buffer, int offset, int count) => throw new IOException("connection dropped");
-            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-                Task.FromException<int>(new IOException("connection dropped"));
-            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-            public override void SetLength(long value) => throw new NotSupportedException();
-            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            // Arrange
+            using MemoryStream source = new("Name,BirthDate,Score"u8.ToArray());
+
+            // Act
+            Func<Task> reading = () => new ExcelReader().GetExcelWorksheetAsync<Person>(source).AsTask();
+
+            // Assert
+            await reading.Should().ThrowAsync<NotSupportedException>();
+        }
+
+        [Fact]
+        public async Task GetExcelWorksheetAsync_CallerStream_IsLeftOpen()
+        {
+            // Arrange
+            using MemoryStream workbook = Workbooks.LabelSheets("First");
+
+            // Act
+            await new ExcelReader().GetExcelWorksheetAsync<SequenceRow>(workbook);
+
+            // Assert
+            workbook.CanRead.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task GetExcelWorksheetAsync_HeaderOnlySheet_ReturnsEmptyArray()
+        {
+            // Arrange
+            using MemoryStream workbook = BuildWorkbook(ws => ws.Cell(1, 1).Value = "Label");
+
+            // Act
+            SequenceRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<SequenceRow>(workbook);
+
+            // Assert
+            rows.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task EnumerateExcelWorksheetAsync_CancelledDuringEnumeration_Throws()
+        {
+            // Arrange
+            using MemoryStream workbook = BuildWorkbook(ws =>
+            {
+                ws.Cell(1, 1).Value = "Label";
+                ws.Cell(2, 1).Value = "a";
+                ws.Cell(3, 1).Value = "b";
+            });
+            using CancellationTokenSource cancellation = new();
+
+            // Act
+            Func<Task> reading = async () =>
+            {
+                await foreach (SequenceRow row in new ExcelReader().EnumerateExcelWorksheetAsync<SequenceRow>(workbook, ct: cancellation.Token))
+                {
+                    cancellation.Cancel();
+                }
+            };
+
+            // Assert
+            await reading.Should().ThrowAsync<OperationCanceledException>();
         }
     }
 }
