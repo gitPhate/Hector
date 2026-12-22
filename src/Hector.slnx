@@ -11,18 +11,34 @@
     <Project Path="Hector.Data.SqlServer/Hector.Data.SqlServer.csproj" />
     <Project Path="Hector.Data/Hector.Data.csproj" />
   </Folder>
-  <Folder Name="/Tests/">
-    <Project Path="Hector.Tests/Hector.Tests.csproj" />
-    <Project Path="Hector.Data.Oracle.Tests/Hector.Data.Oracle.Tests.csproj" />
-    <Project Path="Hector.Data.PostgreSQL.Tests/Hector.Data.PostgreSQL.Tests.csproj" />
-    <Project Path="Hector.Data.SqlServer.Tests/Hector.Data.SqlServer.Tests.csproj" />
+  <Folder Name="/Testing/">
     <Project Path="Hector.DependencyInjection.Tests/Hector.DependencyInjection.Tests.csproj" />
     <Project Path="Hector.Excel.Tests/Hector.Excel.Tests.csproj" />
     <Project Path="Hector.Json.Tests/Hector.Json.Tests.csproj" />
     <Project Path="Hector.Mail.Tests/Hector.Mail.Tests.csproj" />
     <Project Path="Hector.PDF.Tests/Hector.PDF.Tests.csproj" />
     <Project Path="Hector.Reflection.Tests/Hector.Reflection.Tests.csproj" />
+    <Project Path="Hector.Tests/Hector.Tests.csproj" />
     <Project Path="Hector.Threading.Tests/Hector.Threading.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Testing/Data/">
+    <Project Path="Hector.Data.Oracle.Tests/Hector.Data.Oracle.Tests.csproj" />
+    <Project Path="Hector.Data.PostgreSQL.Tests/Hector.Data.PostgreSQL.Tests.csproj" />
+    <Project Path="Hector.Data.SqlServer.Tests/Hector.Data.SqlServer.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Testing/Harness/">
+    <Project Path="Hector.Testing.Fixtures.PostgreSQL/Hector.Testing.Fixtures.PostgreSQL.csproj" />
+    <Project Path="Hector.Testing.Fixtures.SqlServer/Hector.Testing.Fixtures.SqlServer.csproj" />
+    <Project Path="Hector.Testing.Fixtures/Hector.Testing.Fixtures.csproj" />
+    <Project Path="Hector.Testing/Hector.Testing.csproj" />
+  </Folder>
+  <Folder Name="/Testing/Harness/Tests/">
+    <Project Path="Hector.Testing.Fixtures.PostgreSQL.Tests/Hector.Testing.Fixtures.PostgreSQL.Tests.csproj" />
+    <Project Path="Hector.Testing.Fixtures.SqlServer.Tests/Hector.Testing.Fixtures.SqlServer.Tests.csproj" />
+    <Project Path="Hector.Testing.Fixtures.Tests.Shared/Hector.Testing.Fixtures.Tests.Shared.csproj" />
+    <Project Path="Hector.Testing.Fixtures.Tests.WebApp/Hector.Testing.Fixtures.Tests.WebApp.csproj" />
+    <Project Path="Hector.Testing.Fixtures.Tests/Hector.Testing.Fixtures.Tests.csproj" />
+    <Project Path="Hector.Testing.Tests/Hector.Testing.Tests.csproj" />
   </Folder>
   <Project Path="Hector.DependencyInjection/Hector.DependencyInjection.csproj" />
   <Project Path="Hector.Excel/Hector.Excel.csproj" />

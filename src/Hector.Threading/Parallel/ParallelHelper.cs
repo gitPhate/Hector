@@ -9,11 +9,12 @@ namespace Hector.Threading.Parallel
 {
     public static class ParallelHelper
     {
-        public static Task<Dictionary<TKey, TResult[]>> DoInParallelColletingResultsAsync<TKey, TResult>(TKey[] models, Func<TKey, CancellationToken, Task<TResult[]>> actionTask, int degreeOfParallelism = 5)
+        public static Task<Dictionary<TKey, TResult[]>> DoInParallelCollectingResultsAsync<TKey, TResult>(TKey[] models, Func<TKey, CancellationToken, Task<TResult[]>> actionTask, int degreeOfParallelism = 5)
             where TKey : notnull
         {
             if (models == null) throw new ArgumentNullException(nameof(models));
             if (actionTask == null) throw new ArgumentNullException(nameof(actionTask));
+            ValidateDegreeOfParallelism(degreeOfParallelism);
 
             Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, Task> action =
                 async (x, y, z) =>
@@ -22,29 +23,39 @@ namespace Hector.Threading.Parallel
                     y.TryAdd(x, res);
                 };
 
-            return DoInParallelColletingResultsAsync(models, action, degreeOfParallelism);
+            return DoInParallelCollectingResultsAsync(models, action, degreeOfParallelism);
         }
 
-        public static Task<Dictionary<TKey, TResult[]>> DoInParallelColletingResultsAsync<TKey, TResult>(TKey[] models, Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, Task> actionTask, int degreeOfParallelism = 5)
+        public static Task<Dictionary<TKey, TResult[]>> DoInParallelCollectingResultsAsync<TKey, TResult>(TKey[] models, Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, Task> actionTask, int degreeOfParallelism = 5)
             where TKey : notnull
         {
             if (models == null) throw new ArgumentNullException(nameof(models));
             if (actionTask == null) throw new ArgumentNullException(nameof(actionTask));
+            ValidateDegreeOfParallelism(degreeOfParallelism);
 
-            return DoInParallelColletingResultsCoreAsync(models, actionTask, degreeOfParallelism);
+            return DoInParallelCollectingResultsCoreAsync(models, actionTask, degreeOfParallelism);
         }
 
-        private static async Task<Dictionary<TKey, TResult[]>> DoInParallelColletingResultsCoreAsync<TKey, TResult>(TKey[] models, Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, Task> actionTask, int degreeOfParallelism)
+        // -1 means unlimited, like ParallelOptions.MaxDegreeOfParallelism.
+        private static void ValidateDegreeOfParallelism(int degreeOfParallelism)
+        {
+            if (degreeOfParallelism == 0 || degreeOfParallelism < -1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(degreeOfParallelism), degreeOfParallelism, "The degree of parallelism must be positive, or -1 for unlimited.");
+            }
+        }
+
+        private static async Task<Dictionary<TKey, TResult[]>> DoInParallelCollectingResultsCoreAsync<TKey, TResult>(TKey[] models, Func<TKey, ConcurrentDictionary<TKey, TResult[]>, CancellationToken, Task> actionTask, int degreeOfParallelism)
             where TKey : notnull
         {
-            ConcurrentDictionary<TKey, TResult[]> resultDataDict = new(degreeOfParallelism, models.Length);
+            ConcurrentDictionary<TKey, TResult[]> resultDataDict = new();
 
-            await ForEachAsyncHelper
-                .Parallel_ForEachAsync
+            await System.Threading.Tasks.Parallel
+                .ForEachAsync
                 (
-                    models,
+                    models.Distinct(),
                     new ParallelOptions { MaxDegreeOfParallelism = degreeOfParallelism },
-                    (x, c) => actionTask(x, resultDataDict, c)
+                    (x, c) => new ValueTask(actionTask(x, resultDataDict, c))
                 )
                 .ConfigureAwait(false);
 

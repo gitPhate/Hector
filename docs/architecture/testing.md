@@ -23,10 +23,12 @@ Guidelines for the .NET tests of the Hector libraries. No frontend, no CI pipeli
 - Packages and common properties live in one shared props file (`src/Hector.Tests.props`) imported by each test csproj, which stays minimal. Package versions are managed centrally in `src/Directory.Packages.props`.
 - Run one library with `dotnet test src/Hector.<Lib>.Tests`, everything with `dotnet test` from `src`.
 
+- Shared test utilities (test doubles, xUnit helpers, trait constants) go in `Hector.Testing`, which every test project references through `Hector.Tests.props`, instead of being copied across test projects.
+
 ## Unit and integration
 
 - **Unit** (default): hermetic, no external I/O (no database, network, Docker, credentials). A per-test temp folder is the one exception. Isolate infrastructure behind an NSubstitute substitute and write a unit test; integration is the fallback.
-- **Integration**: needs a real database, service or credential. It lives in the same test project as the unit tests, in an `IntegrationTests/` folder (`<Class>IntegrationTests`), and the class carries `[Trait("Category", "Integration")]`.
+- **Integration**: needs a real database, service or credential. It lives in the same test project as the unit tests, in an `IntegrationTests/` folder (`<Class>IntegrationTests`), and the class carries `[Trait(TestTraits.Category, TestTraits.Categories.Integration)]` (from `Hector.Testing`).
 - Unit tests carry no trait: an unmarked test is a unit test. xUnit traits are multi-valued, so an assembly-wide `Unit` trait would also match the integration classes.
 - Select with the trait filter (xunit.v3 on Microsoft.Testing.Platform): `dotnet test --filter-not-trait "Category=Integration"` runs the unit tests (the default suite, always green), `--filter-trait "Category=Integration"` only the integration ones.
 - No skip when the infrastructure is unreachable: the test fails.

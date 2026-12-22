@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "Hector.Testing.Fixtures.Tests.WebApp": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:50837;http://localhost:50838"
+    }
+  }
+}

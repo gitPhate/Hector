@@ -1,3 +1,4 @@
+using Hector.Testing;
 using System;
 using System.IO;
 using System.Linq;
@@ -7,7 +8,7 @@ using FluentAssertions;
 
 namespace Hector.Mail.Tests.IntegrationTests
 {
-    [Trait("Category", "Integration")]
+    [Trait(TestTraits.Category, TestTraits.Categories.Integration)]
     public class MailKitMailClientIntegrationTests(MailpitFixture fixture) : IClassFixture<MailpitFixture>, IAsyncLifetime
     {
         private static readonly string[] _to = ["to@x.it"];
