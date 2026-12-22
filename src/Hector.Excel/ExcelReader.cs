@@ -299,7 +299,7 @@ namespace Hector.Excel
 
                 if (isDateTimeProperty && reader.GetExcelDataType(ordinal) == ExcelDataType.Numeric)
                 {
-                    return DateTime.FromOADate(reader.GetDouble(ordinal));
+                    return FromExcelSerial(reader.GetDouble(ordinal));
                 }
 
                 object cellValue = reader.GetValue(ordinal);
@@ -312,7 +312,7 @@ namespace Hector.Excel
                     && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double oaDate)
                     && oaDate > OADateExclusiveMin && oaDate < OADateExclusiveMax)
                 {
-                    return DateTime.FromOADate(oaDate);
+                    return FromExcelSerial(oaDate);
                 }
 
                 // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell)
@@ -330,7 +330,7 @@ namespace Hector.Excel
                         return cellValue switch
                         {
                             DateTime dateTime => DateOnly.FromDateTime(dateTime),
-                            double serial => DateOnly.FromDateTime(DateTime.FromOADate(serial)),
+                            double serial => DateOnly.FromDateTime(FromExcelSerial(serial)),
                             _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                         };
                     case ValueKind.TimeOnly:
@@ -352,6 +352,11 @@ namespace Hector.Excel
                 return _options.ConversionErrorHandler(new ExcelConversionError(property, reader.RowNumber, ordinal + 1, rawCellValue), ex);
             }
         }
+
+        // Excel counts a 29 February 1900 (serial 60) that never existed, so from 1 January to 28 February 1900 its serials
+        // are one lower than the OLE Automation dates DateTime.FromOADate expects.
+        private static DateTime FromExcelSerial(double serial) =>
+            DateTime.FromOADate(serial >= 1 && serial < 60 ? serial + 1 : serial);
 
         private static (Stream Stream, bool OwnsStream) EnsureSeekable(Stream stream)
         {
