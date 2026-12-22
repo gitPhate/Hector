@@ -366,7 +366,8 @@ namespace Hector.Excel
                         return cellValue switch
                         {
                             DateTime dateTime => DateOnly.FromDateTime(dateTime),
-                            double serial => DateOnly.FromDateTime(FromExcelSerial(serial)),
+                            // Sylvan returns a whole number as an int, not as a double
+                            int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
                             _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                         };
                     case ValueKind.TimeOnly:
@@ -374,7 +375,7 @@ namespace Hector.Excel
                         {
                             DateTime dateTime => TimeOnly.FromDateTime(dateTime),
                             TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
-                            double fraction => TimeOnly.FromTimeSpan(TimeSpan.FromDays(fraction)),
+                            int or double => TimeOnly.FromTimeSpan(TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
                             _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                         };
                     case ValueKind.Enum:
