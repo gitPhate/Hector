@@ -10,7 +10,6 @@ namespace Hector.Excel.Tests
 {
     /// <summary>
     /// The rules that map worksheet columns to the properties of the class, per HeaderMode and per kind of class.
-    /// See docs/dev/Hector.Excel/excel-reader-column-mapping.md.
     /// </summary>
     public class ExcelReaderColumnMappingShould
     {
@@ -492,46 +491,17 @@ namespace Hector.Excel.Tests
         }
 
         // =====================================================================================================
-        // An invalid layout fails the read whatever the HeaderMode
+        // An invalid layout fails the read; the rules themselves are in ExcelFieldLayoutShould
         // =====================================================================================================
 
-        [Theory]
-        [InlineData(HeaderMode.HasHeader)]
-        [InlineData(HeaderMode.SkipHeader)]
-        [InlineData(HeaderMode.NoHeader)]
-        public async Task GetExcelWorksheetAsync_DuplicateOrder_Throws(HeaderMode headerMode)
+        [Fact]
+        public async Task GetExcelWorksheetAsync_InvalidLayout_Throws()
         {
             // Arrange
             using MemoryStream workbook = Sheet(["a", "b"], ["x", "y"]);
 
             // Act and Assert
-            await AssertReadFails<DuplicateOrderRow>(workbook, headerMode, "*'A'*'B'*Order = 1*");
-        }
-
-        [Theory]
-        [InlineData(HeaderMode.HasHeader)]
-        [InlineData(HeaderMode.SkipHeader)]
-        [InlineData(HeaderMode.NoHeader)]
-        public async Task GetExcelWorksheetAsync_OrderCollidesWithDeclarationIndex_Throws(HeaderMode headerMode)
-        {
-            // Arrange
-            using MemoryStream workbook = Sheet(["a", "b"], ["x", "y"]);
-
-            // Act and Assert
-            await AssertReadFails<OrderCollidingWithIndexRow>(workbook, headerMode, "*'A'*'B'*Order = 0*");
-        }
-
-        [Theory]
-        [InlineData(HeaderMode.HasHeader)]
-        [InlineData(HeaderMode.SkipHeader)]
-        [InlineData(HeaderMode.NoHeader)]
-        public async Task GetExcelWorksheetAsync_DuplicateColumnName_Throws(HeaderMode headerMode)
-        {
-            // Arrange
-            using MemoryStream workbook = Sheet(["a", "b"], ["x", "y"]);
-
-            // Act and Assert
-            await AssertReadFails<DuplicateNameRow>(workbook, headerMode, "*'A'*'B'*column 'same'*");
+            await AssertReadFails<DuplicateOrderRow>(workbook, HeaderMode.HasHeader, "*'A'*'B'*Order = 1*");
         }
 
         // ---- fixtures ----
@@ -628,24 +598,6 @@ namespace Hector.Excel.Tests
             public string A { get; set; }
 
             [ExcelField(1)]
-            public string B { get; set; }
-        }
-
-        class OrderCollidingWithIndexRow
-        {
-            [ExcelField("A")]
-            public string A { get; set; }
-
-            [ExcelField("B", Order = 0)]
-            public string B { get; set; }
-        }
-
-        class DuplicateNameRow
-        {
-            [ExcelField("Same")]
-            public string A { get; set; }
-
-            [ExcelField("same")]
             public string B { get; set; }
         }
     }
