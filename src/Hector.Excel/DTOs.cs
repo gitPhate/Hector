@@ -64,9 +64,9 @@ namespace Hector.Excel
                 throw new FormatException($"'{hex}' is not a valid hex color. Expected 6 hex digits, optionally prefixed with '#'.");
             }
 
-            byte r = byte.Parse(digits.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            byte g = byte.Parse(digits.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            byte b = byte.Parse(digits.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            byte r = byte.Parse(digits.Substring(0, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+            byte g = byte.Parse(digits.Substring(2, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+            byte b = byte.Parse(digits.Substring(4, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
 
             return Color.FromArgb(r, g, b);
         }
