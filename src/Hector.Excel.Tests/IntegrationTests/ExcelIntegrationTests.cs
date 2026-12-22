@@ -1,3 +1,4 @@
+using Hector.Testing;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -13,7 +14,7 @@ using Hector.Excel;
 
 namespace Hector.Excel.Tests.IntegrationTests
 {
-    [Trait("Category", "Integration")]
+    [Trait(TestTraits.Category, TestTraits.Categories.Integration)]
     public class ExcelIntegrationTests : IDisposable
     {
         // Set in a .env file (see .env.example) to keep the written workbooks there for a manual look
