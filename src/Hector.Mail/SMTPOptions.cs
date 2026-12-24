@@ -19,12 +19,12 @@ namespace Hector.Mail
         /// </exception>
         public SMTPOptions Validate()
         {
-            RequireNotBlank(Host, "host");
+            RequireNotBlank(Host, nameof(Host));
 
             if (Authenticate)
             {
-                RequireNotBlank(Username, "username");
-                RequireNotBlank(Password, "password");
+                RequireNotBlank(Username, nameof(Username));
+                RequireNotBlank(Password, nameof(Password));
 
                 string sender = Sender.ToNullIfBlank() ?? Username;
                 RequireAddress(sender);
@@ -32,7 +32,7 @@ namespace Hector.Mail
                 return this with { Sender = sender };
             }
 
-            RequireNotBlank(Sender, "sender");
+            RequireNotBlank(Sender, nameof(Sender));
             RequireAddress(Sender);
             return this;
         }

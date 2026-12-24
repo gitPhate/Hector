@@ -30,7 +30,7 @@ namespace Hector.Mail.Tests
 
             act.Should().Throw<ArgumentException>()
                 .WithParameterName("options")
-                .WithMessage("SMTP host is missing or blank.*");
+                .WithMessage("SMTP Host is missing or blank.*");
         }
 
         private static readonly string[] _to = ["to@x.it"];

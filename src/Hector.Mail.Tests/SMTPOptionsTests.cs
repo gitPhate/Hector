@@ -43,7 +43,7 @@ namespace Hector.Mail.Tests
 
             act.Should().Throw<ArgumentException>()
                 .WithParameterName("options")
-                .WithMessage("SMTP host is missing or blank.*");
+                .WithMessage("SMTP Host is missing or blank.*");
         }
 
         [Theory]
@@ -56,7 +56,7 @@ namespace Hector.Mail.Tests
 
             act.Should().Throw<ArgumentException>()
                 .WithParameterName("options")
-                .WithMessage("SMTP username is missing or blank.*");
+                .WithMessage("SMTP Username is missing or blank.*");
         }
 
         [Theory]
@@ -69,7 +69,7 @@ namespace Hector.Mail.Tests
 
             act.Should().Throw<ArgumentException>()
                 .WithParameterName("options")
-                .WithMessage("SMTP password is missing or blank.*");
+                .WithMessage("SMTP Password is missing or blank.*");
         }
 
         [Theory]
@@ -95,7 +95,7 @@ namespace Hector.Mail.Tests
 
             act.Should().Throw<ArgumentException>()
                 .WithParameterName("options")
-                .WithMessage("A valid SMTP sender is required.*");
+                .WithMessage("A valid SMTP Sender is required.*");
         }
 
         [Theory]
@@ -113,7 +113,7 @@ namespace Hector.Mail.Tests
 
             act.Should().Throw<ArgumentException>()
                 .WithParameterName("options")
-                .WithMessage("A valid SMTP sender is required.*");
+                .WithMessage("A valid SMTP Sender is required.*");
         }
 
         [Fact]
@@ -166,7 +166,7 @@ namespace Hector.Mail.Tests
 
             act.Should().Throw<ArgumentException>()
                 .WithParameterName("options")
-                .WithMessage("SMTP sender is missing or blank.*");
+                .WithMessage("SMTP Sender is missing or blank.*");
         }
     }
 }
