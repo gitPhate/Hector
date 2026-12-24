@@ -1,5 +1,7 @@
-using System;
+﻿using System;
 using System.IO;
+using System.IO.Compression;
+using System.Threading.Tasks;
 using FluentAssertions;
 
 namespace Hector.Mail.Tests
@@ -11,7 +13,7 @@ namespace Hector.Mail.Tests
         [Fact]
         public void Body_Initial_ReturnsInitialValue()
         {
-            using MailModel model = new(false, "subject", "body", "footer", _to);
+            MailModel model = new(false, "subject", "body", "footer", _to);
 
             model.Body.Should().Be("body");
         }
@@ -19,7 +21,7 @@ namespace Hector.Mail.Tests
         [Fact]
         public void Body_AfterAppendToBodyBuilder_ReflectsAppend()
         {
-            using MailModel model = new(false, "subject", "body", "footer", _to);
+            MailModel model = new(false, "subject", "body", "footer", _to);
 
             model.BodyBuilder.Append(" more");
 
@@ -29,7 +31,7 @@ namespace Hector.Mail.Tests
         [Fact]
         public void Footer_Initial_ReturnsInitialValue()
         {
-            using MailModel model = new(false, "subject", "body", "footer", _to);
+            MailModel model = new(false, "subject", "body", "footer", _to);
 
             model.Footer.Should().Be("footer");
         }
@@ -37,7 +39,7 @@ namespace Hector.Mail.Tests
         [Fact]
         public void Footer_AfterAppendToFooterBuilder_ReflectsAppend()
         {
-            using MailModel model = new(false, "subject", "body", "footer", _to);
+            MailModel model = new(false, "subject", "body", "footer", _to);
 
             model.FooterBuilder.Append(" more");
 
@@ -47,7 +49,7 @@ namespace Hector.Mail.Tests
         [Fact]
         public void Footer_NullFooter_IsEmpty()
         {
-            using MailModel model = new(false, "subject", "body", null, _to);
+            MailModel model = new(false, "subject", "body", null, _to);
 
             model.Footer.Should().BeEmpty();
         }
@@ -89,27 +91,86 @@ namespace Hector.Mail.Tests
         }
 
         [Fact]
-        public void Dispose_AttachmentFromStream_ClosesTheStream()
+        public void Type_IsNotDisposable()
         {
-            MemoryStream stream = new([1, 2, 3]);
-            MailModel model = new(false, "subject", "body", null, _to);
-            model.AddAttachment("a.bin", stream);
+            typeof(MailModel).Should().NotImplement<IDisposable>();
+        }
 
-            model.Dispose();
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        public void ComposedBody_NoFooter_IsExactlyTheBody(string? footer)
+        {
+            MailModel model = new(false, "subject", "body", footer, _to);
 
-            stream.CanRead.Should().BeFalse();
+            model.ComposedBody.Should().Be("body");
         }
 
         [Fact]
-        public void Dispose_AttachmentFromBytes_ClosesTheStream()
+        public void ComposedBody_FooterPlainText_SeparatesWithNewLine()
+        {
+            MailModel model = new(false, "subject", "body", "footer", _to);
+
+            model.ComposedBody.Should().Be("body" + Environment.NewLine + "footer");
+        }
+
+        [Fact]
+        public void ComposedBody_FooterHtml_SeparatesWithBr()
+        {
+            MailModel model = new(true, "subject", "<p>body</p>", "footer", _to);
+
+            model.ComposedBody.Should().Be("<p>body</p><br />footer");
+        }
+
+        [Fact]
+        public void AddAttachment_FromBytes_ExposesNameAndContent()
         {
             MailModel model = new(false, "subject", "body", null, _to);
+
             model.AddAttachment("a.bin", [1, 2, 3]);
-            Stream stream = model.Attachments[0].ContentStream;
 
-            model.Dispose();
+            model.Attachments.Should().ContainSingle().Which.Should().BeEquivalentTo(new MailAttachment("a.bin", [1, 2, 3]));
+        }
 
-            stream.CanRead.Should().BeFalse();
+        [Fact]
+        public async Task AddAttachmentAsync_Stream_ReadsTheContentAndLeavesItOpen()
+        {
+            MailModel model = new(false, "subject", "body", null, _to);
+            using MemoryStream stream = new([1, 2, 3]);
+
+            await model.AddAttachmentAsync("a.bin", stream);
+
+            stream.CanRead.Should().BeTrue();
+            model.Attachments.Should().ContainSingle().Which.Content.Should().Equal(1, 2, 3);
+        }
+
+        [Fact]
+        public async Task AddAttachmentAsync_Stream_ReadsFromTheCurrentPosition()
+        {
+            MailModel model = new(false, "subject", "body", null, _to);
+            using MemoryStream stream = new([1, 2, 3]) { Position = 1 };
+
+            await model.AddAttachmentAsync("a.bin", stream);
+
+            model.Attachments.Should().ContainSingle().Which.Content.Should().Equal(2, 3);
+        }
+
+        [Fact]
+        public async Task AddAttachmentAsync_NonSeekableStream_ReadsTheContent()
+        {
+            MailModel model = new(false, "subject", "body", null, _to);
+            using MemoryStream compressed = new();
+            using (GZipStream zip = new(compressed, CompressionMode.Compress, leaveOpen: true))
+            {
+                zip.Write([1, 2, 3]);
+            }
+
+            compressed.Position = 0;
+            using GZipStream stream = new(compressed, CompressionMode.Decompress);
+
+            await model.AddAttachmentAsync("a.bin", stream);
+
+            model.Attachments.Should().ContainSingle().Which.Content.Should().Equal(1, 2, 3);
         }
     }
 }

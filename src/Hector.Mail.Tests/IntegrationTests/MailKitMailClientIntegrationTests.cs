@@ -1,4 +1,4 @@
-using Hector.Testing;
+﻿using Hector.Testing;
 using System;
 using System.IO;
 using System.Linq;
@@ -27,7 +27,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_ModelWithSender_FromIsTheModelSender()
         {
-            using MailModel model = new(false, sender: "model@x.it", subject: "subject", body: "body", footer: null, toAddressList: _to);
+            MailModel model = new(false, sender: "model@x.it", subject: "subject", body: "body", footer: null, toAddressList: _to);
 
             await NewClient(fixture.AuthSink).SendMailAsync(model);
 
@@ -38,7 +38,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_ModelWithoutSender_FromIsTheOptionsSender()
         {
-            using MailModel model = new(false, "subject", "body", null, _to);
+            MailModel model = new(false, "subject", "body", null, _to);
 
             await NewClient(fixture.AuthSink).SendMailAsync(model);
 
@@ -49,7 +49,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_ModelAndOptionsWithoutSender_FromIsTheUsername()
         {
-            using MailModel model = new(false, "subject", "body", null, _to);
+            MailModel model = new(false, "subject", "body", null, _to);
 
             await NewClient(fixture.AuthSink, sender: "").SendMailAsync(model);
 
@@ -60,7 +60,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_Model_DeliversRecipientsAndSubject()
         {
-            using MailModel model = new(false, "the subject", "body", null, ["to1@x.it", "to2@x.it"], ["cc@x.it"], ["bcc@x.it"]);
+            MailModel model = new(false, "the subject", "body", null, ["to1@x.it", "to2@x.it"], ["cc@x.it"], ["bcc@x.it"]);
 
             await NewClient(fixture.AuthSink).SendMailAsync(model);
 
@@ -74,7 +74,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_PlainTextModelWithFooter_DeliversTheBodyAndFooter()
         {
-            using MailModel model = new(false, "subject", "body", "footer", _to);
+            MailModel model = new(false, "subject", "body", "footer", _to);
 
             await NewClient(fixture.AuthSink).SendMailAsync(model);
 
@@ -85,7 +85,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_HtmlModelWithFooter_DeliversTheBodyAndFooter()
         {
-            using MailModel model = new(true, "subject", "<p>body</p>", "footer", _to);
+            MailModel model = new(true, "subject", "<p>body</p>", "footer", _to);
 
             await NewClient(fixture.AuthSink).SendMailAsync(model);
 
@@ -96,9 +96,9 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_ModelWithAttachments_DeliversNamesAndContent()
         {
-            using MailModel model = new(false, "subject", "body", null, _to);
+            MailModel model = new(false, "subject", "body", null, _to);
             model.AddAttachment("bytes.txt", "from bytes"u8.ToArray());
-            model.AddAttachment("stream.txt", new MemoryStream("from stream"u8.ToArray()));
+            await model.AddAttachmentAsync("stream.txt", new MemoryStream("from stream"u8.ToArray()));
 
             await NewClient(fixture.AuthSink).SendMailAsync(model);
 
@@ -115,7 +115,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [InlineData(SmtpSecurity.StartTls)]
         public async Task SendMailAsync_SecurityNotOfferedByTheServer_FailsWithoutFallingBackToClearText(SmtpSecurity security)
         {
-            using MailModel model = new(false, "subject", "body", null, _to);
+            MailModel model = new(false, "subject", "body", null, _to);
 
             Func<Task> act = () => NewClient(fixture.AuthSink, security: security).SendMailAsync(model);
 
@@ -126,7 +126,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_AuthenticateFalseOnAServerWithoutAuth_DeliversTheMail()
         {
-            using MailModel model = new(false, "subject", "body", null, _to);
+            MailModel model = new(false, "subject", "body", null, _to);
 
             await NewClient(fixture.NoAuthSink, authenticate: false).SendMailAsync(model);
 
@@ -136,7 +136,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_AuthenticateTrueOnAServerWithoutAuth_Fails()
         {
-            using MailModel model = new(false, "subject", "body", null, _to);
+            MailModel model = new(false, "subject", "body", null, _to);
 
             Func<Task> act = () => NewClient(fixture.NoAuthSink, authenticate: true).SendMailAsync(model);
 
@@ -147,7 +147,7 @@ namespace Hector.Mail.Tests.IntegrationTests
         [Fact]
         public async Task SendMailAsync_AlreadyCancelledToken_ThrowsOperationCanceledExceptionAndSendsNothing()
         {
-            using MailModel model = new(false, "subject", "body", null, _to);
+            MailModel model = new(false, "subject", "body", null, _to);
             using CancellationTokenSource source = new();
             await source.CancelAsync();
 
