@@ -72,6 +72,37 @@ namespace Hector.PDF.Tests
             };
         }
 
+        // A null array has to be typed to pick the overload, so these bypass the dispatchers above.
+        static byte[] MergeNull(SourceKind kind)
+        {
+            return kind switch
+            {
+                SourceKind.Streams => PDFMergeHelper.MergePDFFiles((Stream[])null!),
+                SourceKind.Paths => PDFMergeHelper.MergePDFFiles((string[])null!),
+                _ => PDFMergeHelper.MergePDFFiles((byte[][])null!),
+            };
+        }
+
+        static Task MergeNullAsync(SourceKind kind, Stream destStream)
+        {
+            return kind switch
+            {
+                SourceKind.Streams => PDFMergeHelper.MergePDFFilesAsync((Stream[])null!, destStream),
+                SourceKind.Paths => PDFMergeHelper.MergePDFFilesAsync((string[])null!, destStream),
+                _ => PDFMergeHelper.MergePDFFilesAsync((byte[][])null!, destStream),
+            };
+        }
+
+        static Task MergeNullAsync(SourceKind kind, string destFilePath)
+        {
+            return kind switch
+            {
+                SourceKind.Streams => PDFMergeHelper.MergePDFFilesAsync((Stream[])null!, destFilePath),
+                SourceKind.Paths => PDFMergeHelper.MergePDFFilesAsync((string[])null!, destFilePath),
+                _ => PDFMergeHelper.MergePDFFilesAsync((byte[][])null!, destFilePath),
+            };
+        }
+
         // The overloads of one source kind, one per destination. Async so the synchronous overload
         // reports its exceptions the same way as the async ones: through the task.
         async Task MergeStreamsTo(Destination destination, Stream[] sources)
@@ -143,6 +174,52 @@ namespace Hector.PDF.Tests
 
             // Assert
             merging.Should().Throw<InvalidOperationException>();
+        }
+
+        [Theory]
+        [MemberData(nameof(SourceKinds))]
+        public void MergePDFFiles_NullSources_ThrowsArgumentNullException(SourceKind kind)
+        {
+            // Act
+            Action merging = () => MergeNull(kind);
+
+            // Assert
+            merging.Should().Throw<ArgumentNullException>();
+        }
+
+        [Theory]
+        [MemberData(nameof(SourceKinds))]
+        public async Task MergePDFFilesAsync_StreamDestinationNullSources_ReturnsFaultedTask(SourceKind kind)
+        {
+            // Arrange
+            using MemoryStream output = new();
+            Task merging = Task.CompletedTask;
+
+            // Act
+            Action starting = () => merging = MergeNullAsync(kind, output);
+
+            // Assert
+            starting.Should().NotThrow();
+            Func<Task> awaiting = () => merging;
+            await awaiting.Should().ThrowAsync<ArgumentNullException>();
+        }
+
+        [Theory]
+        [MemberData(nameof(SourceKinds))]
+        public async Task MergePDFFilesAsync_FileDestinationNullSources_ReturnsFaultedTaskAndNoFile(SourceKind kind)
+        {
+            // Arrange
+            string destFilePath = Path.Combine(tempDirectory, "merged.pdf");
+            Task merging = Task.CompletedTask;
+
+            // Act
+            Action starting = () => merging = MergeNullAsync(kind, destFilePath);
+
+            // Assert
+            starting.Should().NotThrow();
+            Func<Task> awaiting = () => merging;
+            await awaiting.Should().ThrowAsync<ArgumentNullException>();
+            File.Exists(destFilePath).Should().BeFalse();
         }
 
         [Theory]

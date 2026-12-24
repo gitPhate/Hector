@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Threading.Tasks;
 using UglyToad.PdfPig.Writer;
@@ -15,6 +16,7 @@ namespace Hector.PDF
 
         public static byte[] MergePDFFiles(string[] filePathList)
         {
+            ArgumentNullException.ThrowIfNull(filePathList);
             PDFPathGuard.EnsureFilesExist(filePathList);
             return PdfMerger.Merge(filePathList);
         }
