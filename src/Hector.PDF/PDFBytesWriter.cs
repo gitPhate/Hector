@@ -8,7 +8,7 @@ namespace Hector.PDF
     {
         public static async Task WriteAsync(byte[] content, Stream destStream)
         {
-            await destStream.WriteAsync(content, 0, content.Length).ConfigureAwait(false);
+            await destStream.WriteAsync(content).ConfigureAwait(false);
         }
 
         public static async Task WriteAsync(byte[] content, string destFilePath)

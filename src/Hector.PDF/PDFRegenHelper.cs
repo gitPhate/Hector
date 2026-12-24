@@ -11,15 +11,12 @@ namespace Hector.PDF
         private static byte[] RegeneratePDFImpl(Stream pdfStream)
         {
             using PdfDocument inputDocument = PdfDocument.Open(pdfStream);
+            PDFLayerGuard.EnsureNoHiddenLayers(inputDocument);
             using MemoryStream outputStream = new();
-            PdfDocumentBuilder.AddPageOptions pageOptions = new() { KeepAnnotations = true };
 
             using (PdfDocumentBuilder outputDocument = new(outputStream, false, PdfWriterType.ObjectInMemoryDedup))
             {
-                for (int pageNumber = 1; pageNumber <= inputDocument.NumberOfPages; pageNumber++)
-                {
-                    outputDocument.AddPage(inputDocument, pageNumber, pageOptions);
-                }
+                PDFPageCopier.AddAllPages(outputDocument, inputDocument);
 
                 outputDocument.Build();
             }
