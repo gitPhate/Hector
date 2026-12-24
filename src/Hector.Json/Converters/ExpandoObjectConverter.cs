@@ -62,34 +62,72 @@ namespace Hector.Json.Converters
         private object ReadArray(ref Utf8JsonReader reader, JsonSerializerOptions options)
         {
             ArrayList list = [];
+            List<string> texts = [];
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndArray)
                 {
-                    return ToTypedArray(list);
+                    return ToTypedArray(list, texts);
+                }
+                if (reader.TokenType == JsonTokenType.String)
+                {
+                    texts.Add(reader.GetString()!);
                 }
                 list.Add(Read(ref reader, typeof(object), options));
             }
             throw new JsonException();
         }
 
-        private static object ToTypedArray(ArrayList list)
+        private static object ToTypedArray(ArrayList list, List<string> texts)
         {
             if (list.Count == 0)
             {
                 return Array.Empty<object>();
             }
 
-            Type? elementType = list[0]?.GetType();
+            Type? elementType = FindElementType(list);
+            if (elementType?.IsArray == true)
+            {
+                RetypeEmptyArrays(list, elementType);
+            }
+
             foreach (object? item in list)
             {
                 if (item?.GetType() != elementType || elementType is null)
                 {
-                    throw new JsonException("JSON arrays with mixed element types are not supported.");
+                    // Strings detected as different types are still all strings in the JSON
+                    return texts.Count == list.Count
+                        ? texts.ToArray()
+                        : throw new JsonException("JSON arrays with mixed element types are not supported.");
                 }
             }
 
             return list.ToArray(elementType!);
+        }
+
+        // An empty array has no type of its own, so the first element that is not one decides
+        private static Type? FindElementType(ArrayList list)
+        {
+            foreach (object? item in list)
+            {
+                if (item is not Array { Length: 0 })
+                {
+                    return item?.GetType();
+                }
+            }
+
+            return list[0]!.GetType();
+        }
+
+        private static void RetypeEmptyArrays(ArrayList list, Type arrayType)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] is Array { Length: 0 })
+                {
+                    list[i] = Array.CreateInstanceFromArrayType(arrayType, 0);
+                }
+            }
         }
 
         private IDictionary<string, object> ReadObject(ref Utf8JsonReader reader, JsonSerializerOptions options)

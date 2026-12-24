@@ -285,12 +285,69 @@ namespace Hector.Json.Tests.Converters
         }
 
         [Theory]
+        [InlineData("abc", "2025-01-14")]
+        [InlineData("2025-01-14", "abc")]
+        [InlineData("abc", "d3b07384-d9a6-4f98-b56b-678ab1f8f7cd")]
+        [InlineData("2025-01-14", "D3B07384-D9A6-4F98-B56B-678AB1F8F7CD")]
+        [InlineData("2025-01-14T12:34:56Z", "2025-01-14T12:34:56+05:00")]
+        public void Read_ArrayOfStringsWithDifferentDetectedTypes_ReturnsTextsAsWritten(string first, string second)
+        {
+            object? result = Read($"[\"{first}\",\"{second}\"]");
+
+            result.Should().BeOfType<string[]>().Which.Should().Equal(first, second);
+        }
+
+        [Fact]
+        public void Read_ArrayOfDateStrings_ReturnsDateTimeArray()
+        {
+            object? result = Read("""["2025-01-14","2025-01-15"]""");
+
+            result.Should().BeOfType<DateTime[]>()
+                .Which.Should().Equal(new DateTime(2025, 1, 14), new DateTime(2025, 1, 15));
+        }
+
+        [Fact]
+        public void Read_ArrayOfGuidStrings_ReturnsGuidArray()
+        {
+            object? result = Read("""["d3b07384-d9a6-4f98-b56b-678ab1f8f7cd"]""");
+
+            result.Should().BeOfType<Guid[]>()
+                .Which.Should().Equal(Guid.Parse("d3b07384-d9a6-4f98-b56b-678ab1f8f7cd"));
+        }
+
+        [Theory]
+        [InlineData("[[1,2],[]]", 0, 1)]
+        [InlineData("[[],[1]]", 1, 0)]
+        [InlineData("[[],[1],[]]", 1, 0)]
+        public void Read_EmptyNestedArray_TakesTheTypeOfItsSiblings(string json, int filledIndex, int emptyIndex)
+        {
+            object? result = Read(json);
+
+            int[][] arrays = result.Should().BeOfType<int[][]>().Subject;
+            arrays[filledIndex].Should().NotBeEmpty();
+            arrays[emptyIndex].Should().BeEmpty();
+        }
+
+        [Fact]
+        public void Read_AllNestedArraysEmpty_ReturnsEmptyObjectArrays()
+        {
+            object? result = Read("[[],[]]");
+
+            object[][] arrays = result.Should().BeOfType<object[][]>().Subject;
+            arrays.Should().HaveCount(2).And.OnlyContain(x => x.GetType() == typeof(object[]) && x.Length == 0);
+        }
+
+        [Theory]
         [InlineData("[1,\"a\"]")]
-        [InlineData("[\"2025-01-14T12:34:56Z\",\"2025-01-14T12:34:56+05:00\"]")]
         [InlineData("[1,3000000000]")]
         [InlineData("[\"a\",1]")]
         [InlineData("[1,2.5]")]
         [InlineData("[[1],[\"a\"]]")]
+        [InlineData("[\"2025-01-14\",1]")]
+        [InlineData("[\"abc\",\"2025-01-14\",true]")]
+        [InlineData("[[],1]")]
+        [InlineData("[\"a\",[]]")]
+        [InlineData("[[],[1],[\"a\"]]")]
         public void Read_ArrayWithMixedTypes_ThrowsJsonException(string json)
         {
             Action act = () => Read(json);
