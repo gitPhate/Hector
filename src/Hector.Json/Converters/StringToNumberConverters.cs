@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -29,7 +30,7 @@ namespace Hector.Json.Converters
 
             try
             {
-                return text.ConvertTo<T>();
+                return text.ConvertTo<T>(CultureInfo.InvariantCulture);
             }
             catch (Exception ex) when (ex is FormatException or OverflowException)
             {
@@ -39,7 +40,7 @@ namespace Hector.Json.Converters
 
         public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
         {
-            writer.WriteRawValue(value.ToString() ?? string.Empty);
+            writer.WriteRawValue(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty);
         }
     }
 }

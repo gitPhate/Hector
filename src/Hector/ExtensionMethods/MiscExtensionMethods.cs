@@ -4,8 +4,8 @@ namespace Hector
 {
     public static class MiscExtensionMethods
     {
-        public static T ConvertTo<T>(this object value) =>
-            (T)value.ConvertTo(typeof(T));
+        public static T ConvertTo<T>(this object value, IFormatProvider? provider = null) =>
+            (T)value.ConvertTo(typeof(T), provider);
 
         public static object ConvertTo(this object value, Type typeTo, IFormatProvider? provider = null)
         {
