@@ -338,6 +338,76 @@ namespace Hector.Json.Tests.Converters
         }
 
         [Theory]
+        [InlineData("""[["abc"],["2025-01-14"]]""")]
+        [InlineData("""[["abc","2025-01-14"],["2025-01-15"]]""")]
+        [InlineData("""[["2025-01-14"],["D3B07384-D9A6-4F98-B56B-678AB1F8F7CD"]]""")]
+        [InlineData("""[["2025-01-14"],[],["abc"]]""")]
+        public void Read_NestedStringsWithDifferentDetectedTypes_ReturnsTextsAsWritten(string json)
+        {
+            object? result = Read(json);
+
+            result.Should().BeOfType<string[][]>();
+            JsonSerializer.Serialize(result).Should().Be(json);
+        }
+
+        [Fact]
+        public void Read_DeeplyNestedStringsWithDifferentDetectedTypes_ReturnsTextsAsWritten()
+        {
+            string json = """[[["abc"]],[["2025-01-14"]]]""";
+
+            object? result = Read(json);
+
+            result.Should().BeOfType<string[][][]>();
+            JsonSerializer.Serialize(result).Should().Be(json);
+        }
+
+        [Fact]
+        public void Read_NestedDateStrings_ReturnsNestedDateTimeArrays()
+        {
+            object? result = Read("""[["2025-01-14"],["2025-01-15"]]""");
+
+            result.Should().BeOfType<DateTime[][]>();
+        }
+
+        [Fact]
+        public void Read_NestedGuidStrings_ReturnsNestedGuidArrays()
+        {
+            object? result = Read("""[["d3b07384-d9a6-4f98-b56b-678ab1f8f7cd"],[]]""");
+
+            result.Should().BeOfType<Guid[][]>();
+        }
+
+        [Theory]
+        [InlineData("[[[]],[[1]]]")]
+        [InlineData("[[[1]],[[]]]")]
+        [InlineData("[[[1]],[]]")]
+        public void Read_EmptyArrayAtAnyDepth_TakesTheTypeOfTheOtherArrays(string json)
+        {
+            object? result = Read(json);
+
+            result.Should().BeOfType<int[][][]>();
+            JsonSerializer.Serialize(result).Should().Be(json);
+        }
+
+        [Fact]
+        public void Read_AllDeeplyNestedArraysEmpty_ReturnsEmptyObjectArrays()
+        {
+            object? result = Read("[[[]],[[]]]");
+
+            result.Should().BeOfType<object[][][]>();
+        }
+
+        [Fact]
+        public void Read_ArraysInDifferentObjects_AreTypedIndependently()
+        {
+            object? result = Read("""[{"a":[]},{"a":[1]}]""");
+
+            ExpandoObject[] items = result.Should().BeOfType<ExpandoObject[]>().Subject;
+            ((IDictionary<string, object?>)items[0])["a"].Should().BeOfType<object[]>();
+            ((IDictionary<string, object?>)items[1])["a"].Should().BeOfType<int[]>();
+        }
+
+        [Theory]
         [InlineData("[1,\"a\"]")]
         [InlineData("[1,3000000000]")]
         [InlineData("[\"a\",1]")]
@@ -348,6 +418,10 @@ namespace Hector.Json.Tests.Converters
         [InlineData("[[],1]")]
         [InlineData("[\"a\",[]]")]
         [InlineData("[[],[1],[\"a\"]]")]
+        [InlineData("[[\"a\"],\"b\"]")]
+        [InlineData("[[[]],[1]]")]
+        [InlineData("[[[1]],[[\"a\"]]]")]
+        [InlineData("[[1],[null]]")]
         public void Read_ArrayWithMixedTypes_ThrowsJsonException(string json)
         {
             Action act = () => Read(json);
