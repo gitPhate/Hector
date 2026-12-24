@@ -137,6 +137,129 @@ namespace Hector.PDF.Tests
             }
         }
 
+        public static TheoryData<SourceKind, Destination> Overloads
+        {
+            get
+            {
+                TheoryData<SourceKind, Destination> data = new();
+                foreach (SourceKind kind in Enum.GetValues<SourceKind>())
+                {
+                    foreach (Destination destination in Enum.GetValues<Destination>())
+                    {
+                        data.Add(kind, destination);
+                    }
+                }
+                return data;
+            }
+        }
+
+        async Task<byte[]> MergeTo(SourceKind kind, Destination destination, byte[][] sources)
+        {
+            switch (destination)
+            {
+                case Destination.Bytes:
+                    return Merge(kind, sources);
+                case Destination.Stream:
+                    using (MemoryStream output = new())
+                    {
+                        await MergeAsync(kind, sources, output);
+                        return output.ToArray();
+                    }
+                default:
+                    string destFilePath = Path.Combine(tempDirectory, "merged.pdf");
+                    await MergeAsync(kind, sources, destFilePath);
+                    return File.ReadAllBytes(destFilePath);
+            }
+        }
+
+        // /D [4 /Fit] is page 5 of the other file: beyond the merged document in the first case, within it in the second.
+        [Theory]
+        [MemberData(nameof(Overloads))]
+        public async Task MergePDFFiles_LinkToAnotherFileBeyondTheMergedPages_KeepsFileAndPage(SourceKind kind, Destination destination)
+        {
+            // Arrange
+            byte[] linking = TestPdf.WithLinks([["/A << /S /GoToR /F (other.pdf) /D [4 /Fit] >>"]]);
+
+            // Act
+            byte[] merged = await MergeTo(kind, destination, [TestPdf.WithPageWidths(100), linking]);
+
+            // Assert
+            TestPdf.Links(merged).Should().Equal("2: GoToR other.pdf 5 FitPage");
+        }
+
+        [Theory]
+        [MemberData(nameof(Overloads))]
+        public async Task MergePDFFiles_LinkToAnotherFileWithinTheMergedPages_KeepsFileAndPage(SourceKind kind, Destination destination)
+        {
+            // Arrange
+            byte[] linking = TestPdf.WithLinks([["/A << /S /GoToR /F (other.pdf) /D [4 /Fit] >>"]]);
+
+            // Act
+            byte[] merged = await MergeTo(kind, destination, [linking, TestPdf.WithPageWidths(100, 100, 100, 100, 100)]);
+
+            // Assert
+            TestPdf.Links(merged).Should().Equal("1: GoToR other.pdf 5 FitPage");
+        }
+
+        [Theory]
+        [MemberData(nameof(Overloads))]
+        public async Task MergePDFFiles_LinksToOwnPages_PointToTheSamePagesOfTheMergedDocument(SourceKind kind, Destination destination)
+        {
+            // Arrange
+            byte[] first = TestPdf.WithLinks([["/A << /S /GoTo /D [{2} /Fit] >>"], []]);
+            byte[] second = TestPdf.WithLinks(
+                [["/Dest (chapter)"], ["/A << /S /GoTo /D [{1} /Fit] >>"]],
+                "/Names << /Dests << /Names [(chapter) [{2} /Fit]] >> >>");
+
+            // Act
+            byte[] merged = await MergeTo(kind, destination, [first, second]);
+
+            // Assert
+            TestPdf.Links(merged).Should().Equal("1: GoTo 2 FitPage", "3: GoTo 4 FitPage", "4: GoTo 3 FitPage");
+            TestPdf.PageObjectCount(merged).Should().Be(4);
+        }
+
+        // Long enough to overflow the stack if copying a link followed it to its page.
+        [Fact]
+        public void MergePDFFiles_LongChainOfLinks_KeepsEveryLink()
+        {
+            // Act
+            byte[] merged = PDFMergeHelper.MergePDFFiles([TestPdf.WithNextPageLinks(3000)]);
+
+            // Assert
+            TestPdf.Links(merged).Should().HaveCount(2999).And.EndWith("2999: GoTo 3000 FitPage");
+        }
+
+        [Fact]
+        public void MergePDFFiles_LinksOutsideTheDocuments_KeepsThem()
+        {
+            // Arrange
+            byte[] linking = TestPdf.WithLinks(
+            [[
+                "/A << /S /URI /URI (https://example.com/) >>",
+                "/A << /S /Launch /F (notes.txt) >>",
+            ]]);
+
+            // Act
+            byte[] merged = PDFMergeHelper.MergePDFFiles([TestPdf.WithPageWidths(100), linking]);
+
+            // Assert
+            TestPdf.Links(merged).Should().Equal("2: URI https://example.com/", "2: Launch notes.txt");
+        }
+
+        [Fact]
+        public void MergePDFFiles_LinkToNoPageOfItsSource_DropsIt()
+        {
+            // Arrange
+            byte[] linking = TestPdf.WithLinks([["/A << /S /GoTo /D [null /Fit] >>"]]);
+
+            // Act
+            byte[] merged = PDFMergeHelper.MergePDFFiles([TestPdf.WithPageWidths(100), linking]);
+
+            // Assert
+            TestPdf.Links(merged).Should().BeEmpty();
+        }
+
         [Theory]
         [MemberData(nameof(SourceKinds))]
         public void MergePDFFiles_TwoSources_ReturnsPagesInSourceOrder(SourceKind kind)

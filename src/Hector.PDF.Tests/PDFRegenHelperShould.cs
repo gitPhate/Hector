@@ -73,6 +73,112 @@ namespace Hector.PDF.Tests
             LinkUris(result).Should().Equal("https://example.com/");
         }
 
+        public static TheoryData<RegenOutput, string, string> InternalLinks
+        {
+            get
+            {
+                (string Catalog, string Link)[] kinds =
+                [
+                    ("", "/A << /S /GoTo /D [{2} /Fit] >>"),
+                    ("", "/Dest [{2} /Fit]"),
+                    ("/Dests << /chapter [{2} /Fit] >>", "/Dest /chapter"),
+                    ("/Names << /Dests << /Names [(chapter) [{2} /Fit]] >> >>", "/Dest (chapter)"),
+                    ("/Names << /Dests << /Names [(chapter) << /D [{2} /Fit] >>] >> >>", "/A << /S /GoTo /D (chapter) >>"),
+                ];
+
+                TheoryData<RegenOutput, string, string> data = new();
+                foreach (RegenOutput output in Enum.GetValues<RegenOutput>())
+                {
+                    foreach ((string catalog, string link) in kinds)
+                    {
+                        data.Add(output, catalog, link);
+                    }
+                }
+                return data;
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(InternalLinks))]
+        public async Task RegeneratePDFAsync_LinkToAnotherPage_KeepsItOnTheSamePage(RegenOutput kind, string catalog, string link)
+        {
+            // Arrange
+            using MemoryStream input = new(TestPdf.WithLinks([[link], []], catalog));
+            using MemoryStream output = new();
+
+            // Act
+            byte[] result = await Regenerate(kind, input, output);
+
+            // Assert
+            TestPdf.Links(result).Should().Equal("1: GoTo 2 FitPage");
+        }
+
+        [Theory]
+        [MemberData(nameof(Outputs))]
+        public async Task RegeneratePDFAsync_LinksToOtherDocuments_KeepsThem(RegenOutput kind)
+        {
+            // Arrange
+            byte[] source = TestPdf.WithLinks(
+            [[
+                "/A << /S /URI /URI (https://example.com/) >>",
+                "/A << /S /GoToR /F (other.pdf) /D [4 /Fit] >>",
+                "/A << /S /Launch /F (notes.txt) >>",
+            ]]);
+            using MemoryStream input = new(source);
+            using MemoryStream output = new();
+
+            // Act
+            byte[] result = await Regenerate(kind, input, output);
+
+            // Assert
+            TestPdf.Links(result).Should().Equal("1: URI https://example.com/", "1: GoToR other.pdf 5 FitPage", "1: Launch notes.txt");
+        }
+
+        [Theory]
+        [MemberData(nameof(Outputs))]
+        public async Task RegeneratePDFAsync_PagesLinkingEachOther_WritesEachPageOnce(RegenOutput kind)
+        {
+            // Arrange
+            using MemoryStream input = new(TestPdf.WithLinks([["/A << /S /GoTo /D [{2} /Fit] >>"], ["/Dest [{1} /Fit]"]]));
+            using MemoryStream output = new();
+
+            // Act
+            byte[] result = await Regenerate(kind, input, output);
+
+            // Assert
+            TestPdf.Links(result).Should().Equal("1: GoTo 2 FitPage", "2: GoTo 1 FitPage");
+            TestPdf.PageObjectCount(result).Should().Be(2);
+        }
+
+        // Long enough to overflow the stack if copying a link followed it to its page.
+        [Fact]
+        public async Task RegeneratePDFAsync_LongChainOfLinks_KeepsEveryLink()
+        {
+            // Arrange
+            using MemoryStream input = new(TestPdf.WithNextPageLinks(3000));
+
+            // Act
+            byte[] result = await PDFRegenHelper.RegeneratePDFAsync(input);
+
+            // Assert
+            TestPdf.Links(result).Should().HaveCount(2999).And.EndWith("2999: GoTo 3000 FitPage");
+        }
+
+        [Theory]
+        [InlineData("[null /Fit]")]
+        [InlineData("[7 /Fit]")]
+        public async Task RegeneratePDFAsync_LinkToNoPageOfTheDocument_DropsIt(string destination)
+        {
+            // Arrange
+            using MemoryStream input = new(TestPdf.WithLinks([[$"/A << /S /GoTo /D {destination} >>"]]));
+
+            // Act
+            byte[] result = await PDFRegenHelper.RegeneratePDFAsync(input);
+
+            // Assert
+            TestPdf.Links(result).Should().BeEmpty();
+        }
+
         [Theory]
         [MemberData(nameof(Outputs))]
         public async Task RegeneratePDFAsync_ThreePages_PreservesPageCountAndOrder(RegenOutput kind)

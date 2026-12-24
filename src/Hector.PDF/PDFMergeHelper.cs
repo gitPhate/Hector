@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
+using UglyToad.PdfPig;
 using UglyToad.PdfPig.Writer;
 
 namespace Hector.PDF
@@ -9,21 +12,56 @@ namespace Hector.PDF
     {
         public static byte[] MergePDFFiles(Stream[] streamList)
         {
-            using MemoryStream outputStream = new();
-            PdfMerger.Merge(streamList, outputStream);
-            return outputStream.ToArray();
+            ArgumentNullException.ThrowIfNull(streamList);
+            List<PdfDocument> documents = new(streamList.Length);
+            try
+            {
+                foreach (Stream stream in streamList)
+                {
+                    documents.Add(PdfDocument.Open(stream));
+                }
+
+                using MemoryStream outputStream = new();
+                using (PdfDocumentBuilder outputDocument = new(outputStream, false, PdfWriterType.Default, documents.Max(x => x.Version)))
+                {
+                    foreach (PdfDocument document in documents)
+                    {
+                        PDFPageCopier.AddAllPages(outputDocument, document);
+                    }
+                }
+
+                return outputStream.ToArray();
+            }
+            finally
+            {
+                documents.ForEach(x => x.Dispose());
+            }
         }
 
         public static byte[] MergePDFFiles(string[] filePathList)
         {
             ArgumentNullException.ThrowIfNull(filePathList);
             PDFPathGuard.EnsureFilesExist(filePathList);
-            return PdfMerger.Merge(filePathList);
+            List<Stream> streams = new(filePathList.Length);
+            try
+            {
+                foreach (string filePath in filePathList)
+                {
+                    streams.Add(new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                }
+
+                return MergePDFFiles(streams.ToArray());
+            }
+            finally
+            {
+                streams.ForEach(x => x.Dispose());
+            }
         }
 
         public static byte[] MergePDFFiles(byte[][] fileContentList)
         {
-            return PdfMerger.Merge(fileContentList);
+            ArgumentNullException.ThrowIfNull(fileContentList);
+            return MergePDFFiles(Array.ConvertAll(fileContentList, x => (Stream)new MemoryStream(x, writable: false)));
         }
 
         public static async Task MergePDFFilesAsync(Stream[] streamList, string destFilePath)
