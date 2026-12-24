@@ -136,12 +136,39 @@ namespace Hector.Json.Tests.Converters
             result.Should().BeOfType<string>().And.Be(value);
         }
 
-        [Fact]
-        public void Read_IsoDateString_ReturnsDateTime()
+        [Theory]
+        [InlineData("2025-01-14T12:34:56Z", DateTimeKind.Utc)]
+        [InlineData("2025-01-14T12:34:56", DateTimeKind.Unspecified)]
+        public void Read_DateStringWithoutNumericOffset_ReturnsDateTime(string value, DateTimeKind expectedKind)
         {
-            object? result = Read("\"2025-01-14T12:34:56Z\"");
+            object? result = Read($"\"{value}\"");
 
-            result.Should().BeOfType<DateTime>().And.Be(new DateTime(2025, 1, 14, 12, 34, 56, DateTimeKind.Utc));
+            DateTime date = result.Should().BeOfType<DateTime>().Subject;
+            date.Should().Be(new DateTime(2025, 1, 14, 12, 34, 56));
+            date.Kind.Should().Be(expectedKind);
+        }
+
+        [Theory]
+        [InlineData("2025-01-14T12:34:56+05:00", 300)]
+        [InlineData("2025-01-14T12:34:56+01:00", 60)]
+        [InlineData("2025-01-14T12:34:56+00:00", 0)]
+        [InlineData("2025-01-14T12:34:56-03:30", -210)]
+        public void Read_DateStringWithNumericOffset_ReturnsDateTimeOffsetAsWritten(string value, int offsetMinutes)
+        {
+            object? result = Read($"\"{value}\"");
+
+            result.Should().BeOfType<DateTimeOffset>()
+                .Which.Should().BeExactly(new DateTimeOffset(2025, 1, 14, 12, 34, 56, TimeSpan.FromMinutes(offsetMinutes)));
+        }
+
+        [Fact]
+        public void Write_DateStringWithNumericOffset_RoundTripsTheOffset()
+        {
+            object? value = Read("\"2025-01-14T12:34:56+05:00\"");
+
+            string json = JsonSerializer.Serialize(value, CreateOptions());
+
+            json.Should().Be("\"2025-01-14T12:34:56+05:00\"");
         }
 
         [Fact]
@@ -259,6 +286,7 @@ namespace Hector.Json.Tests.Converters
 
         [Theory]
         [InlineData("[1,\"a\"]")]
+        [InlineData("[\"2025-01-14T12:34:56Z\",\"2025-01-14T12:34:56+05:00\"]")]
         [InlineData("[1,3000000000]")]
         [InlineData("[\"a\",1]")]
         [InlineData("[1,2.5]")]

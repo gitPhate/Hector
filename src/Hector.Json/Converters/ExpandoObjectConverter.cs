@@ -38,7 +38,9 @@ namespace Hector.Json.Converters
                 JsonTokenType.True => true,
                 JsonTokenType.String => reader switch
                 {
-                    _ when reader.TryGetDateTime(out DateTime dateValue) => dateValue,
+                    // TryGetDateTime returns Local only for a numeric offset, after converting to the machine's time zone
+                    _ when reader.TryGetDateTime(out DateTime dateValue) && dateValue.Kind != DateTimeKind.Local => dateValue,
+                    _ when reader.TryGetDateTimeOffset(out DateTimeOffset dateOffsetValue) => dateOffsetValue,
                     _ when reader.TryGetGuid(out Guid guid) => guid,
                     _ => reader.GetString() ?? string.Empty
                 },
