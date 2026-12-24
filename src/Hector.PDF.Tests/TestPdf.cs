@@ -121,6 +121,48 @@ namespace Hector.PDF.Tests
             return Regex.Matches(Encoding.Latin1.GetString(pdf), @"/Type\s*/Page(?![a-zA-Z])").Count;
         }
 
+        // A one-page PDF whose text "Layered" belongs to an optional content group, object 5. The text is marked with
+        // that layer, or with the membership dictionary when one is given. "{layer}" stands for a reference to the layer.
+        public static byte[] WithLayer(string defaultConfiguration, string layerEntries = "", string? membership = null)
+        {
+            string Resolve(string text) => text.Replace("{layer}", "5 0 R");
+            const string content = "/OC /marked BDC BT /F1 12 Tf 25 350 Td (Layered) Tj ET EMC";
+
+            string pdf =
+                "%PDF-1.5\n" +
+                $"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R] /D << {Resolve(defaultConfiguration)} >> >> >>\nendobj\n" +
+                "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
+                "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R " +
+                $"/Resources << /Properties << /marked {(membership is null ? 5 : 6)} 0 R >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>\nendobj\n" +
+                $"4 0 obj\n<< /Length {content.Length} >>\nstream\n{content}\nendstream\nendobj\n" +
+                $"5 0 obj\n<< /Type /OCG /Name (Secret) {layerEntries} >>\nendobj\n" +
+                (membership is null ? "" : $"6 0 obj\n<< /Type /OCMD {Resolve(membership)} >>\nendobj\n") +
+                "trailer\n<< /Root 1 0 R /Size 7 >>\n%%EOF\n";
+            return Encoding.ASCII.GetBytes(pdf);
+        }
+
+        // Each entry hides the layered text when the document is opened: configuration, layer entries, membership.
+        public static TheoryData<string, string, string?> HiddenLayers => new()
+        {
+            { "/OFF [{layer}]", "", null },
+            { "/BaseState /OFF", "", null },
+            { "/AS [<< /Event /View /Category [/View] /OCGs [{layer}] >>]", "/Usage << /View << /ViewState /OFF >> >>", null },
+            { "", "", "/OCGs [{layer}] /P /AllOff" },
+            { "", "", "/OCGs {layer} /P /AnyOff" },
+            { "", "", "/VE [/Not {layer}]" },
+        };
+
+        // Layers that leave the text visible.
+        public static TheoryData<string, string, string?> VisibleLayers => new()
+        {
+            { "", "", null },
+            { "/OFF []", "", null },
+            { "/BaseState /OFF /ON [{layer}]", "", null },
+            { "/AS [<< /Event /Print /Category [/Print] /OCGs [{layer}] >>]", "/Usage << /Print << /PrintState /OFF >> >>", null },
+            { "", "", "/OCGs [{layer}] /P /AllOn" },
+            { "", "", "/VE [/Or {layer}]" },
+        };
+
         public static double[] PageWidths(byte[] pdf)
         {
             using PdfDocument document = PdfDocument.Open(pdf);

@@ -11,6 +11,7 @@ namespace Hector.PDF
         private static byte[] RegeneratePDFImpl(Stream pdfStream)
         {
             using PdfDocument inputDocument = PdfDocument.Open(pdfStream);
+            PDFLayerGuard.EnsureNoHiddenLayers(inputDocument);
             using MemoryStream outputStream = new();
 
             using (PdfDocumentBuilder outputDocument = new(outputStream, false, PdfWriterType.ObjectInMemoryDedup))

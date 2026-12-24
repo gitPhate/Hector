@@ -261,6 +261,43 @@ namespace Hector.PDF.Tests
         }
 
         [Theory]
+        [MemberData(nameof(Overloads))]
+        public async Task MergePDFFiles_SecondSourceWithHiddenLayer_ThrowsNotSupportedException(SourceKind kind, Destination destination)
+        {
+            // Arrange
+            byte[][] sources = [TestPdf.WithPageWidths(100), TestPdf.WithLayer("/OFF [{layer}]")];
+
+            // Act
+            Func<Task> merging = () => MergeTo(kind, destination, sources);
+
+            // Assert
+            await merging.Should().ThrowAsync<NotSupportedException>().WithMessage("*layers hidden by default*");
+            File.Exists(Path.Combine(tempDirectory, "merged.pdf")).Should().BeFalse();
+        }
+
+        [Theory]
+        [MemberData(nameof(TestPdf.HiddenLayers), MemberType = typeof(TestPdf))]
+        public void MergePDFFiles_HiddenLayer_ThrowsNotSupportedException(string configuration, string layerEntries, string? membership)
+        {
+            // Act
+            Action merging = () => PDFMergeHelper.MergePDFFiles([TestPdf.WithLayer(configuration, layerEntries, membership)]);
+
+            // Assert
+            merging.Should().Throw<NotSupportedException>().WithMessage("*layers hidden by default*");
+        }
+
+        [Theory]
+        [MemberData(nameof(TestPdf.VisibleLayers), MemberType = typeof(TestPdf))]
+        public void MergePDFFiles_VisibleLayer_KeepsItsText(string configuration, string layerEntries, string? membership)
+        {
+            // Act
+            byte[] merged = PDFMergeHelper.MergePDFFiles([TestPdf.WithLayer(configuration, layerEntries, membership)]);
+
+            // Assert
+            TestPdf.PageTexts(merged).Should().Equal("Layered");
+        }
+
+        [Theory]
         [MemberData(nameof(SourceKinds))]
         public void MergePDFFiles_TwoSources_ReturnsPagesInSourceOrder(SourceKind kind)
         {

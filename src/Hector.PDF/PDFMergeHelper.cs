@@ -21,6 +21,8 @@ namespace Hector.PDF
                     documents.Add(PdfDocument.Open(stream));
                 }
 
+                documents.ForEach(PDFLayerGuard.EnsureNoHiddenLayers);
+
                 using MemoryStream outputStream = new();
                 using (PdfDocumentBuilder outputDocument = new(outputStream, false, PdfWriterType.Default, documents.Max(x => x.Version)))
                 {

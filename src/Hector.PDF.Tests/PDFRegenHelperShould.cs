@@ -180,6 +180,41 @@ namespace Hector.PDF.Tests
         }
 
         [Theory]
+        [MemberData(nameof(TestPdf.HiddenLayers), MemberType = typeof(TestPdf))]
+        public async Task RegeneratePDFAsync_HiddenLayer_ThrowsNotSupportedExceptionAndWritesNothing(string configuration, string layerEntries, string? membership)
+        {
+            // Arrange
+            byte[] source = TestPdf.WithLayer(configuration, layerEntries, membership);
+            using MemoryStream output = new();
+
+            foreach (RegenOutput kind in Enum.GetValues<RegenOutput>())
+            {
+                using MemoryStream input = new(source);
+
+                // Act
+                Func<Task> regenerating = () => Regenerate(kind, input, output);
+
+                // Assert
+                await regenerating.Should().ThrowAsync<NotSupportedException>().WithMessage("*layers hidden by default*");
+            }
+            output.Length.Should().Be(0);
+        }
+
+        [Theory]
+        [MemberData(nameof(TestPdf.VisibleLayers), MemberType = typeof(TestPdf))]
+        public async Task RegeneratePDFAsync_VisibleLayer_KeepsItsText(string configuration, string layerEntries, string? membership)
+        {
+            // Arrange
+            using MemoryStream input = new(TestPdf.WithLayer(configuration, layerEntries, membership));
+
+            // Act
+            byte[] result = await PDFRegenHelper.RegeneratePDFAsync(input);
+
+            // Assert
+            TestPdf.PageTexts(result).Should().Equal("Layered");
+        }
+
+        [Theory]
         [MemberData(nameof(Outputs))]
         public async Task RegeneratePDFAsync_ThreePages_PreservesPageCountAndOrder(RegenOutput kind)
         {
