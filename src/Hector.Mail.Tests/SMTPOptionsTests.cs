@@ -78,9 +78,62 @@ namespace Hector.Mail.Tests
         [InlineData("   ")]
         public void Validate_BlankSender_SenderBecomesUsername(string? sender)
         {
-            SMTPOptions validated = (_valid with { Sender = sender! }).Validate();
+            SMTPOptions validated = (_valid with { Sender = sender!, Username = "user@x.it" }).Validate();
 
-            validated.Sender.Should().Be("user");
+            validated.Sender.Should().Be("user@x.it");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void Validate_BlankSenderAndUsernameNotAnAddress_ThrowsArgumentException(string? sender)
+        {
+            SMTPOptions options = _valid with { Sender = sender!, Username = "apikey" };
+
+            Action act = () => options.Validate();
+
+            act.Should().Throw<ArgumentException>()
+                .WithParameterName("options")
+                .WithMessage("A valid SMTP sender is required.*");
+        }
+
+        [Theory]
+        [InlineData("apikey", true)]
+        [InlineData("apikey", false)]
+        [InlineData("Name <apikey>", true)]
+        [InlineData("Name <apikey>", false)]
+        [InlineData("a@x.it, b@x.it", true)]
+        [InlineData("a@x.it, b@x.it", false)]
+        public void Validate_SenderNotAnAddress_ThrowsArgumentException(string sender, bool authenticate)
+        {
+            SMTPOptions options = _valid with { Sender = sender, Authenticate = authenticate };
+
+            Action act = () => options.Validate();
+
+            act.Should().Throw<ArgumentException>()
+                .WithParameterName("options")
+                .WithMessage("A valid SMTP sender is required.*");
+        }
+
+        [Fact]
+        public void Validate_UsernameNotAnAddressWithValidSender_IsAccepted()
+        {
+            SMTPOptions options = _valid with { Username = "apikey" };
+
+            Action act = () => options.Validate();
+
+            act.Should().NotThrow();
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Validate_SenderWithDisplayName_KeepsTheSender(bool authenticate)
+        {
+            SMTPOptions validated = (_valid with { Sender = "Name <sender@x.it>", Authenticate = authenticate }).Validate();
+
+            validated.Sender.Should().Be("Name <sender@x.it>");
         }
 
         [Fact]

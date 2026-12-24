@@ -1,3 +1,4 @@
+using MimeKit;
 using System;
 using System.Text;
 
@@ -11,8 +12,11 @@ namespace Hector.Mail
         /// Checks that the options are usable and returns them normalised: a blank <see cref="Sender"/> is replaced by
         /// <see cref="Username"/>. <see cref="Username"/> and <see cref="Password"/> are required only when
         /// <see cref="Authenticate"/> is true; otherwise <see cref="Sender"/> is required, there being no username to fall back on.
+        /// The resulting sender must be a single e-mail address, with or without a display name.
         /// </summary>
-        /// <exception cref="ArgumentException">A required field is missing or blank (<c>ParamName</c> is "options").</exception>
+        /// <exception cref="ArgumentException">
+        /// A required field is missing or blank, or the sender is not a valid address (<c>ParamName</c> is "options").
+        /// </exception>
         public SMTPOptions Validate()
         {
             RequireNotBlank(Host, "host");
@@ -22,10 +26,14 @@ namespace Hector.Mail
                 RequireNotBlank(Username, "username");
                 RequireNotBlank(Password, "password");
 
-                return this with { Sender = Sender.ToNullIfBlank() ?? Username };
+                string sender = Sender.ToNullIfBlank() ?? Username;
+                RequireAddress(sender);
+
+                return this with { Sender = sender };
             }
 
             RequireNotBlank(Sender, "sender");
+            RequireAddress(Sender);
             return this;
         }
 
@@ -36,6 +44,15 @@ namespace Hector.Mail
         {
             builder.Append($"Host = {Host}, Port = {Port}, Username = {Username}, Password = ***, Sender = {Sender}, Security = {Security}, Authenticate = {Authenticate}");
             return true;
+        }
+
+        private static void RequireAddress(string sender)
+        {
+            // The parser also takes a display name with a local-only address ("Name <apikey>"), hence the check on the domain.
+            if (!MailboxAddress.TryParse(sender, out MailboxAddress? mailbox) || !mailbox.Address.Contains('@'))
+            {
+                throw new ArgumentException("A valid SMTP sender is required.", "options");
+            }
         }
 
         private static void RequireNotBlank(string? value, string field)
