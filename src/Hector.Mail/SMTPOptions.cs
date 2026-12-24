@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 
 namespace Hector.Mail
 {
@@ -26,6 +27,15 @@ namespace Hector.Mail
 
             RequireNotBlank(Sender, "sender");
             return this;
+        }
+
+        /// <summary>
+        /// Replaces the compiler-generated member printing, so that <c>ToString()</c> never exposes <see cref="Password"/>.
+        /// </summary>
+        protected virtual bool PrintMembers(StringBuilder builder)
+        {
+            builder.Append($"Host = {Host}, Port = {Port}, Username = {Username}, Password = ***, Sender = {Sender}, Security = {Security}, Authenticate = {Authenticate}");
+            return true;
         }
 
         private static void RequireNotBlank(string? value, string field)

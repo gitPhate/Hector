@@ -23,6 +23,16 @@ namespace Hector.Mail.Tests
             options.Authenticate.Should().BeTrue();
         }
 
+        [Fact]
+        public void ToString_MasksThePasswordAndKeepsTheOtherProperties()
+        {
+            SMTPOptions options = new("smtp.x.it", 25, "user", "SECRET", "sender@x.it");
+
+            string printed = options.ToString();
+
+            printed.Should().Be("SMTPOptions { Host = smtp.x.it, Port = 25, Username = user, Password = ***, Sender = sender@x.it, Security = SslOnConnect, Authenticate = True }");
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("")]
