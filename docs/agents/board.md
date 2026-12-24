@@ -27,8 +27,15 @@ Set: `gh issue edit <id> --type <name>`. Remove: `gh issue edit <id> --remove-ty
 ## Bug
 Issue type `Bug`. Narrative (steps to reproduce) in the issue body; no extra fields.
 
+## Area
+Every new issue gets one `area/<name>` label per project it touches: `gh issue create --label area/<name>`, or `gh issue edit <id> --add-label area/<name>`.
+
+`<name>` is the project name without the `Hector.` prefix, lowercase, with `/` for each remaining dot: `Hector.Excel` is `area/excel`, `Hector.Data.PostgreSQL` is `area/data/postgresql`. `Hector` itself is `area/core`. A test project counts as the project it tests. Solution-wide work (build, code style) gets no area label.
+
+Missing label: `gh label create area/<name> --color C5DEF5 --description "<project> project"`.
+
 ## Child placement
-Labels and milestone, copied from the parent. The link is the native parent relationship (sub-issue), shown under Relationships: `gh issue create --parent <parent>` for a new child, `gh issue edit <id> --parent <parent>` for an existing one.
+Milestone and labels, copied from the parent, except `area/*`, which follows the child's own projects (see **Area**). The link is the native parent relationship (sub-issue), shown under Relationships: `gh issue create --parent <parent>` for a new child, `gh issue edit <id> --parent <parent>` for an existing one.
 
 ## Comment markup
 Markdown (GitHub-flavored).
