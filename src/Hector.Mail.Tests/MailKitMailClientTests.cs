@@ -137,6 +137,21 @@ namespace Hector.Mail.Tests
         }
 
         [Theory]
+        [InlineData(null, "options@x.it")]
+        [InlineData("", "options@x.it")]
+        [InlineData("   ", "options@x.it")]
+        [InlineData("model@x.it", "model@x.it")]
+        public async Task SendMailAsync_Sender_IsTheModelOneUnlessBlank(string? sender, string expected)
+        {
+            await using FakeSmtpServer server = new();
+            MailModel model = new(false, sender, "subject", "body", null, toAddressList: _to);
+
+            await NewClient(server.Port).SendMailAsync(model, TestContext.Current.CancellationToken);
+
+            server.Mails.Should().ContainSingle().Which.Message.From.Mailboxes.Select(x => x.Address).Should().Equal(expected);
+        }
+
+        [Theory]
         [InlineData(false, "plain", "body")]
         [InlineData(true, "html", "<p>body</p>")]
         public async Task SendMailAsync_Body_IsSentAsPlainTextOrHtml(bool containsHtml, string subtype, string body)

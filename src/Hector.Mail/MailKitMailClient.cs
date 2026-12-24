@@ -25,7 +25,7 @@ namespace Hector.Mail
         private static MimeMessage CreateMessage(MailModel mailModel, string defaultSender)
         {
             MimeMessage message = new() { Subject = mailModel.Subject };
-            message.From.Add(MailboxAddress.Parse(mailModel.Sender ?? defaultSender));
+            message.From.Add(MailboxAddress.Parse(mailModel.Sender.ToNullIfBlank() ?? defaultSender));
             message.To.AddRange(ParseAddresses(mailModel.ToAddressList));
 
             if (!mailModel.CCAddressList.IsNullOrEmpty())
