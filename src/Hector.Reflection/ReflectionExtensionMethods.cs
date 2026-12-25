@@ -54,6 +54,11 @@ namespace Hector.Reflection
 
         public static PropertyInfo[] GetHierarchicalOrderedPropertyList(this Type type, string[]? propertiesToExclude = null)
         {
+            if (type.IsInterface)
+            {
+                return GetInterfaceOrderedPropertyList(type, propertiesToExclude);
+            }
+
             Type[] typesHierarchyList = type.GetTypeHierarchy();
 
             Dictionary<int, List<PropertyInfo>> baseTypePropList = [];
@@ -87,6 +92,26 @@ namespace Hector.Reflection
                     .OrderBy(x => x.Key)
                     .SelectMany(x => x.Value)
                     .Union(concreteTypePropList)
+                    .ToArray();
+        }
+
+        // Type.GetProperties() doesn't return the properties an interface inherits
+        private static PropertyInfo[] GetInterfaceOrderedPropertyList(Type type, string[]? propertiesToExclude)
+        {
+            var properties =
+                type.GetInterfaces()
+                    // A derived interface inherits more interfaces than any of its bases, so this puts the bases first
+                    .OrderBy(x => x.GetInterfaces().Length)
+                    .Append(type)
+                    .SelectMany(x => x.GetPropertyInfoList(propertiesToExclude))
+                    .Where(x => x.GetIndexParameters().Length == 0);
+
+            // A name can only be one column: the most derived declaration hides the others
+            return
+                properties
+                    .Reverse()
+                    .DistinctBy(x => x.Name)
+                    .Reverse()
                     .ToArray();
         }
 

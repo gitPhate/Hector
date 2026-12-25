@@ -381,6 +381,72 @@ namespace Hector.Reflection.Tests
             result.Select(p => p.Name).Should().Equal(nameof(ClassWithIndexer.Name));
         }
 
+        public interface IGrandparent
+        {
+            int GrandparentProp { get; }
+        }
+
+        public interface IParent : IGrandparent
+        {
+            int ParentProp { get; }
+        }
+
+        public interface IChild : IParent
+        {
+            int ChildProp { get; }
+        }
+
+        public interface ILeft : IGrandparent
+        {
+            int LeftProp { get; }
+        }
+
+        public interface IDiamond : ILeft, IParent
+        {
+            int DiamondProp { get; }
+        }
+
+        public interface IRedeclaring : IParent
+        {
+            new int GrandparentProp { get; }
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ThreeLevelInterface_ReturnsBaseInterfacePropertiesFirst()
+        {
+            PropertyInfo[] result = typeof(IChild).GetHierarchicalOrderedPropertyList();
+
+            result.Select(x => x.Name).Should().Equal(
+                nameof(IChild.GrandparentProp), nameof(IChild.ParentProp), nameof(IChild.ChildProp));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_InterfaceReachedByTwoPaths_ReturnsItsPropertiesOnce()
+        {
+            PropertyInfo[] result = typeof(IDiamond).GetHierarchicalOrderedPropertyList();
+
+            result.Select(x => x.Name).Should().Equal(
+                nameof(IGrandparent.GrandparentProp), nameof(ILeft.LeftProp), nameof(IParent.ParentProp), nameof(IDiamond.DiamondProp));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_InterfaceWithExclusions_ExcludesInheritedProperties()
+        {
+            PropertyInfo[] result = typeof(IChild).GetHierarchicalOrderedPropertyList(["grandparentprop", nameof(IChild.ParentProp)]);
+
+            result.Select(x => x.Name).Should().Equal(nameof(IChild.ChildProp));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_RedeclaredInterfaceProperty_ReturnsOnlyTheMostDerivedOne()
+        {
+            PropertyInfo[] result = typeof(IRedeclaring).GetHierarchicalOrderedPropertyList();
+
+            result.Select(x => (x.DeclaringType, x.Name)).Should().Equal(
+                (typeof(IParent), nameof(IParent.ParentProp)),
+                (typeof(IRedeclaring), nameof(IRedeclaring.GrandparentProp)));
+        }
+
         [Fact]
         public void GetPropertyValues_ExcludedProperty_ReturnsOtherValuesInHierarchicalOrder()
         {

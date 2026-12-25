@@ -31,6 +31,26 @@ namespace Hector.Excel.Tests
         }
 
         [Fact]
+        public void Resolve_InheritedInterfaceProperties_PutsBaseInterfaceFirst()
+        {
+            // Act
+            ExcelColumn[] columns = ExcelFieldLayout.Resolve<IDerivedPlainRow>();
+
+            // Assert
+            columns.Select(c => c.Property.Name).Should().Equal("BaseId", "DerivedName");
+        }
+
+        [Fact]
+        public void Resolve_AttributeOnlyOnBaseInterface_KeepsOnlyAttributedProperties()
+        {
+            // Act
+            ExcelColumn[] columns = ExcelFieldLayout.Resolve<IDerivedFromAttributedRow>();
+
+            // Assert
+            columns.Select(c => c.ColumnName).Should().Equal("Identifier");
+        }
+
+        [Fact]
         public void Resolve_SomeAttributed_KeepsOnlyAttributedProperties()
         {
             // Act
@@ -213,6 +233,27 @@ namespace Hector.Excel.Tests
         // ---- fixtures ----
 
 #nullable disable
+
+        interface IBasePlainRow
+        {
+            int BaseId { get; }
+        }
+
+        interface IDerivedPlainRow : IBasePlainRow
+        {
+            string DerivedName { get; }
+        }
+
+        interface IAttributedRow
+        {
+            [ExcelField("Identifier")]
+            int Id { get; }
+        }
+
+        interface IDerivedFromAttributedRow : IAttributedRow
+        {
+            string Ignored { get; }
+        }
 
         class PlainRow
         {
