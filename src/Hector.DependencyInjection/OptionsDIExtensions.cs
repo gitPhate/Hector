@@ -8,7 +8,7 @@ namespace Hector.DependencyInjection
     {
         public static T? GetOption<T>(this IConfiguration configuration, string? sectionName = null) =>
             configuration
-                .GetSection(sectionName.ToNullIfBlank() ?? typeof(T).Name)
+                .GetSection(ResolveSectionName(sectionName, typeof(T)))
                 .Get<T>();
 
         public static T? GetOption<T>(this IServiceProvider provider, string? sectionName = null) =>
@@ -18,7 +18,7 @@ namespace Hector.DependencyInjection
 
         public static T GetRequiredOption<T>(this IConfiguration configuration, string? sectionName = null)
         {
-            string name = sectionName.ToNullIfBlank() ?? typeof(T).Name;
+            string name = ResolveSectionName(sectionName, typeof(T));
             IConfigurationSection section = configuration.GetSection(name);
 
             return section.Exists()
@@ -32,6 +32,21 @@ namespace Hector.DependencyInjection
             provider
                 .GetRequiredService<IConfiguration>()
                 .GetRequiredOption<T>(sectionName);
+
+        private static string ResolveSectionName(string? sectionName, Type type)
+        {
+            string? name = sectionName.ToNullIfBlank();
+
+            if (name is not null)
+            {
+                return name;
+            }
+
+            // The name of a generic or array type (Gen`1, Opt[]) is not a usable section name.
+            return type.IsGenericType || type.IsArray
+                ? throw new ArgumentException($"An explicit sectionName is required for type '{type.Name}'.", nameof(sectionName))
+                : type.Name;
+        }
 
         private static InvalidOperationException MissingSectionException(string sectionName) =>
             new($"Configuration section '{sectionName}' is missing or empty.");
