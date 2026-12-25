@@ -660,6 +660,17 @@ namespace Hector.Reflection.Tests
         }
 
         [Fact]
+        public void CopyPropertyValues_DestinationTypedAsObject_CopiesValues()
+        {
+            Entity2 source = new() { Dosage = 3 };
+            object dest = new Entity3();
+
+            source.CopyPropertyValues(dest);
+
+            ((Entity3)dest).Dosage.Should().Be(3);
+        }
+
+        [Fact]
         public void CopyPropertyValues_IntToString_CopiesStringRepresentation()
         {
             IntValue source = new() { Value = 42 };

@@ -267,5 +267,19 @@ namespace Hector.Reflection
                 dstAcc[dst, dstProp.Name] = value;
             }
         }
+
+        // A struct destination would be boxed and the values written to the copy, so these overloads turn it into a compile error.
+        // A "where T : class" constraint on the method above would not allow passing a null literal as destination.
+        [Obsolete(StructDestinationError, error: true)]
+        public static void CopyPropertyValues<T>(this object? src, T dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null)
+            where T : struct =>
+            throw new NotSupportedException(StructDestinationError);
+
+        [Obsolete(StructDestinationError, error: true)]
+        public static void CopyPropertyValues<T>(this object? src, T? dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null)
+            where T : struct =>
+            throw new NotSupportedException(StructDestinationError);
+
+        private const string StructDestinationError = "The destination cannot be a struct: the values would be written to a boxed copy";
     }
 }
