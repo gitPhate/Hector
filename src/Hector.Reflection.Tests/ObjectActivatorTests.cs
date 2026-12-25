@@ -19,6 +19,16 @@ namespace Hector.Reflection.Tests
             public string Text { get; }
         }
 
+        public readonly struct Initialized
+        {
+            public Initialized()
+            {
+                Source = "constructed";
+            }
+
+            public string Source { get; }
+        }
+
         public class MultipleConstructors
         {
             public MultipleConstructors()
@@ -100,6 +110,40 @@ namespace Hector.Reflection.Tests
         [Fact]
         public void CreateInstanceExpression_Generic_ReturnsInstanceOfType() =>
             ObjectActivator.CreateInstanceExpression<Entity>().Should().BeOfType<Entity>();
+
+        [Fact]
+        public void CreateILConstructorDelegate_Struct_ReturnsBoxedStruct() =>
+            ObjectActivator.CreateILConstructorDelegate(typeof(Initialized))()
+                .Should().BeOfType<Initialized>().Which.Source.Should().Be("constructed");
+
+        [Fact]
+        public void CreateExpressionConstructorDelegate_Struct_ReturnsBoxedStruct() =>
+            ObjectActivator.CreateExpressionConstructorDelegate(typeof(Initialized))()
+                .Should().BeOfType<Initialized>().Which.Source.Should().Be("constructed");
+
+        [Fact]
+        public void CreateInstanceIL_GenericStruct_RunsConstructor() =>
+            ObjectActivator.CreateInstanceIL<Initialized>().Source.Should().Be("constructed");
+
+        [Fact]
+        public void CreateInstanceExpression_GenericStruct_RunsConstructor() =>
+            ObjectActivator.CreateInstanceExpression<Initialized>().Source.Should().Be("constructed");
+
+        [Fact]
+        public void CreateILConstructorDelegate_StructWithoutParameterlessConstructor_ThrowsNotSupportedException()
+        {
+            Action act = () => ObjectActivator.CreateILConstructorDelegate(typeof(Pair));
+
+            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Pair).FullName}*");
+        }
+
+        [Fact]
+        public void CreateExpressionConstructorDelegate_StructWithoutParameterlessConstructor_ThrowsNotSupportedException()
+        {
+            Action act = () => ObjectActivator.CreateExpressionConstructorDelegate(typeof(Pair));
+
+            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Pair).FullName}*");
+        }
 
         [Fact]
         public void CreateConstructorDelegate_SingleConstructor_PassesReferenceAndValueTypeArguments()
