@@ -27,12 +27,12 @@ namespace Hector.Reflection
 
             Dictionary<string, Member> TmemberDict =
                 TTypeAccessor
-                    .GetMemberList()
+                    .GetVisibleMemberList(xType)
                     .ToDictionary(x => x.Name);
 
             Dictionary<string, Member> RmemberDict =
                 RTypeAccessor
-                    .GetMemberList()
+                    .GetVisibleMemberList(yType)
                     .ToDictionary(x => x.Name);
 
             IEnumerable<string>? properties = orderedProperties.ToNullIfEmpty();

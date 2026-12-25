@@ -1255,5 +1255,170 @@ namespace Hector.Reflection.Tests
 
             result.Single().Value.Should().Be("1,5");
         }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_HiddenProperty_ReturnsMostDerivedDeclaration()
+        {
+            PropertyInfo[] properties = typeof(HidingEntity).GetHierarchicalOrderedPropertyList();
+
+            properties.Select(x => (x.Name, x.DeclaringType)).Should().Equal(
+                (nameof(HidingEntity.Other), typeof(HidingBaseEntity)),
+                (nameof(HidingEntity.X), typeof(HidingEntity)));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_NamesDifferingInCase_ReturnsBoth()
+        {
+            PropertyInfo[] properties = typeof(CaseEntity).GetHierarchicalOrderedPropertyList();
+
+            properties.Select(x => x.Name).Should().Equal(nameof(CaseEntity.Code), nameof(CaseEntity.CODE));
+        }
+
+        [Fact]
+        public void GetPropertyValues_HiddenProperty_ReturnsMostDerivedValue()
+        {
+            HidingEntity e = new() { X = "derived", Other = "other" };
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues();
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?> { ["X"] = "derived", ["Other"] = "other" });
+        }
+
+        [Fact]
+        public void GetPropertyValues_NamesDifferingInCase_ReturnsBothValues()
+        {
+            CaseEntity e = new() { Code = "mixed", CODE = "upper" };
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues();
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?> { ["Code"] = "mixed", ["CODE"] = "upper" });
+        }
+
+        [Fact]
+        public void CopyPropertyValues_HiddenProperty_CopiesMostDerivedDeclaration()
+        {
+            HidingEntity src = new() { X = "derived" };
+            ((HidingBaseEntity)src).X = 7;
+            HidingEntity dst = new();
+
+            src.CopyPropertyValues(dst);
+
+            dst.X.Should().Be("derived");
+            ((HidingBaseEntity)dst).X.Should().Be(0);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NamesDifferingInCase_CopiesEachExactName()
+        {
+            CaseEntity dst = new();
+
+            new CaseEntity { Code = "mixed", CODE = "upper" }.CopyPropertyValues(dst);
+
+            dst.Should().BeEquivalentTo(new CaseEntity { Code = "mixed", CODE = "upper" });
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NoExactName_CopiesToFirstCaseInsensitiveMatch()
+        {
+            CaseEntity dst = new();
+            string firstMatch = typeof(CaseEntity).GetMemberList()[0].Name;
+
+            new LowerCaseEntity { code = "lower" }.CopyPropertyValues(dst);
+
+            dst.GetPropertyValues()
+                .Where(x => x.Value is not null)
+                .Should().ContainSingle()
+                .Which.Key.Should().Be(firstMatch);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_SourceNamesDifferingInCase_ExactNameWins()
+        {
+            SingleCaseEntity dst = new();
+
+            new CaseEntity { Code = "mixed", CODE = "upper" }.CopyPropertyValues(dst);
+
+            dst.Code.Should().Be("mixed");
+        }
+
+        [Fact]
+        public void ToEntityList_HiddenProperty_SetsMostDerivedDeclaration()
+        {
+            DataTable table = new();
+            table.Columns.Add("X", typeof(string));
+            table.Rows.Add("derived");
+
+            HidingEntity entity = table.ToEntityList<HidingEntity>().Single();
+
+            entity.X.Should().Be("derived");
+            ((HidingBaseEntity)entity).X.Should().Be(0);
+        }
+
+        [Fact]
+        public void ToEntityList_NamesDifferingInCase_SetsEachExactName()
+        {
+            DataTable table = new();
+            table.Columns.Add("CODE", typeof(string));
+            table.Columns.Add("Code", typeof(string));
+            table.Rows.Add("upper", "mixed");
+
+            CaseEntity entity = table.ToEntityList<CaseEntity>().Single();
+
+            entity.Should().BeEquivalentTo(new CaseEntity { Code = "mixed", CODE = "upper" });
+        }
+
+        [Fact]
+        public void ToEntityList_NoExactName_SetsFirstCaseInsensitiveMatch()
+        {
+            DataTable table = new();
+            table.Columns.Add("code", typeof(string));
+            table.Rows.Add("lower");
+            string firstMatch = typeof(CaseEntity).GetMemberList()[0].Name;
+
+            CaseEntity entity = table.ToEntityList<CaseEntity>().Single();
+
+            entity.GetPropertyValues()
+                .Where(x => x.Value is not null)
+                .Should().ContainSingle()
+                .Which.Key.Should().Be(firstMatch);
+        }
+
+        [Fact]
+        public void ToEntityList_ColumnsDifferingInCase_ExactNameWins()
+        {
+            DataTable table = new();
+            table.Columns.Add("Code", typeof(string));
+            table.Columns.Add("code", typeof(string));
+            table.Rows.Add("mixed", "lower");
+
+            SingleCaseEntity entity = table.ToEntityList<SingleCaseEntity>(throwIfPropertyNotFound: true).Single();
+
+            entity.Code.Should().Be("mixed");
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ResultModifiedByCaller_DoesNotAffectLaterCalls()
+        {
+            PropertyInfo[] first = typeof(HidingEntity).GetHierarchicalOrderedPropertyList();
+            Array.Clear(first);
+
+            typeof(HidingEntity).GetHierarchicalOrderedPropertyList().Should().NotContainNulls().And.HaveCount(2);
+        }
+
+        [Fact]
+        public void ToEntityList_RowsOfDifferentTables_MatchesColumnsOfEachTable()
+        {
+            DataTable codeTable = new();
+            codeTable.Columns.Add("Code", typeof(string));
+            codeTable.Rows.Add("first");
+            DataTable otherTable = new();
+            otherTable.Columns.Add("Ignored", typeof(string));
+            otherTable.Columns.Add("code", typeof(string));
+            otherTable.Rows.Add("ignored", "second");
+
+            var rows = codeTable.Rows.Cast<DataRow>().Concat(otherTable.Rows.Cast<DataRow>());
+
+            rows.ToEntityList<SingleCaseEntity>().Select(x => x.Code).Should().Equal("first", "second");
+        }
     }
 }

@@ -138,4 +138,31 @@ namespace Hector.Reflection.Tests
     {
         public override string? Name { get; set; }
     }
+
+    public class HidingBaseEntity
+    {
+        public int X { get; set; }
+        public string? Other { get; set; }
+    }
+
+    public class HidingEntity : HidingBaseEntity
+    {
+        public new string? X { get; set; }
+    }
+
+    public class CaseEntity
+    {
+        public string? Code { get; set; }
+        public string? CODE { get; set; }
+    }
+
+    public class SingleCaseEntity
+    {
+        public string? Code { get; set; }
+    }
+
+    public class LowerCaseEntity
+    {
+        public string? code { get; set; }
+    }
 }

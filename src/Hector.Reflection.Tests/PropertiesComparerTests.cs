@@ -325,5 +325,28 @@ namespace Hector.Reflection.Tests
 
             act.Should().Throw<ArgumentException>().WithMessage($"*Rank*{nameof(Basic)}*");
         }
+
+        [Theory]
+        [InlineData("same", true)]
+        [InlineData("different", false)]
+        public void CompareProperties_HiddenProperty_ComparesMostDerivedDeclaration(string otherValue, bool expected)
+        {
+            HidingEntity x = new() { X = "same" };
+            HidingEntity y = new() { X = otherValue };
+            ((HidingBaseEntity)y).X = 7;
+
+            PropertiesComparer.CompareProperties(x, y).Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData("upper", true)]
+        [InlineData("different", false)]
+        public void CompareProperties_NamesDifferingInCase_ComparesEachExactName(string otherValue, bool expected)
+        {
+            CaseEntity x = new() { Code = "mixed", CODE = "upper" };
+            CaseEntity y = new() { Code = "mixed", CODE = otherValue };
+
+            PropertiesComparer.CompareProperties(x, y).Should().Be(expected);
+        }
     }
 }

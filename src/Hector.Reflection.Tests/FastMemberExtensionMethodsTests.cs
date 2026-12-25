@@ -251,5 +251,25 @@ namespace Hector.Reflection.Tests
 
             ((ConcreteEntity)b).Dosage.Should().Be(30);
         }
+
+        [Fact]
+        public void GetMemberValues_HiddenProperty_ReturnsMostDerivedValue()
+        {
+            HidingEntity e = new() { X = "derived", Other = "other" };
+
+            Dictionary<string, object> propertyValues = e.GetMemberValues();
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object> { ["X"] = "derived", ["Other"] = "other" });
+        }
+
+        [Fact]
+        public void GetMemberValues_NamesDifferingInCase_ReturnsBothValues()
+        {
+            CaseEntity e = new() { Code = "mixed", CODE = "upper" };
+
+            Dictionary<string, object> propertyValues = e.GetMemberValues();
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object> { ["Code"] = "mixed", ["CODE"] = "upper" });
+        }
     }
 }

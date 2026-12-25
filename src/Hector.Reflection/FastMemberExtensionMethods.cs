@@ -1,7 +1,9 @@
 ﻿using FastMember;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
 namespace Hector.Reflection
 {
@@ -64,6 +66,90 @@ namespace Hector.Reflection
                     .ToArray();
         }
 
+        private static readonly ConcurrentDictionary<(TypeAccessor, Type), Member[]> _visibleMembers = new();
+
+        // A member hidden with "new" is listed once per declaration, while the accessor only reaches the most derived one
+        internal static Member[] GetVisibleMemberList(this TypeAccessor typeAccessor, Type type, string[]? propertiesToExclude = null)
+        {
+            Member[] members = _visibleMembers.GetOrAdd((typeAccessor, type), static x => BuildVisibleMemberList(x.Item1, x.Item2));
+
+            if (propertiesToExclude is null || propertiesToExclude.Length == 0)
+            {
+                return members;
+            }
+
+            HashSet<string> propertiesToExcludeSet = new(propertiesToExclude, StringComparer.OrdinalIgnoreCase);
+            return members.Where(x => !propertiesToExcludeSet.Contains(x.Name)).ToArray();
+        }
+
+        private static Member[] BuildVisibleMemberList(TypeAccessor typeAccessor, Type type)
+        {
+            var membersByName = typeAccessor.GetMemberList().GroupBy(x => x.Name);
+
+            return
+                membersByName
+                    .Select(x => x.Count() == 1 ? x.First() : GetMostDerivedMember(type, x.ToArray()))
+                    .ToArray();
+        }
+
+        private static Member GetMostDerivedMember(Type type, Member[] declarations)
+        {
+            for (Type? current = type; current is not null; current = current.BaseType)
+            {
+                MemberInfo[] declared = current.GetMember(declarations[0].Name, MemberTypes.Property | MemberTypes.Field, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+
+                // Member doesn't expose its declaring type, so the declaration is recognized by its type
+                Member? match = declarations.FirstOrDefault(x => declared.Any(y => x.Type == (y is PropertyInfo property ? property.PropertyType : ((FieldInfo)y).FieldType)));
+                if (match is not null)
+                {
+                    return match;
+                }
+            }
+
+            return declarations[0];
+        }
+
+        // Pairs each source with the target of the same name, falling back to the first one matching according to the comparer.
+        // A fallback is dropped when another source has the exact name of its target.
+        internal static (TSource Source, Member? Target)[] MatchByName<TSource>(this TSource[] sources, Func<TSource, string> getName, Member[] targets, IEqualityComparer<string> comparer)
+        {
+            Dictionary<string, Member> exactTargets = targets.ToDictionary(x => x.Name, StringComparer.Ordinal);
+            Dictionary<string, Member>? fallbackTargets = null;
+
+            HashSet<string>? sourceNames = null;
+            List<(TSource Source, Member? Target)> matches = [];
+
+            foreach (TSource source in sources)
+            {
+                string name = getName(source);
+
+                if (exactTargets.TryGetValue(name, out Member? target))
+                {
+                    matches.Add((source, target));
+                    continue;
+                }
+
+                if (fallbackTargets is null)
+                {
+                    fallbackTargets = new(comparer);
+
+                    foreach (Member candidate in targets)
+                    {
+                        fallbackTargets.TryAdd(candidate.Name, candidate);
+                    }
+                }
+
+                target = fallbackTargets.GetValueOrDefault(name);
+                sourceNames ??= new(sources.Select(getName), StringComparer.Ordinal);
+                if (target is null || !sourceNames.Contains(target.Name))
+                {
+                    matches.Add((source, target));
+                }
+            }
+
+            return matches.ToArray();
+        }
+
         public static Dictionary<string, object> GetMemberValues<T>(this T item, TypeAccessor? typeAccessor = null, Member[]? propertyList = null, string[]? propertiesToExclude = null)
         {
             ArgumentNullException.ThrowIfNull(item);
@@ -76,7 +162,7 @@ namespace Hector.Reflection
 
             foreach (Member property in properties)
             {
-                if (propertiesToExcludeSet.Contains(property.Name))
+                if (propertiesToExcludeSet.Contains(property.Name) || propertyValues.ContainsKey(property.Name))
                 {
                     continue;
                 }
