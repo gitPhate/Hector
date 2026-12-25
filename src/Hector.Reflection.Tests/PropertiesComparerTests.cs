@@ -68,6 +68,11 @@ namespace Hector.Reflection.Tests
             public object? Value { get; set; }
         }
 
+        private class BasicDerived : Basic
+        {
+            public int Rank { get; set; }
+        }
+
         private static readonly DateTime SampleDate = new(2024, 5, 17);
 
         [Fact]
@@ -283,5 +288,42 @@ namespace Hector.Reflection.Tests
         [Fact]
         public void CompareProperties_ObjectPropertyWithDifferentValues_ReturnsFalse() =>
             PropertiesComparer.CompareProperties(new ObjectHolder { Value = Guid.Empty }, new ObjectHolder { Value = new Guid("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10") }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_TypedAsObjectWithEqualValues_ReturnsTrue() =>
+            PropertiesComparer.CompareProperties<object, object>(new Basic { Id = 1 }, new Basic { Id = 1 }).Should().BeTrue();
+
+        [Fact]
+        public void CompareProperties_TypedAsObjectWithDifferentValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<object, object>(new Basic { Id = 1 }, new Basic { Id = 2 }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_TypedAsBaseClassWithEqualValues_ReturnsTrue() =>
+            PropertiesComparer.CompareProperties<Basic, Basic>(new BasicDerived { Id = 1, Rank = 1 }, new BasicDerived { Id = 1, Rank = 1 }).Should().BeTrue();
+
+        [Fact]
+        public void CompareProperties_TypedAsBaseClassWithDifferentDerivedValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<Basic, Basic>(new BasicDerived { Id = 1, Rank = 1 }, new BasicDerived { Id = 1, Rank = 2 }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_TypedAsBaseClassAgainstDerivedInstance_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<Basic, Basic>(new Basic { Id = 1 }, new BasicDerived { Id = 1 }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_OrderedPropertyOnRuntimeTypeOnly_ComparesValues()
+        {
+            Basic obj = new BasicDerived { Rank = 1 };
+            Basic obj2 = new BasicDerived { Rank = 2 };
+
+            PropertiesComparer.CompareProperties(obj, obj2, [nameof(BasicDerived.Rank)]).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_OrderedPropertyMissingOnRuntimeType_ThrowsArgumentException()
+        {
+            Action act = () => PropertiesComparer.CompareProperties<object, object>(new BasicDerived(), new Basic(), [nameof(BasicDerived.Rank)]);
+
+            act.Should().Throw<ArgumentException>().WithMessage($"*Rank*{nameof(Basic)}*");
+        }
     }
 }

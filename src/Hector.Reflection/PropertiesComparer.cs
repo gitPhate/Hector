@@ -19,8 +19,11 @@ namespace Hector.Reflection
                 return false;
             }
 
-            TypeAccessor TTypeAccessor = TypeAccessor.Create(typeof(T));
-            TypeAccessor RTypeAccessor = TypeAccessor.Create(typeof(R));
+            Type xType = x.GetType();
+            Type yType = y.GetType();
+
+            TypeAccessor TTypeAccessor = TypeAccessor.Create(xType);
+            TypeAccessor RTypeAccessor = TypeAccessor.Create(yType);
 
             Dictionary<string, Member> TmemberDict =
                 TTypeAccessor
@@ -49,12 +52,12 @@ namespace Hector.Reflection
                 {
                     if (!TmemberDict.ContainsKey(property))
                     {
-                        throw new ArgumentException($"Property '{property}' not found on type {typeof(T).FullName}", nameof(orderedProperties));
+                        throw new ArgumentException($"Property '{property}' not found on type {xType.FullName}", nameof(orderedProperties));
                     }
 
                     if (!RmemberDict.ContainsKey(property))
                     {
-                        throw new ArgumentException($"Property '{property}' not found on type {typeof(R).FullName}", nameof(orderedProperties));
+                        throw new ArgumentException($"Property '{property}' not found on type {yType.FullName}", nameof(orderedProperties));
                     }
                 }
             }
