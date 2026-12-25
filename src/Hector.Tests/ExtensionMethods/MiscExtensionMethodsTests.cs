@@ -155,5 +155,82 @@ namespace Hector.Tests.ExtensionMethods
             value.Should().Be(DriveType.Network);
             "network".TryParseToEnum(out DriveType _).Should().BeFalse();
         }
+
+        [Theory]
+        [InlineData("6")]
+        [InlineData("99")]
+        [InlineData(" -1")]
+        [InlineData("+6")]
+        public void TryParseToEnum_Number_ReturnsFalse(string s)
+        {
+            s.TryParseToEnum(out DriveType value).Should().BeFalse();
+            value.Should().Be(default(DriveType));
+            s.ToEnum<DriveType>().Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData("6", DriveType.Ram)]
+        [InlineData("99", (DriveType)99)]
+        public void TryParseToEnum_NumberWithAllowNumbers_ReturnsValue(string s, DriveType expected)
+        {
+            s.TryParseToEnum(out DriveType value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(expected);
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeType_ReturnsBoxedValue()
+        {
+            "Network".TryParseToEnum(typeof(DriveType), out object? value).Should().BeTrue();
+            value.Should().Be(DriveType.Network);
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeTypeUnknownName_ReturnsFalseAndNull()
+        {
+            "Networ".TryParseToEnum(typeof(DriveType), out object? value).Should().BeFalse();
+            value.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void TryParseToEnum_RuntimeTypeNullOrBlank_ReturnsFalseAndNull(string? s)
+        {
+            s!.TryParseToEnum(typeof(DriveType), out object? value).Should().BeFalse();
+            value.Should().BeNull();
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeTypeNumber_ReturnsFalseAndNull()
+        {
+            "6".TryParseToEnum(typeof(DriveType), out object? value).Should().BeFalse();
+            value.Should().BeNull();
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeTypeNumberWithAllowNumbers_ReturnsBoxedValue()
+        {
+            "6".TryParseToEnum(typeof(DriveType), out object? value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(DriveType.Ram);
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeTypeDifferentCase_MatchesOnlyWhenIgnoreCase()
+        {
+            "network".TryParseToEnum(typeof(DriveType), out object? value, ignoreCase: true).Should().BeTrue();
+            value.Should().Be(DriveType.Network);
+            "network".TryParseToEnum(typeof(DriveType), out object? _).Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(typeof(int))]
+        [InlineData(typeof(DriveType?))]
+        public void TryParseToEnum_RuntimeTypeThatIsNotAnEnum_ThrowsArgumentException(Type type)
+        {
+            Action act = () => "Network".TryParseToEnum(type, out object? _);
+
+            act.Should().Throw<ArgumentException>();
+        }
     }
 }
