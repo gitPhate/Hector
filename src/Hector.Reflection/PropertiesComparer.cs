@@ -84,13 +84,7 @@ namespace Hector.Reflection
                     return false;
                 }
 
-                bool areEqual =
-                    xValue
-                        .ConvertTo(TMember.Type)
-                        ?.Equals(yValue.ConvertTo(RMember.Type))
-                        ?? false;
-
-                if (!areEqual)
+                if (!xValue.Equals(yValue))
                 {
                     return false;
                 }

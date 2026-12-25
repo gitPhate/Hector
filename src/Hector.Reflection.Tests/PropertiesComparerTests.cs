@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using FluentAssertions;
 using Hector.Reflection;
 
@@ -42,6 +43,29 @@ namespace Hector.Reflection.Tests
         private class NullableLongCount
         {
             public long? Count { get; set; }
+        }
+
+        private class BaseValue
+        {
+        }
+
+        private class DerivedValue : BaseValue
+        {
+        }
+
+        private class InterfaceHolder
+        {
+            public IList<int>? Value { get; set; }
+        }
+
+        private class BaseClassHolder
+        {
+            public BaseValue? Value { get; set; }
+        }
+
+        private class ObjectHolder
+        {
+            public object? Value { get; set; }
         }
 
         private static readonly DateTime SampleDate = new(2024, 5, 17);
@@ -223,5 +247,41 @@ namespace Hector.Reflection.Tests
 
             act.Should().Throw<ArgumentException>().WithMessage("*Extra*");
         }
+
+        [Fact]
+        public void CompareProperties_InterfacePropertyWithSameInstance_ReturnsTrue()
+        {
+            List<int> value = [1];
+
+            PropertiesComparer.CompareProperties(new InterfaceHolder { Value = value }, new InterfaceHolder { Value = value }).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_InterfacePropertyWithDifferentInstances_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties(new InterfaceHolder { Value = [1] }, new InterfaceHolder { Value = [2] }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_BaseClassPropertyWithSameDerivedInstance_ReturnsTrue()
+        {
+            DerivedValue value = new();
+
+            PropertiesComparer.CompareProperties(new BaseClassHolder { Value = value }, new BaseClassHolder { Value = value }).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_BaseClassPropertyWithDifferentDerivedInstances_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties(new BaseClassHolder { Value = new DerivedValue() }, new BaseClassHolder { Value = new DerivedValue() }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_ObjectPropertyWithEqualValues_ReturnsTrue()
+        {
+            Guid value = new("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10");
+
+            PropertiesComparer.CompareProperties(new ObjectHolder { Value = value }, new ObjectHolder { Value = value }).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_ObjectPropertyWithDifferentValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties(new ObjectHolder { Value = Guid.Empty }, new ObjectHolder { Value = new Guid("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10") }).Should().BeFalse();
     }
 }
