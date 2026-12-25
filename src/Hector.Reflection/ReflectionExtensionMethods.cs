@@ -177,6 +177,11 @@ namespace Hector.Reflection
         {
             foreach (DataRow dr in rows)
             {
+                if (dr.RowState == DataRowState.Deleted)
+                {
+                    continue;
+                }
+
                 T newRow = dr.ToEntity<T>(throwIfPropertyNotFound, propertyNameComparer ?? StringComparer.OrdinalIgnoreCase, typesMap, propertyNamesMap, formatProvider);
                 yield return newRow;
             }

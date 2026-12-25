@@ -74,6 +74,58 @@ namespace Hector.Reflection.Tests
             CreateEntityTable().ToEntityList<Entity>().Should().BeEmpty();
 
         [Fact]
+        public void ToEntityList_TableWithDeletedRow_SkipsIt()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.Rows.Add(50, "Drug Z", "Problem Z", new DateTime(2024, 5, 18));
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+
+            Entity[] entities = table.ToEntityList<Entity>().ToArray();
+
+            entities.Should().ContainSingle().Which.Dosage.Should().Be(50);
+        }
+
+        [Fact]
+        public void ToEntityList_RowsWithDeletedRow_SkipsIt()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.Rows.Add(50, "Drug Z", "Problem Z", new DateTime(2024, 5, 18));
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+
+            Entity[] entities = table.Rows.Cast<DataRow>().ToEntityList<Entity>().ToArray();
+
+            entities.Should().ContainSingle().Which.Dosage.Should().Be(50);
+        }
+
+        [Fact]
+        public void ToEntityList_TableWithOnlyDeletedRows_ReturnsEmptySequence()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+
+            table.ToEntityList<Entity>().Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ToEntity_DeletedRow_ThrowsDeletedRowInaccessibleException()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+
+            Action act = () => table.Rows[0].ToEntity<Entity>(false, StringComparer.OrdinalIgnoreCase, null, null);
+
+            act.Should().Throw<DeletedRowInaccessibleException>();
+        }
+
+        [Fact]
         public void ToEntityList_ColumnNamesWithDifferentCase_AreMappedByDefault()
         {
             DataTable table = new();
