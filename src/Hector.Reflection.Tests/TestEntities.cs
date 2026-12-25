@@ -121,4 +121,21 @@ namespace Hector.Reflection.Tests
 
         public string? PlainProp { get; set; }
     }
+
+    [AttributeUsage(AttributeTargets.Property, Inherited = false)]
+    public class NotInheritedAttribute : Attribute
+    {
+    }
+
+    public class VirtualPropertyEntity
+    {
+        [Tag("base")]
+        [NotInherited]
+        public virtual string? Name { get; set; }
+    }
+
+    public class OverridingPropertyEntity : VirtualPropertyEntity
+    {
+        public override string? Name { get; set; }
+    }
 }

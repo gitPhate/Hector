@@ -692,6 +692,33 @@ namespace Hector.Reflection.Tests
             typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.PlainProp))!.GetAttributeOfType<TagAttribute>().Should().BeNull();
 
         [Fact]
+        public void GetAttributeOfType_OverriddenPropertyWithInheritTrue_ReturnsBaseAttribute()
+        {
+            PropertyInfo property = typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!;
+
+            property.GetAttributeOfType<TagAttribute>(true).Should().NotBeNull().And.Subject.As<TagAttribute>().Value.Should().Be("base");
+            property.HasAttribute<TagAttribute>(true).Should().BeTrue();
+        }
+
+        [Fact]
+        public void GetAttributeOfType_OverriddenPropertyWithInheritFalse_ReturnsNull()
+        {
+            PropertyInfo property = typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!;
+
+            property.GetAttributeOfType<TagAttribute>(false).Should().BeNull();
+            property.HasAttribute<TagAttribute>(false).Should().BeFalse();
+        }
+
+        [Fact]
+        public void GetAttributeOfType_OverriddenPropertyWithNotInheritedAttribute_ReturnsNull()
+        {
+            PropertyInfo property = typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!;
+
+            property.GetAttributeOfType<NotInheritedAttribute>(true).Should().BeNull();
+            property.HasAttribute<NotInheritedAttribute>(true).Should().BeFalse();
+        }
+
+        [Fact]
         public void GetAttributeOfType_FieldInfo_ReturnsAttributeWithItsData()
         {
             FieldInfo field = typeof(TaggedMembersEntity).GetField(nameof(TaggedMembersEntity.TaggedField))!;

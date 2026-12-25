@@ -166,7 +166,8 @@ namespace Hector.Reflection
 
         private static TAttrib? GetAttributeOfTypeImpl<TAttrib>(this MemberInfo memberInfo, bool inherit)
             where TAttrib : Attribute =>
-            memberInfo.GetCustomAttributes(inherit).OfType<TAttrib>().FirstOrDefault();
+            // MemberInfo.GetCustomAttributes ignores inherit on properties, unlike Attribute.GetCustomAttributes
+            Attribute.GetCustomAttributes(memberInfo, typeof(TAttrib), inherit).OfType<TAttrib>().FirstOrDefault();
 
         public static TAttrib[] GetAllAttributesOfType<TAttrib>(this Type type, bool inherit = false)
             where TAttrib : Attribute =>
