@@ -16,9 +16,30 @@ namespace Hector
                 throw new ArgumentNullException(nameof(value));
             }
 
-            if (value.GetType() == typeTo)
+            if (typeTo.IsInstanceOfType(value))
             {
                 return value;
+            }
+
+            if (typeTo.IsEnum)
+            {
+                if (value is string name)
+                {
+                    return name.TryParseToEnum(typeTo, out object? member)
+                        ? member!
+                        : throw new ArgumentException($"'{name}' is not a member of {typeTo.Name}", nameof(value));
+                }
+
+                if (value is sbyte or byte or short or ushort or int or uint or long or ulong)
+                {
+                    // converting to the underlying type first makes a number out of its range throw instead of being truncated
+                    return Enum.ToObject(typeTo, Convert.ChangeType(value, Enum.GetUnderlyingType(typeTo), provider));
+                }
+            }
+
+            if (typeTo == typeof(Guid) && value is string guid)
+            {
+                return Guid.Parse(guid);
             }
 
             object retValue = Convert.ChangeType(value, typeTo, provider);

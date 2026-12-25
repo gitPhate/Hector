@@ -582,6 +582,27 @@ namespace Hector.Reflection.Tests
             public string? Value { get; set; }
         }
 
+        public enum Priority
+        {
+            Low,
+            High
+        }
+
+        public class ConversionTarget
+        {
+            public Priority Level { get; set; }
+            public Priority? OptionalLevel { get; set; }
+            public Guid Id { get; set; }
+            public Guid? OptionalId { get; set; }
+            public object? Payload { get; set; }
+        }
+
+        public class LevelValues
+        {
+            public int Level { get; set; }
+            public int OptionalLevel { get; set; }
+        }
+
         public class DecimalValue
         {
             public decimal Value { get; set; }
@@ -831,6 +852,59 @@ namespace Hector.Reflection.Tests
             source.CopyPropertyValues(dest, FastMember.TypeAccessor.Create(typeof(Entity2)), FastMember.TypeAccessor.Create(typeof(Entity3)));
 
             dest.Should().BeEquivalentTo(new Entity3 { Dosage = 50, Drug = "Drug Z" });
+        }
+
+        [Theory]
+        [InlineData(typeof(int), 1)]
+        [InlineData(typeof(string), "High")]
+        public void ToEntityList_EnumProperties_ConvertsTheCell(Type columnType, object cell)
+        {
+            DataTable table = new();
+            table.Columns.Add("Level", columnType);
+            table.Columns.Add("OptionalLevel", columnType);
+            table.Rows.Add(cell, cell);
+
+            ConversionTarget entity = table.ToEntityList<ConversionTarget>().Single();
+
+            entity.Should().BeEquivalentTo(new ConversionTarget { Level = Priority.High, OptionalLevel = Priority.High });
+        }
+
+        [Fact]
+        public void ToEntityList_StringIntoGuidProperties_ConvertsTheCell()
+        {
+            Guid id = Guid.NewGuid();
+            DataTable table = new();
+            table.Columns.Add("Id", typeof(string));
+            table.Columns.Add("OptionalId", typeof(string));
+            table.Rows.Add(id.ToString(), id.ToString());
+
+            ConversionTarget entity = table.ToEntityList<ConversionTarget>().Single();
+
+            entity.Should().BeEquivalentTo(new ConversionTarget { Id = id, OptionalId = id });
+        }
+
+        [Fact]
+        public void ToEntityList_GuidIntoObjectProperty_SetsTheValue()
+        {
+            Guid id = Guid.NewGuid();
+            DataTable table = new();
+            table.Columns.Add("Payload", typeof(Guid));
+            table.Rows.Add(id);
+
+            ConversionTarget entity = table.ToEntityList<ConversionTarget>().Single();
+
+            entity.Payload.Should().Be(id);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_IntToEnum_ConvertsValue()
+        {
+            LevelValues source = new() { Level = 1, OptionalLevel = 1 };
+            ConversionTarget dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Should().BeEquivalentTo(new ConversionTarget { Level = Priority.High, OptionalLevel = Priority.High });
         }
 
         private static void RunUnderItalianCulture(Action action)

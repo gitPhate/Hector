@@ -56,6 +56,67 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
+        public void ConvertTo_AssignableValue_ReturnsSameInstance()
+        {
+            object guid = Guid.NewGuid();
+            object stream = new MemoryStream();
+
+            guid.ConvertTo(typeof(object)).Should().BeSameAs(guid);
+            stream.ConvertTo(typeof(Stream)).Should().BeSameAs(stream);
+            stream.ConvertTo(typeof(IDisposable)).Should().BeSameAs(stream);
+        }
+
+        [Theory]
+        [InlineData((byte)6)]
+        [InlineData(6)]
+        [InlineData(6L)]
+        [InlineData("Ram")]
+        public void ConvertTo_IntegralNumberOrMemberName_ReturnsEnum(object value)
+        {
+            value.ConvertTo(typeof(DriveType)).Should().Be(DriveType.Ram);
+            value.ConvertTo(typeof(DriveType?)).Should().Be(DriveType.Ram);
+        }
+
+        [Theory]
+        [InlineData("Networ")]
+        [InlineData("ram")]
+        [InlineData("6")]
+        [InlineData("-1")]
+        [InlineData("")]
+        public void ConvertTo_TextMatchingNoEnumMember_ThrowsArgumentException(string value)
+        {
+            Action act = () => value.ConvertTo(typeof(DriveType));
+
+            act.Should().Throw<ArgumentException>();
+        }
+
+        [Fact]
+        public void ConvertTo_NumberOutsideTheEnumUnderlyingType_ThrowsOverflowException()
+        {
+            Action act = () => (1L << 32).ConvertTo(typeof(DriveType));
+
+            act.Should().Throw<OverflowException>();
+        }
+
+        [Fact]
+        public void ConvertTo_String_ReturnsGuid()
+        {
+            Guid guid = Guid.NewGuid();
+            string text = guid.ToString();
+
+            text.ConvertTo(typeof(Guid)).Should().Be(guid);
+            text.ConvertTo(typeof(Guid?)).Should().Be(guid);
+        }
+
+        [Fact]
+        public void ConvertTo_InvalidGuidText_ThrowsFormatException()
+        {
+            Action act = () => "abc".ConvertTo(typeof(Guid));
+
+            act.Should().Throw<FormatException>();
+        }
+
+        [Fact]
         public void TryConvertTo_ConvertibleValue_ReturnsTrueAndValue()
         {
             "42".TryConvertTo(out int value).Should().BeTrue();
