@@ -239,7 +239,8 @@ namespace Hector.Reflection
 
                     value = null;
                 }
-                else if (typesMap is not null && typesMap.TryGetValue(member.Type, out Func<object, object>? typeConverter))
+                else if (typesMap is not null
+                    && (typesMap.TryGetValue(member.Type, out Func<object, object>? typeConverter) || typesMap.TryGetValue(member.Type.GetNonNullableType(), out typeConverter)))
                 {
                     value = typeConverter(cell);
                 }

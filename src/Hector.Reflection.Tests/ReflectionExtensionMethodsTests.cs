@@ -226,6 +226,53 @@ namespace Hector.Reflection.Tests
             entity.Should().BeEquivalentTo(new Entity { Dosage = 25, Drug = "DRUG A" });
         }
 
+        public class NullableNumber
+        {
+            public int? Number { get; set; }
+        }
+
+        private static DataTable CreateNumberTable(object cell)
+        {
+            DataTable table = new();
+            table.Columns.Add("Number", typeof(int));
+            table.Rows.Add(cell);
+            return table;
+        }
+
+        [Fact]
+        public void ToEntityList_TypesMapWithUnderlyingType_CallsTheConverterForNullableProperty()
+        {
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(int)] = x => (int)x * 2 };
+
+            NullableNumber entity = CreateNumberTable(21).ToEntityList<NullableNumber>(typesMap: typesMap).Single();
+
+            entity.Number.Should().Be(42);
+        }
+
+        [Fact]
+        public void ToEntityList_TypesMapWithUnderlyingAndNullableType_PrefersTheExactType()
+        {
+            Dictionary<Type, Func<object, object>> typesMap = new()
+            {
+                [typeof(int)] = x => (int)x * 2,
+                [typeof(int?)] = x => (int)x * 3
+            };
+
+            NullableNumber entity = CreateNumberTable(21).ToEntityList<NullableNumber>(typesMap: typesMap).Single();
+
+            entity.Number.Should().Be(63);
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullIntoNullablePropertyWithUnderlyingTypeConverter_DoesNotCallTheConverter()
+        {
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(int)] = _ => throw new InvalidOperationException() };
+
+            NullableNumber entity = CreateNumberTable(DBNull.Value).ToEntityList<NullableNumber>(typesMap: typesMap).Single();
+
+            entity.Number.Should().BeNull();
+        }
+
         [Fact]
         public void ToEntityList_DBNullIntoNullableProperty_SetsNull()
         {
