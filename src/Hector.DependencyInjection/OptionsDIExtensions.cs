@@ -22,7 +22,9 @@ namespace Hector.DependencyInjection
             IConfigurationSection section = configuration.GetSection(name);
 
             return section.Exists()
-                ? section.Get<T>().GetNonNullOrThrow(() => MissingSectionException(name))
+                ? section.Get<T>().GetNonNullOrThrow(() => string.IsNullOrEmpty(section.Value)
+                    ? MissingSectionException(name)
+                    : UnbindableSectionException(name, typeof(T)))
                 : throw MissingSectionException(name);
         }
 
@@ -33,6 +35,9 @@ namespace Hector.DependencyInjection
 
         private static InvalidOperationException MissingSectionException(string sectionName) =>
             new($"Configuration section '{sectionName}' is missing or empty.");
+
+        private static InvalidOperationException UnbindableSectionException(string sectionName, Type targetType) =>
+            new($"Configuration section '{sectionName}' exists but cannot be bound to '{targetType.Name}'.");
 
         public static IServiceCollection AddSingletonOption<T>(this IServiceCollection services, string? sectionName = null) where T : class =>
             services.AddSingleton(provider => provider.GetRequiredOption<T>(sectionName));

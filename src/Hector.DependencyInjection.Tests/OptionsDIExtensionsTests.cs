@@ -330,6 +330,28 @@ namespace Hector.DependencyInjection.Tests
                 .WithMessage("Configuration section 'TimeSpan' is missing or empty.");
         }
 
+        [Fact]
+        public void GetRequiredOption_SectionValueNotBindable_ThrowsNamingSectionAndType()
+        {
+            IConfiguration configuration = CreateConfiguration(new() { ["Custom"] = "garbage" });
+
+            Action act = () => configuration.GetRequiredOption<ServerOptions>("Custom");
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'Custom' exists but cannot be bound to 'ServerOptions'.");
+        }
+
+        [Fact]
+        public void GetRequiredOption_EmptySectionValue_ThrowsMissingOrEmpty()
+        {
+            IConfiguration configuration = CreateConfiguration(new() { ["Custom"] = "" });
+
+            Action act = () => configuration.GetRequiredOption<ServerOptions>("Custom");
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'Custom' is missing or empty.");
+        }
+
         // AddSingletonOption<T>
 
         [Fact]
