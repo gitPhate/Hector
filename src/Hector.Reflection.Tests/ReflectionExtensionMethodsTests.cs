@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json.Serialization;
@@ -581,6 +582,11 @@ namespace Hector.Reflection.Tests
             public string? Value { get; set; }
         }
 
+        public class DecimalValue
+        {
+            public decimal Value { get; set; }
+        }
+
         public class DateValue
         {
             public DateTime Value { get; set; }
@@ -825,6 +831,163 @@ namespace Hector.Reflection.Tests
             source.CopyPropertyValues(dest, FastMember.TypeAccessor.Create(typeof(Entity2)), FastMember.TypeAccessor.Create(typeof(Entity3)));
 
             dest.Should().BeEquivalentTo(new Entity3 { Dosage = 50, Drug = "Drug Z" });
+        }
+
+        private static void RunUnderItalianCulture(Action action)
+        {
+            CultureInfo previousCulture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = new CultureInfo("it-IT");
+
+            try
+            {
+                action();
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previousCulture;
+            }
+        }
+
+        [Fact]
+        public void CopyPropertyValues_StringToDecimalUnderItalianCulture_ParsesWithInvariantCulture()
+        {
+            StringValue source = new() { Value = "1.5" };
+            DecimalValue dest = new();
+
+            RunUnderItalianCulture(() => source.CopyPropertyValues(dest));
+
+            dest.Value.Should().Be(1.5m);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_DecimalToStringUnderItalianCulture_FormatsWithInvariantCulture()
+        {
+            DecimalValue source = new() { Value = 1.5m };
+            StringValue dest = new();
+
+            RunUnderItalianCulture(() => source.CopyPropertyValues(dest));
+
+            dest.Value.Should().Be("1.5");
+        }
+
+        [Fact]
+        public void CopyPropertyValues_StringToDateUnderItalianCulture_ParsesWithInvariantCulture()
+        {
+            StringValue source = new() { Value = "03/04/2026" };
+            DateValue dest = new();
+
+            RunUnderItalianCulture(() => source.CopyPropertyValues(dest));
+
+            dest.Value.Should().Be(new DateTime(2026, 3, 4));
+        }
+
+        [Fact]
+        public void CopyPropertyValues_DateToStringUnderItalianCulture_FormatsWithInvariantCulture()
+        {
+            DateValue source = new() { Value = new DateTime(2026, 3, 4) };
+            StringValue dest = new();
+
+            RunUnderItalianCulture(() => source.CopyPropertyValues(dest));
+
+            dest.Value.Should().Be("03/04/2026 00:00:00");
+        }
+
+        [Fact]
+        public void ToEntityList_StringToDecimalUnderItalianCulture_ParsesWithInvariantCulture()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(string));
+            table.Rows.Add("1.5");
+            DecimalValue[] result = [];
+
+            RunUnderItalianCulture(() => result = table.ToEntityList<DecimalValue>().ToArray());
+
+            result.Single().Value.Should().Be(1.5m);
+        }
+
+        [Fact]
+        public void ToEntityList_DecimalToStringUnderItalianCulture_FormatsWithInvariantCulture()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(decimal));
+            table.Rows.Add(1.5m);
+            StringValue[] result = [];
+
+            RunUnderItalianCulture(() => result = table.ToEntityList<StringValue>().ToArray());
+
+            result.Single().Value.Should().Be("1.5");
+        }
+
+        [Fact]
+        public void ToEntityList_StringToDateUnderItalianCulture_ParsesWithInvariantCulture()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(string));
+            table.Rows.Add("03/04/2026");
+            DateValue[] result = [];
+
+            RunUnderItalianCulture(() => result = table.ToEntityList<DateValue>().ToArray());
+
+            result.Single().Value.Should().Be(new DateTime(2026, 3, 4));
+        }
+
+        [Fact]
+        public void ToEntityList_DateToStringUnderItalianCulture_FormatsWithInvariantCulture()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(DateTime));
+            table.Rows.Add(new DateTime(2026, 3, 4));
+            StringValue[] result = [];
+
+            RunUnderItalianCulture(() => result = table.ToEntityList<StringValue>().ToArray());
+
+            result.Single().Value.Should().Be("03/04/2026 00:00:00");
+        }
+
+        [Fact]
+        public void CopyPropertyValues_StringToDecimalWithFormatProvider_ParsesWithThatProvider()
+        {
+            StringValue source = new() { Value = "1,5" };
+            DecimalValue dest = new();
+
+            source.CopyPropertyValues(dest, formatProvider: new CultureInfo("it-IT"));
+
+            dest.Value.Should().Be(1.5m);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_DecimalToStringWithFormatProvider_FormatsWithThatProvider()
+        {
+            DecimalValue source = new() { Value = 1.5m };
+            StringValue dest = new();
+
+            source.CopyPropertyValues(dest, formatProvider: new CultureInfo("it-IT"));
+
+            dest.Value.Should().Be("1,5");
+        }
+
+        [Fact]
+        public void ToEntityList_TableWithFormatProvider_ConvertsWithThatProvider()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(string));
+            table.Rows.Add("1,5");
+
+            DecimalValue[] result = table.ToEntityList<DecimalValue>(formatProvider: new CultureInfo("it-IT")).ToArray();
+
+            result.Single().Value.Should().Be(1.5m);
+        }
+
+        [Fact]
+        public void ToEntityList_RowsWithFormatProvider_ConvertsWithThatProvider()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(decimal));
+            table.Rows.Add(1.5m);
+
+            StringValue[] result = table.Rows.Cast<DataRow>().ToEntityList<StringValue>(formatProvider: new CultureInfo("it-IT")).ToArray();
+
+            result.Single().Value.Should().Be("1,5");
         }
     }
 }

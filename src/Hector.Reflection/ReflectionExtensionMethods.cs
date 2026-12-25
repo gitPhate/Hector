@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 
@@ -146,25 +147,26 @@ namespace Hector.Reflection
             where TAttrib : Attribute =>
             type.GetCustomAttributes(typeof(TAttrib), inherit).OfType<TAttrib>().ToArray();
 
-        public static IEnumerable<T> ToEntityList<T>(this IEnumerable<DataRow> rows, bool throwIfPropertyNotFound = false, IEqualityComparer<string>? propertyNameComparer = null, Dictionary<Type, Func<object, object>>? typesMap = null, Dictionary<string, string>? propertyNamesMap = null)
+        public static IEnumerable<T> ToEntityList<T>(this IEnumerable<DataRow> rows, bool throwIfPropertyNotFound = false, IEqualityComparer<string>? propertyNameComparer = null, Dictionary<Type, Func<object, object>>? typesMap = null, Dictionary<string, string>? propertyNamesMap = null, IFormatProvider? formatProvider = null)
             where T : new()
         {
             foreach (DataRow dr in rows)
             {
-                T newRow = dr.ToEntity<T>(throwIfPropertyNotFound, propertyNameComparer ?? StringComparer.OrdinalIgnoreCase, typesMap, propertyNamesMap);
+                T newRow = dr.ToEntity<T>(throwIfPropertyNotFound, propertyNameComparer ?? StringComparer.OrdinalIgnoreCase, typesMap, propertyNamesMap, formatProvider);
                 yield return newRow;
             }
         }
 
-        public static IEnumerable<T> ToEntityList<T>(this DataTable table, bool throwIfPropertyNotFound = false, IEqualityComparer<string>? propertyNameComparer = null, Dictionary<Type, Func<object, object>>? typesMap = null, Dictionary<string, string>? propertyNamesMap = null)
+        public static IEnumerable<T> ToEntityList<T>(this DataTable table, bool throwIfPropertyNotFound = false, IEqualityComparer<string>? propertyNameComparer = null, Dictionary<Type, Func<object, object>>? typesMap = null, Dictionary<string, string>? propertyNamesMap = null, IFormatProvider? formatProvider = null)
             where T : new() =>
             table
                 .Rows
                 .Cast<DataRow>()
-                .ToEntityList<T>(throwIfPropertyNotFound, propertyNameComparer ?? StringComparer.OrdinalIgnoreCase, typesMap, propertyNamesMap);
+                .ToEntityList<T>(throwIfPropertyNotFound, propertyNameComparer ?? StringComparer.OrdinalIgnoreCase, typesMap, propertyNamesMap, formatProvider);
 
-        public static T ToEntity<T>(this DataRow tableRow, bool throwIfPropertyNotFound, IEqualityComparer<string> propertyNameComparer, Dictionary<Type, Func<object, object>>? typesMap, Dictionary<string, string>? propertyNamesMap)
+        public static T ToEntity<T>(this DataRow tableRow, bool throwIfPropertyNotFound, IEqualityComparer<string> propertyNameComparer, Dictionary<Type, Func<object, object>>? typesMap, Dictionary<string, string>? propertyNamesMap, IFormatProvider? formatProvider = null)
         {
+            formatProvider ??= CultureInfo.InvariantCulture;
             Type type = typeof(T);
 
             T returnObj =
@@ -213,7 +215,7 @@ namespace Hector.Reflection
                 }
                 else
                 {
-                    value = cell.ConvertTo(member.Type);
+                    value = cell.ConvertTo(member.Type, formatProvider);
                 }
 
                 typeAccessor[boxedReturnObj, member.Name] = value;
@@ -222,12 +224,14 @@ namespace Hector.Reflection
             return (T)boxedReturnObj;
         }
 
-        public static void CopyPropertyValues(this object? src, object? dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null)
+        public static void CopyPropertyValues(this object? src, object? dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null, IFormatProvider? formatProvider = null)
         {
             if (src is null || dst is null)
             {
                 return;
             }
+
+            formatProvider ??= CultureInfo.InvariantCulture;
 
             // public fields are skipped because FastMember cannot read or write them: CanRead()/CanWrite() are false
             TypeAccessor srcAcc = srcTypeAccessor ?? TypeAccessor.Create(src.GetType());
@@ -257,11 +261,11 @@ namespace Hector.Reflection
                 }
                 else if (dstProp.Type == typeof(string))
                 {
-                    value = value.ToString();
+                    value = Convert.ToString(value, formatProvider);
                 }
                 else if (!dstProp.Type.IsInstanceOfType(value))
                 {
-                    value = value.ConvertTo(dstProp.Type);
+                    value = value.ConvertTo(dstProp.Type, formatProvider);
                 }
 
                 dstAcc[dst, dstProp.Name] = value;
@@ -271,12 +275,12 @@ namespace Hector.Reflection
         // A struct destination would be boxed and the values written to the copy, so these overloads turn it into a compile error.
         // A "where T : class" constraint on the method above would not allow passing a null literal as destination.
         [Obsolete(StructDestinationError, error: true)]
-        public static void CopyPropertyValues<T>(this object? src, T dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null)
+        public static void CopyPropertyValues<T>(this object? src, T dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null, IFormatProvider? formatProvider = null)
             where T : struct =>
             throw new NotSupportedException(StructDestinationError);
 
         [Obsolete(StructDestinationError, error: true)]
-        public static void CopyPropertyValues<T>(this object? src, T? dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null)
+        public static void CopyPropertyValues<T>(this object? src, T? dst, TypeAccessor? srcTypeAccessor = null, TypeAccessor? dstTypeAccessor = null, string[]? propertiesToExclude = null, IFormatProvider? formatProvider = null)
             where T : struct =>
             throw new NotSupportedException(StructDestinationError);
 
