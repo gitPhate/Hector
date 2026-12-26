@@ -22,7 +22,7 @@ namespace Hector.Threading.Caching
 
     /// <param name="Capacity">Maximum number of entries; 0 means unlimited.</param>
     /// <param name="TimeToLive">Entry lifetime; null means 5 minutes, <see cref="Timeout.InfiniteTimeSpan"/> means no expiration.</param>
-    /// <param name="EvictionInterval">Period of the background sweep of expired entries; null means 10% of the time to live (at least 300 ms).</param>
+    /// <param name="EvictionInterval">Period of the background sweep of expired entries; null means 10% of the time to live (at least 300 ms, at most about 49.7 days). It must be between 1 ms and about 49.7 days.</param>
     /// <param name="ThrowIfCapacityExceeded">When the cache is full, throw <see cref="InvalidOperationException"/> instead of evicting. Ignored when <paramref name="Capacity"/> is 0.</param>
     /// <param name="SlidingExpiration">Each read pushes the expiration forward.</param>
     /// <param name="EvictionPolicy">Which entry is evicted when the cache is full.</param>
@@ -60,6 +60,10 @@ namespace Hector.Threading.Caching
 
             public Entry WithValue(TValue value, long now) => new(value, Created, now, now);
         }
+
+        // The range of periods PeriodicTimer accepts.
+        private static readonly TimeSpan MinTimerPeriod = TimeSpan.FromMilliseconds(1);
+        private static readonly TimeSpan MaxTimerPeriod = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
         private readonly ConcurrentDictionary<TKey, Entry> _entries = [];
         private readonly ConcurrentDictionary<TKey, AsyncLazy<TValue>> _inFlight = [];
@@ -141,15 +145,15 @@ namespace Hector.Threading.Caching
                 throw new ArgumentOutOfRangeException(nameof(options), timeToLive, "TimeToLive must be positive or Timeout.InfiniteTimeSpan");
             }
 
-            if (options.EvictionInterval is TimeSpan evictionInterval && evictionInterval <= TimeSpan.Zero)
+            if (options.EvictionInterval is TimeSpan evictionInterval && (evictionInterval < MinTimerPeriod || evictionInterval > MaxTimerPeriod))
             {
-                throw new ArgumentOutOfRangeException(nameof(options), evictionInterval, "EvictionInterval must be positive");
+                throw new ArgumentOutOfRangeException(nameof(options), evictionInterval, $"EvictionInterval must be between {MinTimerPeriod} and {MaxTimerPeriod}");
             }
 
             Capacity = options.Capacity;
             TimeToLive = timeToLive;
             EvictionInterval = options.EvictionInterval
-                ?? TimeSpan.FromTicks(Math.Max(timeToLive.Ticks / 10, TimeSpan.FromMilliseconds(300).Ticks)); // 10%
+                ?? TimeSpan.FromTicks(Math.Clamp(timeToLive.Ticks / 10, TimeSpan.FromMilliseconds(300).Ticks, MaxTimerPeriod.Ticks)); // 10%
             ThrowIfCapacityExceeded = options.ThrowIfCapacityExceeded;
             SlidingExpiration = options.SlidingExpiration;
             EvictionPolicy = options.EvictionPolicy;

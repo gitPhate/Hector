@@ -865,6 +865,45 @@ namespace Hector.Threading.Tests.Caching
             act.Should().Throw<ArgumentOutOfRangeException>();
         }
 
+        [Theory]
+        [InlineData(500 * TimeSpan.TicksPerDay)]
+        [InlineData(long.MaxValue)]
+        public void Constructor_TimeToLiveBeyondTheTimerRange_ClampsTheDefaultEvictionInterval(long ticks)
+        {
+            MemoryCacheOptions options = new(TimeToLive: TimeSpan.FromTicks(ticks), TimeProvider: new FakeTimeProvider());
+
+            using MemoryCache<string, int> cache = new(options);
+
+            cache.EvictionInterval.Should().Be(TimeSpan.FromMilliseconds(uint.MaxValue - 1));
+            cache.TryAdd("k", 1).Should().BeTrue();
+            cache.ContainsKey("k").Should().BeTrue();
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData((uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond + TimeSpan.TicksPerMillisecond)]
+        [InlineData(long.MaxValue)]
+        public void Constructor_EvictionIntervalOutsideTheTimerRange_ThrowsArgumentOutOfRangeForOptions(long ticks)
+        {
+            MemoryCacheOptions options = new(EvictionInterval: TimeSpan.FromTicks(ticks));
+
+            Action act = () => new MemoryCache<string, int>(options).Dispose();
+
+            act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("options");
+        }
+
+        [Theory]
+        [InlineData(TimeSpan.TicksPerMillisecond)]
+        [InlineData((uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond)]
+        public void Constructor_EvictionIntervalAtTheTimerLimits_CreatesTheCache(long ticks)
+        {
+            MemoryCacheOptions options = new(EvictionInterval: TimeSpan.FromTicks(ticks), TimeProvider: new FakeTimeProvider());
+
+            using MemoryCache<string, int> cache = new(options);
+
+            cache.EvictionInterval.Should().Be(TimeSpan.FromTicks(ticks));
+        }
+
         #endregion
 
         #region Views
