@@ -167,9 +167,11 @@ public class ExcelNumberPrecisionShould
     {
         ExcelWriterOptions options = _options with { WriteLargeNumbersAsText = true, ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact) };
 
-        using MemoryStream workbook = await WriteAsync(1m / 3m, options);
-        using XLWorkbook written = new(workbook);
+        using MemoryStream number = await WriteAsync(1m / 3m, options);
+        using MemoryStream text = await WriteAsync((1m / 3m).ToString(CultureInfo.InvariantCulture), options);
+        using XLWorkbook writtenNumber = new(number);
+        using XLWorkbook writtenText = new(text);
 
-        written.Worksheet(1).Column(1).Width.Should().BeGreaterThan(25);
+        writtenNumber.Worksheet(1).Column(1).Width.Should().Be(writtenText.Worksheet(1).Column(1).Width);
     }
 }
