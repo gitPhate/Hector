@@ -21,6 +21,19 @@ namespace Hector.Reflection
             }
         }
 
+        // Member.CanWrite throws for fields, which the accessor can write nonetheless
+        internal static bool IsGetOnlyProperty(this Member m)
+        {
+            try
+            {
+                return !m.CanWrite;
+            }
+            catch (NotSupportedException)
+            {
+                return false;
+            }
+        }
+
         public static bool CanRead(this Member m)
         {
             try

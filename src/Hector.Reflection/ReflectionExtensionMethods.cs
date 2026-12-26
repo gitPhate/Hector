@@ -225,7 +225,13 @@ namespace Hector.Reflection
             table.Columns
                 .Cast<DataColumn>()
                 .ToArray()
-                .MatchByName(x => propertyNamesMap?.GetValueOrDefault(x.ColumnName) ?? x.ColumnName, TypeAccessor.Create(type).GetVisibleMemberList(type), propertyNameComparer);
+                .MatchByName(x => propertyNamesMap?.GetValueOrDefault(x.ColumnName) ?? x.ColumnName, GetColumnTargets(type), propertyNameComparer);
+
+        private static readonly ConcurrentDictionary<Type, Member[]> _columnTargets = new();
+
+        // cached because telling a field apart costs an exception
+        private static Member[] GetColumnTargets(Type type) =>
+            _columnTargets.GetOrAdd(type, static x => TypeAccessor.Create(x).GetVisibleMemberList(x).Where(y => !y.IsGetOnlyProperty()).ToArray());
 
         private static T CreateEntity<T>(DataRow tableRow, (DataColumn Column, Member? Member)[] columnMatches, bool throwIfPropertyNotFound, Dictionary<Type, Func<object, object>>? typesMap, IFormatProvider? formatProvider)
         {

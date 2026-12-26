@@ -1420,5 +1420,91 @@ namespace Hector.Reflection.Tests
 
             rows.ToEntityList<SingleCaseEntity>().Select(x => x.Code).Should().Equal("first", "second");
         }
+
+        public class ComputedEntity
+        {
+            public string? Name { get; set; }
+            public string? Surname { get; set; }
+            public string FullName => $"{Name} {Surname}";
+        }
+
+        public class FieldEntity
+        {
+            public string? Name;
+        }
+
+        private static DataTable CreateComputedTable(string computedColumnName = "FullName")
+        {
+            DataTable table = new();
+            table.Columns.Add("Name", typeof(string));
+            table.Columns.Add("Surname", typeof(string));
+            table.Columns.Add(computedColumnName, typeof(string));
+            table.Rows.Add("Ada", "Lovelace", "ignored");
+            return table;
+        }
+
+        private static T MapSingleRow<T>(DataTable table, bool useList, bool throwIfPropertyNotFound = false, Dictionary<string, string>? propertyNamesMap = null)
+            where T : new() =>
+            useList
+                ? table.ToEntityList<T>(throwIfPropertyNotFound, propertyNamesMap: propertyNamesMap).Single()
+                : table.Rows[0].ToEntity<T>(throwIfPropertyNotFound, StringComparer.OrdinalIgnoreCase, null, propertyNamesMap);
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_ColumnMatchingGetOnlyProperty_IsIgnored(bool useList)
+        {
+            ComputedEntity entity = MapSingleRow<ComputedEntity>(CreateComputedTable(), useList);
+
+            entity.Should().BeEquivalentTo(new ComputedEntity { Name = "Ada", Surname = "Lovelace" });
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_GetOnlyPropertyWithThrowIfPropertyNotFound_ThrowsArgumentException(bool useList)
+        {
+            Action act = () => MapSingleRow<ComputedEntity>(CreateComputedTable(), useList, throwIfPropertyNotFound: true);
+
+            act.Should().ThrowExactly<ArgumentException>().WithMessage("*FullName*");
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_ColumnMappedToGetOnlyProperty_IsIgnored(bool useList)
+        {
+            Dictionary<string, string> propertyNamesMap = new() { ["Display"] = nameof(ComputedEntity.FullName) };
+
+            ComputedEntity entity = MapSingleRow<ComputedEntity>(CreateComputedTable("Display"), useList, propertyNamesMap: propertyNamesMap);
+
+            entity.Should().BeEquivalentTo(new ComputedEntity { Name = "Ada", Surname = "Lovelace" });
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_ColumnMappedToGetOnlyPropertyWithThrowIfPropertyNotFound_ThrowsArgumentException(bool useList)
+        {
+            Dictionary<string, string> propertyNamesMap = new() { ["Display"] = nameof(ComputedEntity.FullName) };
+
+            Action act = () => MapSingleRow<ComputedEntity>(CreateComputedTable("Display"), useList, throwIfPropertyNotFound: true, propertyNamesMap);
+
+            act.Should().ThrowExactly<ArgumentException>().WithMessage("*Display*");
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_PublicField_IsWritten(bool useList)
+        {
+            DataTable table = new();
+            table.Columns.Add("Name", typeof(string));
+            table.Rows.Add("Ada");
+
+            FieldEntity entity = MapSingleRow<FieldEntity>(table, useList, throwIfPropertyNotFound: true);
+
+            entity.Name.Should().Be("Ada");
+        }
     }
 }
