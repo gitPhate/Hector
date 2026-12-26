@@ -130,7 +130,8 @@ namespace Hector.Excel
                 case TimeSpan ts:
                     return new Cell(ts.ToString(null, CultureInfo.InvariantCulture), styleId);
                 case DateTimeOffset dto:
-                    return new Cell(dto.ToString(null, CultureInfo.InvariantCulture), styleId);
+                    // The default invariant format plus the fractions of a second, which it drops
+                    return new Cell(dto.ToString("MM/dd/yyyy HH:mm:ss.FFFFFFF zzz", CultureInfo.InvariantCulture), styleId);
                 case char c:
                     return new Cell(c.ToString(), styleId);
                 default:

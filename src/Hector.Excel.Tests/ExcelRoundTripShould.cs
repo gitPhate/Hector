@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -90,6 +91,31 @@ public class ExcelRoundTripShould
 
         // Act and Assert
         (await RoundTripAsync(rows)).Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+    }
+
+    class OffsetRow
+    {
+        public DateTimeOffset Moment { get; set; }
+        public DateTimeOffset? OptionalMoment { get; set; }
+    }
+
+    [Theory]
+    [InlineData("2026-01-02T03:04:05.678+02:00")]
+    [InlineData("2026-01-02T03:04:05.1234567-05:30")]
+    [InlineData("2026-01-02T03:04:05+00:00")]
+    [InlineData("0001-01-01T00:00:00.001+00:00")]
+    public async Task GetExcelWorksheetAsync_DateTimeOffset_KeepsFractionsOfSecondAndOffset(string value)
+    {
+        // Arrange
+        DateTimeOffset moment = DateTimeOffset.Parse(value, CultureInfo.InvariantCulture);
+
+        // Act
+        OffsetRow[] readBack = await RoundTripAsync<OffsetRow>([new() { Moment = moment, OptionalMoment = moment }]);
+
+        // Assert
+        OffsetRow row = readBack.Single();
+        row.Moment.Should().BeExactly(moment);
+        row.OptionalMoment!.Value.Should().BeExactly(moment);
     }
 
     class TwoTextRow

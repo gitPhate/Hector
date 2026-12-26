@@ -162,6 +162,11 @@ public class ExcelReaderCellConversionShould
         (await ReadCell<DateTimeOffset?>("2026-01-10T10:00:00+01:00")).Should().Be(expected);
     }
 
+    // Files written before fractions of a second were kept
+    [Fact]
+    public async Task GetExcelWorksheetAsync_TextCellWrittenWithoutFractionsForDateTimeOffset_ReturnsValueWithOffset() =>
+        (await ReadCell<DateTimeOffset>("01/02/2026 03:04:05 +02:00")).Should().BeExactly(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.FromHours(2)));
+
     [Fact]
     public async Task GetExcelWorksheetAsync_UnparseableCellForDateTimeOffset_ReturnsDefault() =>
         (await ReadCell<DateTimeOffset>("not-a-date")).Should().Be(default(DateTimeOffset));
