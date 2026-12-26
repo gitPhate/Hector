@@ -155,7 +155,7 @@ namespace Hector.Excel
             ColumnReader[] columnReaders = BuildColumnReaders(BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode));
             bool uses1904Dates = _dateModeField.GetValue(reader)!.ToString() == "Mode1904";
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
-            ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate(typeof(T));
+            ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate<T>();
             bool hasCells = reader.FieldCount > 0;
 
             while (reader.Read())
@@ -367,9 +367,18 @@ namespace Hector.Excel
                     case ValueKind.Guid:
                         return Guid.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
                     case ValueKind.TimeSpan:
-                        return TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
+                        return cellValue switch
+                        {
+                            int or double => TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture)),
+                            _ => TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                        };
                     case ValueKind.DateTimeOffset:
-                        return DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
+                        return cellValue switch
+                        {
+                            // A date serial has no offset: it takes the local one, like a date cell or a text without offset
+                            int or double => new DateTimeOffset(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture), uses1904Dates)),
+                            _ => DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                        };
                     case ValueKind.DateOnly:
                         return cellValue switch
                         {

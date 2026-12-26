@@ -170,6 +170,42 @@ public class ExcelReaderCellConversionShould
     public async Task GetExcelWorksheetAsync_UnparseableCellForNullableDateTimeOffset_ReturnsNull() =>
         (await ReadCell<DateTimeOffset?>("not-a-date")).Should().BeNull();
 
+    [Theory]
+    [InlineData(0.5, "12:00:00")]
+    [InlineData(2.0, "2.00:00:00")]
+    [InlineData(1.25, "1.06:00:00")]
+    [InlineData(-0.5, "-12:00:00")]
+    public async Task GetExcelWorksheetAsync_NumberCellForTimeSpan_ReadsNumberAsDays(double cell, string expected)
+    {
+        TimeSpan duration = TimeSpan.Parse(expected, CultureInfo.InvariantCulture);
+
+        (await ReadCell<TimeSpan>(cell)).Should().Be(duration);
+        (await ReadCell<TimeSpan?>(cell)).Should().Be(duration);
+    }
+
+    [Theory]
+    [InlineData(46096.0, "2026-03-15T00:00:00")]
+    [InlineData(46096.5, "2026-03-15T12:00:00")]
+    public async Task GetExcelWorksheetAsync_NumberCellForDateTimeOffset_ReadsDateSerialAsLocalTime(double cell, string expected)
+    {
+        DateTimeOffset date = new(DateTime.Parse(expected, CultureInfo.InvariantCulture));
+
+        (await ReadCell<DateTimeOffset>(cell)).Should().BeExactly(date);
+        (await ReadCell<DateTimeOffset?>(cell)).Should().Be(date);
+    }
+
+    [Fact]
+    public async Task GetExcelWorksheetAsync_TimeCellForTimeSpan_ReturnsDuration() =>
+        (await ReadCell<TimeSpan>(TimeSpan.FromHours(12))).Should().Be(TimeSpan.FromHours(12));
+
+    [Fact]
+    public async Task GetExcelWorksheetAsync_DateCellForDateTimeOffset_ReturnsLocalTime()
+    {
+        DateTime date = new(2026, 3, 15, 12, 0, 0);
+
+        (await ReadCell<DateTimeOffset>(date)).Should().BeExactly(new DateTimeOffset(date));
+    }
+
     // ---- enums ----
 
     [Theory]

@@ -83,6 +83,29 @@ public class ExcelReader1904DatesShould
         rows.Should().BeEquivalentTo([new MomentRow { Moment = new DateTime(2013, 7, 7, 12, 0, 0) }]);
     }
 
+    class OffsetRow
+    {
+        public DateTimeOffset Moment { get; set; }
+        public TimeSpan Day { get; set; }
+    }
+
+    // A duration counts no date, so the date system does not move it
+    [Fact]
+    public async Task GetExcelWorksheetAsync_UnformattedNumberIn1904Workbook_ShiftsDateTimeOffsetButNotTimeSpan()
+    {
+        // Arrange
+        using MemoryStream workbook = DateWorkbook(use1904: true, 40000.5, formatted: false);
+
+        // Act
+        OffsetRow[] rows = await new ExcelReader().GetExcelWorksheetAsync<OffsetRow>(workbook);
+
+        // Assert
+        rows.Should().BeEquivalentTo(
+        [
+            new OffsetRow { Moment = new DateTimeOffset(new DateTime(2013, 7, 7, 12, 0, 0)), Day = TimeSpan.FromDays(40000.5) }
+        ]);
+    }
+
     class MomentRow
     {
         public DateTime Moment { get; set; }
