@@ -89,7 +89,7 @@ public sealed class ExcelWriterSheetLimitsShould
     public async Task CreateExcelFileAsync_HeaderAndRowsOverLimit_Throws(bool streaming)
     {
         // Arrange
-        ExcelWriter writer = new(_options);
+        ExcelWriter writer = new(_options with { ColumnWidths = streaming ? new ColumnWidthOptions(Mode: AutoFitMode.Sample) : null });
         using MemoryStream output = new();
 
         // Act

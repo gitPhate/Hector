@@ -1,4 +1,5 @@
 using System;
+using System.Data;
 using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
@@ -22,7 +23,7 @@ public class ExcelNumberPrecisionShould
         ["999999999999999", "-9999999999999.99", "1234567890.12345", "0.000000000000000001", "1.500000000000000000000", "100000000000000000", "123456789012345000"];
 
     public static TheoryData<long> LongsWithinLimit =>
-        [999_999_999_999_999L, -999_999_999_999_999L, 100_000_000_000_000_000L, 123_456_789_012_345_000L, 999_999_999_999_999_000L];
+        [999_999_999_999_999L, -999_999_999_999_999L, 100_000_000_000_000_000L, 123_456_789_012_345_000L, -123_456_789_012_345_000L, 999_999_999_999_999_000L];
 
     public static TheoryData<string> DecimalsBeyondLimit =>
         ["1234567890123456", "12345678901234.56", "99999999999999.99", "-99999999999999.99", "0.3333333333333333333333333333", "79228162514264337593543950335"];
@@ -95,6 +96,31 @@ public class ExcelNumberPrecisionShould
     [Fact]
     public Task CreateExcelFileAsync_ULongBeyondLimit_WritesTextWhenEnabled() =>
         AssertTextRoundTripAsync(ulong.MaxValue);
+
+    [Fact]
+    public async Task CreateExcelFileAsync_DataTableNumberBeyondLimit_WritesTextWhenEnabled()
+    {
+        using DataTable table = new();
+        table.Columns.Add("Value", typeof(object));
+        table.Rows.Add(9_007_199_254_740_993L);
+        using MemoryStream workbook = new();
+
+        await new ExcelWriter(_options with { WriteLargeNumbersAsText = true }).CreateExcelFileAsync("Report", table, workbook);
+
+        using XLWorkbook written = new(workbook);
+        IXLCell cell = written.Worksheet(1).Cell(2, 1);
+        cell.DataType.Should().Be(XLDataType.Text);
+        cell.GetString().Should().Be("9007199254740993");
+    }
+
+    [Fact]
+    public async Task CreateExcelFileAsync_DoubleBeyondLimit_WritesNumber()
+    {
+        using MemoryStream workbook = await WriteAsync(1.0 / 3, _options);
+
+        using XLWorkbook written = new(workbook);
+        written.Worksheet(1).Cell(2, 1).DataType.Should().Be(XLDataType.Number);
+    }
 
     [Theory]
     [MemberData(nameof(DecimalsBeyondLimit))]
