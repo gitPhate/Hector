@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -18,7 +19,7 @@ namespace Hector.Threading.Tests.Caching
         private static readonly TimeSpan NoSweep = TimeSpan.FromDays(1);
 
         private static MemoryCache<string, int> NewCache(
-            FakeTimeProvider clock,
+            TimeProvider clock,
             int capacity = 0,
             bool throwIfCapacityExceeded = false,
             CacheEvictionPolicy policy = CacheEvictionPolicy.LeastRecentlyUsed,
@@ -35,6 +36,65 @@ namespace Hector.Threading.Tests.Caching
                 TimeProvider: clock));
 
         private static ValueTask<int> Immediate(int value) => new(value);
+
+        // A clock that records whether the timers it created have been disposed.
+        private sealed class TimerTrackingClock : TimeProvider
+        {
+            public bool TimerDisposed { get; private set; }
+
+            public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+                new TrackedTimer(base.CreateTimer(callback, state, dueTime, period), this);
+
+            private sealed class TrackedTimer(ITimer timer, TimerTrackingClock clock) : ITimer
+            {
+                public bool Change(TimeSpan dueTime, TimeSpan period) => timer.Change(dueTime, period);
+
+                public void Dispose()
+                {
+                    clock.TimerDisposed = true;
+                    timer.Dispose();
+                }
+
+                public ValueTask DisposeAsync()
+                {
+                    clock.TimerDisposed = true;
+                    return timer.DisposeAsync();
+                }
+            }
+        }
+
+        // Not inlined, so that only the cache keeps the value alive.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static WeakReference AddTrackedValue(MemoryCache<string, object> cache)
+        {
+            object value = new();
+            cache.TryAdd("k", value);
+            return new WeakReference(value);
+        }
+
+        // A clock whose wall time can be corrected without any time elapsing.
+        private sealed class CorrectableClock : TimeProvider
+        {
+            private readonly FakeTimeProvider _elapsed = new();
+
+            public TimeSpan Correction { get; set; }
+
+            public override long TimestampFrequency => _elapsed.TimestampFrequency;
+
+            public void Advance(TimeSpan delta) => _elapsed.Advance(delta);
+
+            public override long GetTimestamp() => _elapsed.GetTimestamp();
+
+            public override DateTimeOffset GetUtcNow() => _elapsed.GetUtcNow() + Correction;
+        }
+
+        // A context whose thread is busy: posted callbacks never run.
+        private sealed class StalledSynchronizationContext : SynchronizationContext
+        {
+            public override void Post(SendOrPostCallback d, object? state)
+            {
+            }
+        }
 
         private static async Task<Exception?> CatchAsync(Task task)
         {
@@ -91,6 +151,80 @@ namespace Hector.Threading.Tests.Caching
             }
         }
 
+        // Runs an action on another thread at the n-th call the cache makes into the clock or the key once armed,
+        // and resumes the caller when the action has finished or is blocked by the cache.
+        private sealed class Interleaving
+        {
+            private Action? _action;
+            private int _remaining;
+            private Thread? _thread;
+
+            public bool Ran => _thread is not null;
+
+            public void Arm(int call, Action action)
+            {
+                _remaining = call;
+                _action = action;
+            }
+
+            public void Step()
+            {
+                if (_action is null || --_remaining > 0)
+                {
+                    return;
+                }
+
+                Action action = _action;
+                _action = null;
+                _thread = new Thread(() => action());
+                _thread.Start();
+                SpinWait.SpinUntil(() => (_thread.ThreadState & (ThreadState.Stopped | ThreadState.WaitSleepJoin)) != 0);
+            }
+
+            public void Join() => _thread?.Join();
+        }
+
+        private sealed class InterleavingClock(Interleaving interleaving) : TimeProvider
+        {
+            public override long GetTimestamp()
+            {
+                interleaving.Step();
+                return 0;
+            }
+        }
+
+        private sealed class InterleavingKey(Interleaving interleaving)
+        {
+            public override int GetHashCode()
+            {
+                interleaving.Step();
+                return 1;
+            }
+
+            public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        }
+
+        private static async Task<bool> IsCachedAfterInvalidationDuringCreationAsync(int call, Action<MemoryCache<InterleavingKey, int>, InterleavingKey> invalidate)
+        {
+            Interleaving interleaving = new();
+            InterleavingKey key = new(interleaving);
+            using MemoryCache<InterleavingKey, int> cache = new(new MemoryCacheOptions(
+                TimeToLive: TimeToLive,
+                EvictionInterval: NoSweep,
+                TimeProvider: new InterleavingClock(interleaving)));
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync(key, factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            interleaving.Arm(call, () => invalidate(cache, key));
+            factory.Release();
+            await waiter;
+            interleaving.Join();
+
+            interleaving.Ran.Should().BeTrue();
+            return cache.ContainsKey(key);
+        }
+
         #region GetOrCreateAsync
 
         [Fact]
@@ -134,6 +268,41 @@ namespace Hector.Threading.Tests.Caching
 
             values.Should().OnlyContain(x => x == 7).And.HaveCount(10);
             factory.Calls.Should().Be(1);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public async Task GetOrCreateAsync_SecondCallArrivingDuringTheFirst_InvokesFactoryOnceAndSharesValue(int call)
+        {
+            Interleaving interleaving = new();
+            InterleavingKey key = new(interleaving);
+            using MemoryCache<InterleavingKey, int> cache = new(new MemoryCacheOptions(
+                TimeToLive: TimeToLive,
+                EvictionInterval: NoSweep,
+                TimeProvider: new InterleavingClock(interleaving)));
+            int calls = 0;
+            ValueTask<int> Create(CancellationToken _) => Immediate(Interlocked.Increment(ref calls));
+            Task<int>? second = null;
+
+            // The second call spins so that its thread only counts as blocked when the cache blocks it.
+            interleaving.Arm(call, () =>
+            {
+                second = cache.GetOrCreateAsync(key, Create).AsTask();
+                while (!second.IsCompleted)
+                {
+                    Thread.Yield();
+                }
+            });
+            int first = await cache.GetOrCreateAsync(key, Create);
+            interleaving.Join();
+
+            interleaving.Ran.Should().BeTrue();
+            calls.Should().Be(1);
+            first.Should().Be(1);
+            (await second!).Should().Be(1);
         }
 
         [Fact]
@@ -306,6 +475,36 @@ namespace Hector.Threading.Tests.Caching
             unblock.Set();
             (await first).Should().Be(3);
             (await second).Should().Be(3);
+        }
+
+        [Fact]
+        public async Task GetOrCreateAsync_CallerOnStalledSynchronizationContext_RunsFactoryOutsideItAndCompletes()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            StalledSynchronizationContext context = new();
+            SynchronizationContext? factoryContext = context;
+            SynchronizationContext? previous = SynchronizationContext.Current;
+            Task<int> call;
+
+            SynchronizationContext.SetSynchronizationContext(context);
+            try
+            {
+                call = cache.GetOrCreateAsync("k", _ =>
+                {
+                    factoryContext = SynchronizationContext.Current;
+                    return Immediate(1);
+                }).AsTask();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            // The timeout only guards against a hang when the factory is queued on the stalled context.
+            int value = await call.WaitAsync(TimeSpan.FromSeconds(10));
+
+            value.Should().Be(1);
+            factoryContext.Should().NotBeSameAs(context);
         }
 
         [Fact]
@@ -482,6 +681,19 @@ namespace Hector.Threading.Tests.Caching
             cached.Should().Be(2);
         }
 
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        [InlineData(5)]
+        public async Task TryRemove_WhileTheCreatedValueIsBeingCached_ValueDoesNotStayCached(int call)
+        {
+            bool cached = await IsCachedAfterInvalidationDuringCreationAsync(call, (cache, key) => cache.TryRemove(key, out _));
+
+            cached.Should().BeFalse();
+        }
+
         #endregion
 
         #region TryUpdate
@@ -643,6 +855,43 @@ namespace Hector.Threading.Tests.Caching
             cache.TryGetValue("k", out _).Should().BeFalse();
         }
 
+        [Theory]
+        [InlineData(1)]
+        [InlineData(-1)]
+        public void TryGetValue_WallClockCorrected_DoesNotChangeWhenTheEntryExpires(int hours)
+        {
+            CorrectableClock clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            cache.TryAdd("k", 1);
+
+            clock.Correction = TimeSpan.FromHours(hours);
+            clock.Advance(TimeToLive - TimeSpan.FromSeconds(1));
+            bool liveBeforeTimeToLive = cache.ContainsKey("k");
+            clock.Advance(TimeSpan.FromSeconds(2));
+            bool liveAfterTimeToLive = cache.ContainsKey("k");
+
+            liveBeforeTimeToLive.Should().BeTrue();
+            liveAfterTimeToLive.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(CacheEvictionPolicy.LeastRecentlyUsed)]
+        [InlineData(CacheEvictionPolicy.OldestCreated)]
+        public void TryAdd_WallClockSetBackBetweenAdds_StillEvictsTheOldestEntry(CacheEvictionPolicy policy)
+        {
+            CorrectableClock clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 2, policy: policy);
+            cache.TryAdd("A", 1);
+            clock.Correction = TimeSpan.FromHours(-1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryAdd("B", 2);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+
+            cache.TryAdd("C", 3);
+
+            cache.Keys.Should().BeEquivalentTo(["B", "C"]);
+        }
+
         [Fact]
         public async Task Sweep_ExpiredEntryNeverRead_IsRemovedWithinOneEvictionInterval()
         {
@@ -738,6 +987,45 @@ namespace Hector.Threading.Tests.Caching
             Action act = () => new MemoryCache<string, int>(options).Dispose();
 
             act.Should().Throw<ArgumentOutOfRangeException>();
+        }
+
+        [Theory]
+        [InlineData(500 * TimeSpan.TicksPerDay)]
+        [InlineData(long.MaxValue)]
+        public void Constructor_TimeToLiveBeyondTheTimerRange_ClampsTheDefaultEvictionInterval(long ticks)
+        {
+            MemoryCacheOptions options = new(TimeToLive: TimeSpan.FromTicks(ticks), TimeProvider: new FakeTimeProvider());
+
+            using MemoryCache<string, int> cache = new(options);
+
+            cache.EvictionInterval.Should().Be(TimeSpan.FromMilliseconds(uint.MaxValue - 1));
+            cache.TryAdd("k", 1).Should().BeTrue();
+            cache.ContainsKey("k").Should().BeTrue();
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData((uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond + TimeSpan.TicksPerMillisecond)]
+        [InlineData(long.MaxValue)]
+        public void Constructor_EvictionIntervalOutsideTheTimerRange_ThrowsArgumentOutOfRangeForOptions(long ticks)
+        {
+            MemoryCacheOptions options = new(EvictionInterval: TimeSpan.FromTicks(ticks));
+
+            Action act = () => new MemoryCache<string, int>(options).Dispose();
+
+            act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("options");
+        }
+
+        [Theory]
+        [InlineData(TimeSpan.TicksPerMillisecond)]
+        [InlineData((uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond)]
+        public void Constructor_EvictionIntervalAtTheTimerLimits_CreatesTheCache(long ticks)
+        {
+            MemoryCacheOptions options = new(EvictionInterval: TimeSpan.FromTicks(ticks), TimeProvider: new FakeTimeProvider());
+
+            using MemoryCache<string, int> cache = new(options);
+
+            cache.EvictionInterval.Should().Be(TimeSpan.FromTicks(ticks));
         }
 
         #endregion
@@ -856,6 +1144,19 @@ namespace Hector.Threading.Tests.Caching
             (await waiter).Should().Be(1);
             cache.Count.Should().Be(0);
             cache.TryGetValue("k", out _).Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        [InlineData(5)]
+        public async Task Clear_WhileTheCreatedValueIsBeingCached_ValueDoesNotStayCached(int call)
+        {
+            bool cached = await IsCachedAfterInvalidationDuringCreationAsync(call, (cache, _) => cache.Clear());
+
+            cached.Should().BeFalse();
         }
 
         #endregion
@@ -1160,6 +1461,35 @@ namespace Hector.Threading.Tests.Caching
 
             waiter.IsCompleted.Should().BeFalse();
             factory.Release();
+            await waiter;
+        }
+
+        [Fact]
+        public async Task Dispose_CancellationCallbackThrows_ReleasesTheEntriesAndTheSweepTimer()
+        {
+            TimerTrackingClock clock = new();
+            MemoryCache<string, object> cache = new(new MemoryCacheOptions(TimeToLive: TimeToLive, EvictionInterval: NoSweep, TimeProvider: clock));
+            WeakReference entryValue = AddTrackedValue(cache);
+            TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            async ValueTask<object> Create(CancellationToken token)
+            {
+                token.Register(() => throw new InvalidOperationException("boom"));
+                started.SetResult();
+                await release.Task;
+                return new object();
+            }
+
+            Task<object> waiter = cache.GetOrCreateAsync("running", Create).AsTask();
+            await started.Task;
+
+            Action act = cache.Dispose;
+
+            act.Should().Throw<AggregateException>();
+            GC.Collect();
+            entryValue.IsAlive.Should().BeFalse();
+            clock.TimerDisposed.Should().BeTrue();
+            release.SetResult();
             await waiter;
         }
 
