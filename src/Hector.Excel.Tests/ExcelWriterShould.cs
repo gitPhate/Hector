@@ -470,14 +470,12 @@ namespace Hector.Excel.Tests
             cell.GetText().Should().Be(url);
         }
 
-        // Each "à" takes one character in the cell and six once percent-encoded.
-        [Theory]
-        [InlineData(4, true)]
-        [InlineData(5, false)]
-        public async Task CreateExcelFileAsync_UrlOverHyperlinkLimitOnceEncoded_WritesPlainText(int asciiLength, bool expectHyperlink)
+        // Each "à" takes one character in the cell and six once percent-encoded: these URLs are 255 and 256 characters long then.
+        [Fact]
+        public async Task CreateExcelFileAsync_UrlAtHyperlinkLimitOnceEncoded_WritesHyperlink()
         {
             // Arrange
-            string url = "https://www.remira.com/" + new string('à', 38) + new string('a', asciiLength);
+            string url = "https://www.remira.com/" + new string('à', 38) + new string('a', 4);
             LinkRow[] rows = [new() { Link = url }];
             ExcelWriter writer = new(_options);
             using MemoryStream output = new();
@@ -489,14 +487,26 @@ namespace Hector.Excel.Tests
             using XLWorkbook package = Reopen(output);
             IXLCell cell = package.Worksheet(1).Cell(2, 1);
             cell.GetFormattedString().Should().Be(url);
-            if (expectHyperlink)
-            {
-                cell.FormulaA1.Should().StartWith("HYPERLINK(\"https://www.remira.com/%C3%A0");
-            }
-            else
-            {
-                cell.FormulaA1.Should().BeEmpty();
-            }
+            cell.FormulaA1.Should().StartWith("HYPERLINK(\"https://www.remira.com/%C3%A0");
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_UrlOverHyperlinkLimitOnceEncoded_WritesPlainText()
+        {
+            // Arrange
+            string url = "https://www.remira.com/" + new string('à', 38) + new string('a', 5);
+            LinkRow[] rows = [new() { Link = url }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.GetFormattedString().Should().Be(url);
+            cell.FormulaA1.Should().BeEmpty();
         }
 
         const int MaxDistinctStyles = 4_000;
