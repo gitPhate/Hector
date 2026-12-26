@@ -23,6 +23,13 @@ namespace Hector.Excel
         const double OADateExclusiveMin = -657435.0;
         const double OADateExclusiveMax = 2958466.0;
 
+        // Days between the OLE Automation epoch and 1 January 1904, where the 1904 date system starts counting.
+        const double Date1904Offset = 1462;
+
+        // Sylvan detects which date system a workbook uses, whatever its format, but does not expose it.
+        private static readonly FieldInfo _dateModeField = typeof(ExcelDataReader).GetField("dateMode", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(nameof(ExcelDataReader), "dateMode");
+
         // .xls files declare a Windows code page (usually 1252), which .NET only knows once this provider is registered.
         static ExcelReader() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -153,6 +160,7 @@ namespace Hector.Excel
             }
 
             ColumnReader[] columnReaders = BuildColumnReaders(BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode));
+            bool uses1904Dates = _dateModeField.GetValue(reader)!.ToString() == "Mode1904";
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
             ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate(typeof(T));
 
@@ -167,7 +175,7 @@ namespace Hector.Excel
 
                 foreach (ColumnReader column in columnReaders)
                 {
-                    object? value = ReadValue(reader, column);
+                    object? value = ReadValue(reader, column, uses1904Dates);
                     typeAccessor[item!, column.Property.Name] = value;
                 }
 
@@ -317,7 +325,7 @@ namespace Hector.Excel
             return underlyingType.IsEnum ? ValueKind.Enum : ValueKind.Convert;
         }
 
-        private object? ReadValue(ExcelDataReader reader, ColumnReader column)
+        private object? ReadValue(ExcelDataReader reader, ColumnReader column, bool uses1904Dates)
         {
             int ordinal = column.Ordinal;
             PropertyInfo property = column.Property;
@@ -339,7 +347,7 @@ namespace Hector.Excel
 
                 if (isDateTimeProperty && reader.GetExcelDataType(ordinal) == ExcelDataType.Numeric)
                 {
-                    return FromExcelSerial(reader.GetDouble(ordinal));
+                    return FromExcelSerial(reader.GetDouble(ordinal), uses1904Dates);
                 }
 
                 object cellValue = reader.GetValue(ordinal);
@@ -352,7 +360,7 @@ namespace Hector.Excel
                     && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double oaDate)
                     && oaDate > OADateExclusiveMin && oaDate < OADateExclusiveMax)
                 {
-                    return FromExcelSerial(oaDate);
+                    return FromExcelSerial(oaDate, uses1904Dates);
                 }
 
                 // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell)
@@ -371,7 +379,7 @@ namespace Hector.Excel
                         {
                             DateTime dateTime => DateOnly.FromDateTime(dateTime),
                             // Sylvan returns a whole number as an int, not as a double
-                            int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
+                            int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture), uses1904Dates)),
                             _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                         };
                     case ValueKind.TimeOnly:
@@ -394,10 +402,17 @@ namespace Hector.Excel
             }
         }
 
-        // Excel counts a 29 February 1900 (serial 60) that never existed, so from 1 January to 28 February 1900 its serials
-        // are one lower than the OLE Automation dates DateTime.FromOADate expects.
-        private static DateTime FromExcelSerial(double serial) =>
-            DateTime.FromOADate(serial >= 1 && serial < 60 ? serial + 1 : serial);
+        // In the 1900 date system Excel counts a 29 February 1900 (serial 60) that never existed, so from 1 January to
+        // 28 February 1900 its serials are one lower than the OLE Automation dates DateTime.FromOADate expects.
+        private static DateTime FromExcelSerial(double serial, bool uses1904Dates)
+        {
+            if (uses1904Dates)
+            {
+                return DateTime.FromOADate(serial + Date1904Offset);
+            }
+
+            return DateTime.FromOADate(serial >= 1 && serial < 60 ? serial + 1 : serial);
+        }
 
         private static (Stream Stream, bool OwnsStream) EnsureSeekable(Stream stream)
         {
