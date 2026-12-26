@@ -19,6 +19,27 @@ namespace Hector.Tests.Compression
             LZWHelper.Decompress(compressed).Should().Be(input);
         }
 
+        [Theory]
+        [InlineData("abcdefg")]
+        [InlineData("\n")]
+        [InlineData("\0")]
+        [InlineData("\0\0\0")]
+        public void Compress_CodesBelow8Bits_RoundTripsWithoutExtraCharacters(string input)
+        {
+            byte[] compressed = LZWHelper.Compress(input);
+
+            LZWHelper.Decompress(compressed).Should().Be(input);
+        }
+
+        [Fact]
+        public void Decompress_DataWrittenWithNarrowCodes_ReturnsOriginalString()
+        {
+            // "ab" as written by earlier versions: width index 6, then two 7-bit codes
+            byte[] compressed = [6, 0x61, 0x31];
+
+            LZWHelper.Decompress(compressed).Should().Be("ab");
+        }
+
         [Fact]
         public void Compress_RepeatedContent_RoundTripsAndIsSmaller()
         {
