@@ -27,7 +27,7 @@ namespace Hector.Excel
     public class ExcelWriter(ExcelWriterOptions options)
     {
         private readonly ExcelWriterOptions _options = options ?? throw new ArgumentNullException(nameof(options));
-        private readonly Dictionary<Type, string> _typeFormatMap = BuildTypeFormatMap(options);
+        private readonly Dictionary<Type, string> _numberFormatMap = BuildNumberFormatMap(options);
         private readonly ColumnWidthOptions _columnWidthOptions = ValidateColumnWidths(options.ColumnWidths ?? new ColumnWidthOptions());
 
         /// <remarks>
@@ -373,7 +373,7 @@ namespace Hector.Excel
 
             // The number format only depends on each column's declared property type, not on any row's
             // value, so it is computed once per column here rather than once per cell in each write pass.
-            string?[] numberFormats = properties.Select(p => ExcelValueMapper.GetNumberFormat(p.PropertyType, _typeFormatMap)).ToArray();
+            string?[] numberFormats = properties.Select(p => ExcelValueMapper.GetNumberFormat(p.PropertyType, _numberFormatMap)).ToArray();
 
             return (properties, columnNames, accessor, numberFormats);
         }
@@ -386,7 +386,7 @@ namespace Hector.Excel
             // DataColumn.DataType is never Nullable<T> itself - DataTable represents nullability via
             // AllowDBNull/DBNull.Value - so GetNumberFormat's Nullable<T>-unwrapping fallback is simply
             // never exercised on this path, which is fine: it is a no-op, not a conflict.
-            string?[] numberFormats = columns.Select(c => ExcelValueMapper.GetNumberFormat(c.DataType, _typeFormatMap)).ToArray();
+            string?[] numberFormats = columns.Select(c => ExcelValueMapper.GetNumberFormat(c.DataType, _numberFormatMap)).ToArray();
 
             return (columns, columnNames, numberFormats);
         }
@@ -431,7 +431,7 @@ namespace Hector.Excel
         private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value) =>
             ExcelValueMapper.ExceedsNumericPrecision(value)
                 ? null
-                : numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _typeFormatMap));
+                : numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _numberFormatMap));
 
         private Cell[] BuildRow(object?[] values, string[] columnNames, string?[] numberFormats, ExcelStyleRegistry styleRegistry, int rowNumber, ColumnWidthAccumulator? widthAccumulator)
         {
@@ -594,7 +594,7 @@ namespace Hector.Excel
                 HorizontalAlignment: rowStyle.HorizontalAlignment ?? headerStyle.HorizontalAlignment);
         }
 
-        private static readonly Dictionary<Type, string> DefaultTypeFormatMap =
+        private static readonly Dictionary<Type, string> DefaultNumberFormatMap =
             new()
             {
                 { typeof(decimal), "#,##0.00" },
@@ -643,16 +643,16 @@ namespace Hector.Excel
             return options;
         }
 
-        private static Dictionary<Type, string> BuildTypeFormatMap(ExcelWriterOptions options)
+        private static Dictionary<Type, string> BuildNumberFormatMap(ExcelWriterOptions options)
         {
-            Dictionary<Type, string> map = DefaultTypeFormatMap.MergeRight(options.TypeFormatMap ?? []);
+            Dictionary<Type, string> map = DefaultNumberFormatMap.MergeRight(options.NumberFormatMap ?? []);
 
             if (options.FormatIntegerValues)
             {
-                // An explicit TypeFormatMap entry is more specific than the global flag, so it wins
+                // An explicit NumberFormatMap entry is more specific than the global flag, so it wins
                 foreach (Type integerType in IntegerTypes)
                 {
-                    if (options.TypeFormatMap?.ContainsKey(integerType) != true)
+                    if (options.NumberFormatMap?.ContainsKey(integerType) != true)
                     {
                         map[integerType] = IntegerFormat;
                     }

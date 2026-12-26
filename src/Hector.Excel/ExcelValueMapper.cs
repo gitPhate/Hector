@@ -8,15 +8,15 @@ namespace Hector.Excel
 {
     internal static class ExcelValueMapper
     {
-        public static string? GetNumberFormat(Type declaredType, IReadOnlyDictionary<Type, string> typeFormatMap)
+        public static string? GetNumberFormat(Type declaredType, IReadOnlyDictionary<Type, string> numberFormatMap)
         {
-            if (typeFormatMap.TryGetValue(declaredType, out string? format))
+            if (numberFormatMap.TryGetValue(declaredType, out string? format))
             {
                 return format;
             }
 
             Type? underlyingType = Nullable.GetUnderlyingType(declaredType);
-            return underlyingType is not null && typeFormatMap.TryGetValue(underlyingType, out string? underlyingFormat)
+            return underlyingType is not null && numberFormatMap.TryGetValue(underlyingType, out string? underlyingFormat)
                 ? underlyingFormat
                 : null;
         }

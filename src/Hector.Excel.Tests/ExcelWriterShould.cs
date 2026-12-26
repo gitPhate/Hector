@@ -197,7 +197,7 @@ namespace Hector.Excel.Tests
             // Arrange: "dd/mm/yyyy" is rejected by DateOnly.ToString and "h:mm AM/PM" by TimeOnly.ToString
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateOnly), dayFormat }, { typeof(TimeOnly), timeFormat } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateOnly), dayFormat }, { typeof(TimeOnly), timeFormat } }
             };
             DateAndTimeRow[] rows = [new() { Day = new DateOnly(2026, 3, 15), Time = new TimeOnly(12, 0, 0) }];
             ExcelWriter writer = new(options);
@@ -219,7 +219,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" } }
             };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
@@ -246,7 +246,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "0.0000" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "0.0000" } }
             };
             NullableRow[] rows = [new() { Day = new DateTime(2026, 3, 15), Amount = 1.5m }];
             ExcelWriter writer = new(options);
@@ -284,7 +284,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
             };
             DataTable table = new();
             table.Columns.Add("Amount", typeof(object));
@@ -315,7 +315,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
             };
             ObjectRow[] rows =
             [
@@ -343,7 +343,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
             };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
@@ -888,7 +888,7 @@ namespace Hector.Excel.Tests
             ExcelWriterOptions options = _options with
             {
                 FormatIntegerValues = true,
-                TypeFormatMap = new Dictionary<Type, string> { [typeof(int)] = "0000" }
+                NumberFormatMap = new Dictionary<Type, string> { [typeof(int)] = "0000" }
             };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
@@ -905,13 +905,13 @@ namespace Hector.Excel.Tests
         [Fact]
         public async Task CreateExcelFileAsync_RowStyleAndNumberFormat_MergesIntoSameCellStyle()
         {
-            // Arrange: row 2 is banded by RowStyle *and* its Hours column carries a custom TypeFormatMap format -
+            // Arrange: row 2 is banded by RowStyle *and* its Hours column carries a custom NumberFormatMap format -
             // both effects must land on the same written cell, proving the two inputs merge into one cell style
             ExcelStyle bandStyle = new(BackgroundColor: ExcelColor.FromHex("#CCFFCC"));
             ExcelWriterOptions options = _options with
             {
                 RowStyle = row => row == 2 ? bandStyle : null,
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(decimal), "0.0000" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(decimal), "0.0000" } }
             };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();

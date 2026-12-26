@@ -10,6 +10,11 @@ namespace Hector.Excel
     /// alternated for banding): a workbook keeps at most 4,000 distinct cell styles, and any further new style is
     /// silently ignored (the cell keeps its number format and link look only).
     /// </param>
+    /// <param name="NumberFormatMap">
+    /// Excel number format codes (e.g. <c>#,##0.00</c>), not .NET format strings, by value type. They override the default
+    /// formats. They have no visible effect on types written as text (e.g. <c>TimeSpan</c>, <c>DateTimeOffset</c>,
+    /// <c>Guid</c>, enums).
+    /// </param>
     /// <param name="CellStyle">
     /// Style for a single cell, as (row number, 0-based column index, the row's values); numbering as in
     /// <paramref name="RowStyle"/>. Also called for the header row, where the values are the column names.
@@ -32,7 +37,7 @@ namespace Hector.Excel
         bool AutoFilterHeader = true,
         ExcelStyle? HeaderStyle = null,
         Func<int, ExcelStyle?>? RowStyle = null,
-        Dictionary<Type, string>? TypeFormatMap = null,
+        Dictionary<Type, string>? NumberFormatMap = null,
         ColumnWidthOptions? ColumnWidths = null,
         bool DetectHyperlinks = true,
         string? Subject = null,
