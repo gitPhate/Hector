@@ -132,6 +132,62 @@ namespace Hector.Threading.Tests.Parallel
         }
 
         [Fact]
+        public async Task DoInParallelCollectingResultsAsync_FuncOverloadWithUnlimitedDegreeOfParallelism_RunsMoreBodiesAtOnceThanProcessors()
+        {
+            int[] models = Enumerable.Range(1, Environment.ProcessorCount * 4).ToArray();
+            int started = 0;
+            TaskCompletionSource allStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            Task<Dictionary<int, int[]>> run = ParallelHelper.DoInParallelCollectingResultsAsync(
+                models,
+                async (a, ct) =>
+                {
+                    if (Interlocked.Increment(ref started) == models.Length)
+                    {
+                        allStarted.TrySetResult();
+                    }
+
+                    await gate.Task;
+                    return new[] { a };
+                },
+                degreeOfParallelism: -1);
+            await allStarted.Task.WaitAsync(TestTimeout);
+            gate.SetResult();
+            Dictionary<int, int[]> results = await run.WaitAsync(TestTimeout);
+
+            results.Keys.Should().BeEquivalentTo(models);
+        }
+
+        [Fact]
+        public async Task DoInParallelCollectingResultsAsync_DictionaryOverloadWithUnlimitedDegreeOfParallelism_RunsMoreBodiesAtOnceThanProcessors()
+        {
+            int[] models = Enumerable.Range(1, Environment.ProcessorCount * 4).ToArray();
+            int started = 0;
+            TaskCompletionSource allStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            Task<Dictionary<int, int[]>> run = ParallelHelper.DoInParallelCollectingResultsAsync<int, int>(
+                models,
+                async (a, dict, ct) =>
+                {
+                    if (Interlocked.Increment(ref started) == models.Length)
+                    {
+                        allStarted.TrySetResult();
+                    }
+
+                    await gate.Task;
+                    dict.TryAdd(a, [a]);
+                },
+                degreeOfParallelism: -1);
+            await allStarted.Task.WaitAsync(TestTimeout);
+            gate.SetResult();
+            Dictionary<int, int[]> results = await run.WaitAsync(TestTimeout);
+
+            results.Keys.Should().BeEquivalentTo(models);
+        }
+
+        [Fact]
         public void DoInParallelCollectingResultsAsync_FuncOverloadWithNullModels_ThrowsArgumentNullException()
         {
             Func<int, CancellationToken, Task<int[]>> func = (a, ct) => Task.FromResult(new[] { a });
