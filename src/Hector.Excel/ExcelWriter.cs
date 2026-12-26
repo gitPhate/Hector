@@ -94,6 +94,11 @@ namespace Hector.Excel
 
             ExcelRowSource[] sources = sheets.Select(s => s.CreateSource(this)).ToArray();
 
+            for (int i = 0; i < sources.Length; ++i)
+            {
+                EnsureColumnsFit(sources[i].ColumnCount, sheetNames[i]);
+            }
+
             if (sources.Any(source => NeedsDeferredExactWidths(source, _columnWidthOptions)))
             {
                 await WriteWithExactWidthsAsync(sheetNames, sources, stream, _columnWidthOptions, ct).ConfigureAwait(false);
@@ -130,6 +135,26 @@ namespace Hector.Excel
         {
             (DataColumn[] columns, string[] columnNames, string?[] numberFormats) = PrepareColumns(data, propertiesToExclude);
             return new DataTableRowSource(data, columns, columnNames, numberFormats);
+        }
+
+        // The size of a worksheet. A larger one falls outside the format, and SpreadCheetah writes it without complaint.
+        private const int MaxRows = 1_048_576;
+        private const int MaxColumns = 16_384;
+
+        private static void EnsureColumnsFit(int columnCount, string sheetName)
+        {
+            if (columnCount > MaxColumns)
+            {
+                throw new InvalidOperationException($"Sheet '{sheetName}' has {columnCount} columns; Excel allows at most {MaxColumns}.");
+            }
+        }
+
+        private static void EnsureRowFits(int rowNumber, string sheetName)
+        {
+            if (rowNumber > MaxRows)
+            {
+                throw new InvalidOperationException($"Sheet '{sheetName}' has too many rows; Excel allows at most {MaxRows}, header row included.");
+            }
         }
 
         // A source that cannot be read twice can only get exact widths from a finished temp file, whose <cols> is patched in afterwards.
@@ -169,7 +194,7 @@ namespace Hector.Excel
             await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
 
             int rowNumber = await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, source.ColumnNames, ct).ConfigureAwait(false);
-            await WriteRowsAsync(spreadsheet, styleRegistry, source, rowNumber, widthAccumulator, ct).ConfigureAwait(false);
+            await WriteRowsAsync(spreadsheet, styleRegistry, sheetName, source, rowNumber, widthAccumulator, ct).ConfigureAwait(false);
         }
 
         private async Task WriteWithExactWidthsAsync(
@@ -283,7 +308,7 @@ namespace Hector.Excel
 
             await foreach (object?[] values in source.ReadRowsAsync(ct).ConfigureAwait(false))
             {
-                rowNumber++;
+                EnsureRowFits(++rowNumber, sheetName);
                 Cell[] cells = BuildRow(values, source.ColumnNames, source.NumberFormats, styleRegistry, rowNumber, started ? null : accumulator);
 
                 if (started)
@@ -309,6 +334,7 @@ namespace Hector.Excel
         private async Task WriteRowsAsync(
             Spreadsheet spreadsheet,
             ExcelStyleRegistry styleRegistry,
+            string sheetName,
             ExcelRowSource source,
             int rowNumber,
             ColumnWidthAccumulator? widthAccumulator,
@@ -316,7 +342,7 @@ namespace Hector.Excel
         {
             await foreach (object?[] values in source.ReadRowsAsync(ct).ConfigureAwait(false))
             {
-                rowNumber++;
+                EnsureRowFits(++rowNumber, sheetName);
                 Cell[] cells = BuildRow(values, source.ColumnNames, source.NumberFormats, styleRegistry, rowNumber, widthAccumulator);
                 await spreadsheet.AddRowAsync(cells, ct).ConfigureAwait(false);
             }
