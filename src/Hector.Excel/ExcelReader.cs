@@ -355,38 +355,31 @@ namespace Hector.Excel
                     return FromExcelSerial(oaDate);
                 }
 
-                // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell)
-                // but none of them are IConvertible.ToType targets, so Convert.ChangeType (inside ConvertTo)
-                // throws InvalidCastException for all four - parse them explicitly instead of losing the value.
-                switch (column.Kind)
+                // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell) and are
+                // parsed explicitly: ConvertTo cannot convert to TimeSpan or DateTimeOffset, and for an enum it
+                // rejects numbers written as text, which is what a numeric cell becomes here.
+                return column.Kind switch
                 {
-                    case ValueKind.Guid:
-                        return Guid.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
-                    case ValueKind.TimeSpan:
-                        return TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
-                    case ValueKind.DateTimeOffset:
-                        return DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture);
-                    case ValueKind.DateOnly:
-                        return cellValue switch
-                        {
-                            DateTime dateTime => DateOnly.FromDateTime(dateTime),
-                            // Sylvan returns a whole number as an int, not as a double
-                            int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
-                            _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
-                        };
-                    case ValueKind.TimeOnly:
-                        return cellValue switch
-                        {
-                            DateTime dateTime => TimeOnly.FromDateTime(dateTime),
-                            TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
-                            int or double => TimeOnly.FromTimeSpan(TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
-                            _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
-                        };
-                    case ValueKind.Enum:
-                        return Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
-                    default:
-                        return cellValue.ConvertTo(propertyType, CultureInfo.InvariantCulture);
-                }
+                    ValueKind.Guid => Guid.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty),
+                    ValueKind.TimeSpan => TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture),
+                    ValueKind.DateTimeOffset => DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture),
+                    ValueKind.DateOnly => cellValue switch
+                    {
+                        DateTime dateTime => DateOnly.FromDateTime(dateTime),
+                        // Sylvan returns a whole number as an int, not as a double
+                        int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
+                        _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    },
+                    ValueKind.TimeOnly => cellValue switch
+                    {
+                        DateTime dateTime => TimeOnly.FromDateTime(dateTime),
+                        TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
+                        int or double => TimeOnly.FromTimeSpan(TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
+                        _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    },
+                    ValueKind.Enum => Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty),
+                    _ => cellValue.ConvertTo(propertyType, CultureInfo.InvariantCulture),
+                };
             }
             catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException or ExcelFormulaException)
             {

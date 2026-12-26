@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using FluentAssertions;
 using Hector.Reflection;
 
@@ -42,6 +43,34 @@ namespace Hector.Reflection.Tests
         private class NullableLongCount
         {
             public long? Count { get; set; }
+        }
+
+        private class BaseValue
+        {
+        }
+
+        private class DerivedValue : BaseValue
+        {
+        }
+
+        private class InterfaceHolder
+        {
+            public IList<int>? Value { get; set; }
+        }
+
+        private class BaseClassHolder
+        {
+            public BaseValue? Value { get; set; }
+        }
+
+        private class ObjectHolder
+        {
+            public object? Value { get; set; }
+        }
+
+        private class BasicDerived : Basic
+        {
+            public int Rank { get; set; }
         }
 
         private static readonly DateTime SampleDate = new(2024, 5, 17);
@@ -222,6 +251,102 @@ namespace Hector.Reflection.Tests
             Action act = () => PropertiesComparer.CompareProperties(obj, obj2, [nameof(BasicWithExtra.Extra)]);
 
             act.Should().Throw<ArgumentException>().WithMessage("*Extra*");
+        }
+
+        [Fact]
+        public void CompareProperties_InterfacePropertyWithSameInstance_ReturnsTrue()
+        {
+            List<int> value = [1];
+
+            PropertiesComparer.CompareProperties(new InterfaceHolder { Value = value }, new InterfaceHolder { Value = value }).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_InterfacePropertyWithDifferentInstances_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties(new InterfaceHolder { Value = [1] }, new InterfaceHolder { Value = [2] }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_BaseClassPropertyWithSameDerivedInstance_ReturnsTrue()
+        {
+            DerivedValue value = new();
+
+            PropertiesComparer.CompareProperties(new BaseClassHolder { Value = value }, new BaseClassHolder { Value = value }).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_BaseClassPropertyWithDifferentDerivedInstances_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties(new BaseClassHolder { Value = new DerivedValue() }, new BaseClassHolder { Value = new DerivedValue() }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_ObjectPropertyWithEqualValues_ReturnsTrue()
+        {
+            Guid value = new("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10");
+
+            PropertiesComparer.CompareProperties(new ObjectHolder { Value = value }, new ObjectHolder { Value = value }).Should().BeTrue();
+        }
+
+        [Fact]
+        public void CompareProperties_ObjectPropertyWithDifferentValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties(new ObjectHolder { Value = Guid.Empty }, new ObjectHolder { Value = new Guid("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10") }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_TypedAsObjectWithEqualValues_ReturnsTrue() =>
+            PropertiesComparer.CompareProperties<object, object>(new Basic { Id = 1 }, new Basic { Id = 1 }).Should().BeTrue();
+
+        [Fact]
+        public void CompareProperties_TypedAsObjectWithDifferentValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<object, object>(new Basic { Id = 1 }, new Basic { Id = 2 }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_TypedAsBaseClassWithEqualValues_ReturnsTrue() =>
+            PropertiesComparer.CompareProperties<Basic, Basic>(new BasicDerived { Id = 1, Rank = 1 }, new BasicDerived { Id = 1, Rank = 1 }).Should().BeTrue();
+
+        [Fact]
+        public void CompareProperties_TypedAsBaseClassWithDifferentDerivedValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<Basic, Basic>(new BasicDerived { Id = 1, Rank = 1 }, new BasicDerived { Id = 1, Rank = 2 }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_TypedAsBaseClassAgainstDerivedInstance_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<Basic, Basic>(new Basic { Id = 1 }, new BasicDerived { Id = 1 }).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_OrderedPropertyOnRuntimeTypeOnly_ComparesValues()
+        {
+            Basic obj = new BasicDerived { Rank = 1 };
+            Basic obj2 = new BasicDerived { Rank = 2 };
+
+            PropertiesComparer.CompareProperties(obj, obj2, [nameof(BasicDerived.Rank)]).Should().BeFalse();
+        }
+
+        [Fact]
+        public void CompareProperties_OrderedPropertyMissingOnRuntimeType_ThrowsArgumentException()
+        {
+            Action act = () => PropertiesComparer.CompareProperties<object, object>(new BasicDerived(), new Basic(), [nameof(BasicDerived.Rank)]);
+
+            act.Should().Throw<ArgumentException>().WithMessage($"*Rank*{nameof(Basic)}*");
+        }
+
+        [Theory]
+        [InlineData("same", true)]
+        [InlineData("different", false)]
+        public void CompareProperties_HiddenProperty_ComparesMostDerivedDeclaration(string otherValue, bool expected)
+        {
+            HidingEntity x = new() { X = "same" };
+            HidingEntity y = new() { X = otherValue };
+            ((HidingBaseEntity)y).X = 7;
+
+            PropertiesComparer.CompareProperties(x, y).Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData("upper", true)]
+        [InlineData("different", false)]
+        public void CompareProperties_NamesDifferingInCase_ComparesEachExactName(string otherValue, bool expected)
+        {
+            CaseEntity x = new() { Code = "mixed", CODE = "upper" };
+            CaseEntity y = new() { Code = "mixed", CODE = otherValue };
+
+            PropertiesComparer.CompareProperties(x, y).Should().Be(expected);
         }
     }
 }

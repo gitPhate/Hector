@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json.Serialization;
@@ -71,6 +72,58 @@ namespace Hector.Reflection.Tests
         [Fact]
         public void ToEntityList_EmptyTable_ReturnsEmptySequence() =>
             CreateEntityTable().ToEntityList<Entity>().Should().BeEmpty();
+
+        [Fact]
+        public void ToEntityList_TableWithDeletedRow_SkipsIt()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.Rows.Add(50, "Drug Z", "Problem Z", new DateTime(2024, 5, 18));
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+
+            Entity[] entities = table.ToEntityList<Entity>().ToArray();
+
+            entities.Should().ContainSingle().Which.Dosage.Should().Be(50);
+        }
+
+        [Fact]
+        public void ToEntityList_RowsWithDeletedRow_SkipsIt()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.Rows.Add(50, "Drug Z", "Problem Z", new DateTime(2024, 5, 18));
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+
+            Entity[] entities = table.Rows.Cast<DataRow>().ToEntityList<Entity>().ToArray();
+
+            entities.Should().ContainSingle().Which.Dosage.Should().Be(50);
+        }
+
+        [Fact]
+        public void ToEntityList_TableWithOnlyDeletedRows_ReturnsEmptySequence()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+
+            table.ToEntityList<Entity>().Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ToEntity_DeletedRow_ThrowsDeletedRowInaccessibleException()
+        {
+            DataTable table = CreateEntityTable();
+            table.Rows.Add(25, "Drug A", "Disease A", new DateTime(2024, 5, 17));
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+
+            Action act = () => table.Rows[0].ToEntity<Entity>(false, StringComparer.OrdinalIgnoreCase, null, null);
+
+            act.Should().Throw<DeletedRowInaccessibleException>();
+        }
 
         [Fact]
         public void ToEntityList_ColumnNamesWithDifferentCase_AreMappedByDefault()
@@ -171,6 +224,53 @@ namespace Hector.Reflection.Tests
             Entity entity = table.ToEntityList<Entity>(typesMap: typesMap).Single();
 
             entity.Should().BeEquivalentTo(new Entity { Dosage = 25, Drug = "DRUG A" });
+        }
+
+        public class NullableNumber
+        {
+            public int? Number { get; set; }
+        }
+
+        private static DataTable CreateNumberTable(object cell)
+        {
+            DataTable table = new();
+            table.Columns.Add("Number", typeof(int));
+            table.Rows.Add(cell);
+            return table;
+        }
+
+        [Fact]
+        public void ToEntityList_TypesMapWithUnderlyingType_CallsTheConverterForNullableProperty()
+        {
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(int)] = x => (int)x * 2 };
+
+            NullableNumber entity = CreateNumberTable(21).ToEntityList<NullableNumber>(typesMap: typesMap).Single();
+
+            entity.Number.Should().Be(42);
+        }
+
+        [Fact]
+        public void ToEntityList_TypesMapWithUnderlyingAndNullableType_PrefersTheExactType()
+        {
+            Dictionary<Type, Func<object, object>> typesMap = new()
+            {
+                [typeof(int)] = x => (int)x * 2,
+                [typeof(int?)] = x => (int)x * 3
+            };
+
+            NullableNumber entity = CreateNumberTable(21).ToEntityList<NullableNumber>(typesMap: typesMap).Single();
+
+            entity.Number.Should().Be(63);
+        }
+
+        [Fact]
+        public void ToEntityList_DBNullIntoNullablePropertyWithUnderlyingTypeConverter_DoesNotCallTheConverter()
+        {
+            Dictionary<Type, Func<object, object>> typesMap = new() { [typeof(int)] = _ => throw new InvalidOperationException() };
+
+            NullableNumber entity = CreateNumberTable(DBNull.Value).ToEntityList<NullableNumber>(typesMap: typesMap).Single();
+
+            entity.Number.Should().BeNull();
         }
 
         [Fact]
@@ -380,6 +480,72 @@ namespace Hector.Reflection.Tests
             result.Select(p => p.Name).Should().Equal(nameof(ClassWithIndexer.Name));
         }
 
+        public interface IGrandparent
+        {
+            int GrandparentProp { get; }
+        }
+
+        public interface IParent : IGrandparent
+        {
+            int ParentProp { get; }
+        }
+
+        public interface IChild : IParent
+        {
+            int ChildProp { get; }
+        }
+
+        public interface ILeft : IGrandparent
+        {
+            int LeftProp { get; }
+        }
+
+        public interface IDiamond : ILeft, IParent
+        {
+            int DiamondProp { get; }
+        }
+
+        public interface IRedeclaring : IParent
+        {
+            new int GrandparentProp { get; }
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ThreeLevelInterface_ReturnsBaseInterfacePropertiesFirst()
+        {
+            PropertyInfo[] result = typeof(IChild).GetHierarchicalOrderedPropertyList();
+
+            result.Select(x => x.Name).Should().Equal(
+                nameof(IChild.GrandparentProp), nameof(IChild.ParentProp), nameof(IChild.ChildProp));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_InterfaceReachedByTwoPaths_ReturnsItsPropertiesOnce()
+        {
+            PropertyInfo[] result = typeof(IDiamond).GetHierarchicalOrderedPropertyList();
+
+            result.Select(x => x.Name).Should().Equal(
+                nameof(IGrandparent.GrandparentProp), nameof(ILeft.LeftProp), nameof(IParent.ParentProp), nameof(IDiamond.DiamondProp));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_InterfaceWithExclusions_ExcludesInheritedProperties()
+        {
+            PropertyInfo[] result = typeof(IChild).GetHierarchicalOrderedPropertyList(["grandparentprop", nameof(IChild.ParentProp)]);
+
+            result.Select(x => x.Name).Should().Equal(nameof(IChild.ChildProp));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_RedeclaredInterfaceProperty_ReturnsOnlyTheMostDerivedOne()
+        {
+            PropertyInfo[] result = typeof(IRedeclaring).GetHierarchicalOrderedPropertyList();
+
+            result.Select(x => (x.DeclaringType, x.Name)).Should().Equal(
+                (typeof(IParent), nameof(IParent.ParentProp)),
+                (typeof(IRedeclaring), nameof(IRedeclaring.GrandparentProp)));
+        }
+
         [Fact]
         public void GetPropertyValues_ExcludedProperty_ReturnsOtherValuesInHierarchicalOrder()
         {
@@ -526,6 +692,33 @@ namespace Hector.Reflection.Tests
             typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.PlainProp))!.GetAttributeOfType<TagAttribute>().Should().BeNull();
 
         [Fact]
+        public void GetAttributeOfType_OverriddenPropertyWithInheritTrue_ReturnsBaseAttribute()
+        {
+            PropertyInfo property = typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!;
+
+            property.GetAttributeOfType<TagAttribute>(true).Should().NotBeNull().And.Subject.As<TagAttribute>().Value.Should().Be("base");
+            property.HasAttribute<TagAttribute>(true).Should().BeTrue();
+        }
+
+        [Fact]
+        public void GetAttributeOfType_OverriddenPropertyWithInheritFalse_ReturnsNull()
+        {
+            PropertyInfo property = typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!;
+
+            property.GetAttributeOfType<TagAttribute>(false).Should().BeNull();
+            property.HasAttribute<TagAttribute>(false).Should().BeFalse();
+        }
+
+        [Fact]
+        public void GetAttributeOfType_OverriddenPropertyWithNotInheritedAttribute_ReturnsNull()
+        {
+            PropertyInfo property = typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!;
+
+            property.GetAttributeOfType<NotInheritedAttribute>(true).Should().BeNull();
+            property.HasAttribute<NotInheritedAttribute>(true).Should().BeFalse();
+        }
+
+        [Fact]
         public void GetAttributeOfType_FieldInfo_ReturnsAttributeWithItsData()
         {
             FieldInfo field = typeof(TaggedMembersEntity).GetField(nameof(TaggedMembersEntity.TaggedField))!;
@@ -579,6 +772,32 @@ namespace Hector.Reflection.Tests
         public class StringValue
         {
             public string? Value { get; set; }
+        }
+
+        public enum Priority
+        {
+            Low,
+            High
+        }
+
+        public class ConversionTarget
+        {
+            public Priority Level { get; set; }
+            public Priority? OptionalLevel { get; set; }
+            public Guid Id { get; set; }
+            public Guid? OptionalId { get; set; }
+            public object? Payload { get; set; }
+        }
+
+        public class LevelValues
+        {
+            public int Level { get; set; }
+            public int OptionalLevel { get; set; }
+        }
+
+        public class DecimalValue
+        {
+            public decimal Value { get; set; }
         }
 
         public class DateValue
@@ -657,6 +876,17 @@ namespace Hector.Reflection.Tests
             Action act = () => source.CopyPropertyValues(null);
 
             act.Should().NotThrow();
+        }
+
+        [Fact]
+        public void CopyPropertyValues_DestinationTypedAsObject_CopiesValues()
+        {
+            Entity2 source = new() { Dosage = 3 };
+            object dest = new Entity3();
+
+            source.CopyPropertyValues(dest);
+
+            ((Entity3)dest).Dosage.Should().Be(3);
         }
 
         [Fact]
@@ -814,6 +1044,467 @@ namespace Hector.Reflection.Tests
             source.CopyPropertyValues(dest, FastMember.TypeAccessor.Create(typeof(Entity2)), FastMember.TypeAccessor.Create(typeof(Entity3)));
 
             dest.Should().BeEquivalentTo(new Entity3 { Dosage = 50, Drug = "Drug Z" });
+        }
+
+        [Theory]
+        [InlineData(typeof(int), 1)]
+        [InlineData(typeof(string), "High")]
+        public void ToEntityList_EnumProperties_ConvertsTheCell(Type columnType, object cell)
+        {
+            DataTable table = new();
+            table.Columns.Add("Level", columnType);
+            table.Columns.Add("OptionalLevel", columnType);
+            table.Rows.Add(cell, cell);
+
+            ConversionTarget entity = table.ToEntityList<ConversionTarget>().Single();
+
+            entity.Should().BeEquivalentTo(new ConversionTarget { Level = Priority.High, OptionalLevel = Priority.High });
+        }
+
+        [Fact]
+        public void ToEntityList_StringIntoGuidProperties_ConvertsTheCell()
+        {
+            Guid id = Guid.NewGuid();
+            DataTable table = new();
+            table.Columns.Add("Id", typeof(string));
+            table.Columns.Add("OptionalId", typeof(string));
+            table.Rows.Add(id.ToString(), id.ToString());
+
+            ConversionTarget entity = table.ToEntityList<ConversionTarget>().Single();
+
+            entity.Should().BeEquivalentTo(new ConversionTarget { Id = id, OptionalId = id });
+        }
+
+        [Fact]
+        public void ToEntityList_GuidIntoObjectProperty_SetsTheValue()
+        {
+            Guid id = Guid.NewGuid();
+            DataTable table = new();
+            table.Columns.Add("Payload", typeof(Guid));
+            table.Rows.Add(id);
+
+            ConversionTarget entity = table.ToEntityList<ConversionTarget>().Single();
+
+            entity.Payload.Should().Be(id);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_IntToEnum_ConvertsValue()
+        {
+            LevelValues source = new() { Level = 1, OptionalLevel = 1 };
+            ConversionTarget dest = new();
+
+            source.CopyPropertyValues(dest);
+
+            dest.Should().BeEquivalentTo(new ConversionTarget { Level = Priority.High, OptionalLevel = Priority.High });
+        }
+
+        private static void RunUnderItalianCulture(Action action)
+        {
+            CultureInfo previousCulture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = new CultureInfo("it-IT");
+
+            try
+            {
+                action();
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previousCulture;
+            }
+        }
+
+        [Fact]
+        public void CopyPropertyValues_StringToDecimalUnderItalianCulture_ParsesWithInvariantCulture()
+        {
+            StringValue source = new() { Value = "1.5" };
+            DecimalValue dest = new();
+
+            RunUnderItalianCulture(() => source.CopyPropertyValues(dest));
+
+            dest.Value.Should().Be(1.5m);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_DecimalToStringUnderItalianCulture_FormatsWithInvariantCulture()
+        {
+            DecimalValue source = new() { Value = 1.5m };
+            StringValue dest = new();
+
+            RunUnderItalianCulture(() => source.CopyPropertyValues(dest));
+
+            dest.Value.Should().Be("1.5");
+        }
+
+        [Fact]
+        public void CopyPropertyValues_StringToDateUnderItalianCulture_ParsesWithInvariantCulture()
+        {
+            StringValue source = new() { Value = "03/04/2026" };
+            DateValue dest = new();
+
+            RunUnderItalianCulture(() => source.CopyPropertyValues(dest));
+
+            dest.Value.Should().Be(new DateTime(2026, 3, 4));
+        }
+
+        [Fact]
+        public void CopyPropertyValues_DateToStringUnderItalianCulture_FormatsWithInvariantCulture()
+        {
+            DateValue source = new() { Value = new DateTime(2026, 3, 4) };
+            StringValue dest = new();
+
+            RunUnderItalianCulture(() => source.CopyPropertyValues(dest));
+
+            dest.Value.Should().Be("03/04/2026 00:00:00");
+        }
+
+        [Fact]
+        public void ToEntityList_StringToDecimalUnderItalianCulture_ParsesWithInvariantCulture()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(string));
+            table.Rows.Add("1.5");
+            DecimalValue[] result = [];
+
+            RunUnderItalianCulture(() => result = table.ToEntityList<DecimalValue>().ToArray());
+
+            result.Single().Value.Should().Be(1.5m);
+        }
+
+        [Fact]
+        public void ToEntityList_DecimalToStringUnderItalianCulture_FormatsWithInvariantCulture()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(decimal));
+            table.Rows.Add(1.5m);
+            StringValue[] result = [];
+
+            RunUnderItalianCulture(() => result = table.ToEntityList<StringValue>().ToArray());
+
+            result.Single().Value.Should().Be("1.5");
+        }
+
+        [Fact]
+        public void ToEntityList_StringToDateUnderItalianCulture_ParsesWithInvariantCulture()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(string));
+            table.Rows.Add("03/04/2026");
+            DateValue[] result = [];
+
+            RunUnderItalianCulture(() => result = table.ToEntityList<DateValue>().ToArray());
+
+            result.Single().Value.Should().Be(new DateTime(2026, 3, 4));
+        }
+
+        [Fact]
+        public void ToEntityList_DateToStringUnderItalianCulture_FormatsWithInvariantCulture()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(DateTime));
+            table.Rows.Add(new DateTime(2026, 3, 4));
+            StringValue[] result = [];
+
+            RunUnderItalianCulture(() => result = table.ToEntityList<StringValue>().ToArray());
+
+            result.Single().Value.Should().Be("03/04/2026 00:00:00");
+        }
+
+        [Fact]
+        public void CopyPropertyValues_StringToDecimalWithFormatProvider_ParsesWithThatProvider()
+        {
+            StringValue source = new() { Value = "1,5" };
+            DecimalValue dest = new();
+
+            source.CopyPropertyValues(dest, formatProvider: new CultureInfo("it-IT"));
+
+            dest.Value.Should().Be(1.5m);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_DecimalToStringWithFormatProvider_FormatsWithThatProvider()
+        {
+            DecimalValue source = new() { Value = 1.5m };
+            StringValue dest = new();
+
+            source.CopyPropertyValues(dest, formatProvider: new CultureInfo("it-IT"));
+
+            dest.Value.Should().Be("1,5");
+        }
+
+        [Fact]
+        public void ToEntityList_TableWithFormatProvider_ConvertsWithThatProvider()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(string));
+            table.Rows.Add("1,5");
+
+            DecimalValue[] result = table.ToEntityList<DecimalValue>(formatProvider: new CultureInfo("it-IT")).ToArray();
+
+            result.Single().Value.Should().Be(1.5m);
+        }
+
+        [Fact]
+        public void ToEntityList_RowsWithFormatProvider_ConvertsWithThatProvider()
+        {
+            DataTable table = new();
+            table.Columns.Add("Value", typeof(decimal));
+            table.Rows.Add(1.5m);
+
+            StringValue[] result = table.Rows.Cast<DataRow>().ToEntityList<StringValue>(formatProvider: new CultureInfo("it-IT")).ToArray();
+
+            result.Single().Value.Should().Be("1,5");
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_HiddenProperty_ReturnsMostDerivedDeclaration()
+        {
+            PropertyInfo[] properties = typeof(HidingEntity).GetHierarchicalOrderedPropertyList();
+
+            properties.Select(x => (x.Name, x.DeclaringType)).Should().Equal(
+                (nameof(HidingEntity.Other), typeof(HidingBaseEntity)),
+                (nameof(HidingEntity.X), typeof(HidingEntity)));
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_NamesDifferingInCase_ReturnsBoth()
+        {
+            PropertyInfo[] properties = typeof(CaseEntity).GetHierarchicalOrderedPropertyList();
+
+            properties.Select(x => x.Name).Should().Equal(nameof(CaseEntity.Code), nameof(CaseEntity.CODE));
+        }
+
+        [Fact]
+        public void GetPropertyValues_HiddenProperty_ReturnsMostDerivedValue()
+        {
+            HidingEntity e = new() { X = "derived", Other = "other" };
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues();
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?> { ["X"] = "derived", ["Other"] = "other" });
+        }
+
+        [Fact]
+        public void GetPropertyValues_NamesDifferingInCase_ReturnsBothValues()
+        {
+            CaseEntity e = new() { Code = "mixed", CODE = "upper" };
+
+            Dictionary<string, object?> propertyValues = e.GetPropertyValues();
+
+            propertyValues.Should().BeEquivalentTo(new Dictionary<string, object?> { ["Code"] = "mixed", ["CODE"] = "upper" });
+        }
+
+        [Fact]
+        public void CopyPropertyValues_HiddenProperty_CopiesMostDerivedDeclaration()
+        {
+            HidingEntity src = new() { X = "derived" };
+            ((HidingBaseEntity)src).X = 7;
+            HidingEntity dst = new();
+
+            src.CopyPropertyValues(dst);
+
+            dst.X.Should().Be("derived");
+            ((HidingBaseEntity)dst).X.Should().Be(0);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NamesDifferingInCase_CopiesEachExactName()
+        {
+            CaseEntity dst = new();
+
+            new CaseEntity { Code = "mixed", CODE = "upper" }.CopyPropertyValues(dst);
+
+            dst.Should().BeEquivalentTo(new CaseEntity { Code = "mixed", CODE = "upper" });
+        }
+
+        [Fact]
+        public void CopyPropertyValues_NoExactName_CopiesToFirstCaseInsensitiveMatch()
+        {
+            CaseEntity dst = new();
+            string firstMatch = typeof(CaseEntity).GetMemberList()[0].Name;
+
+            new LowerCaseEntity { code = "lower" }.CopyPropertyValues(dst);
+
+            dst.GetPropertyValues()
+                .Where(x => x.Value is not null)
+                .Should().ContainSingle()
+                .Which.Key.Should().Be(firstMatch);
+        }
+
+        [Fact]
+        public void CopyPropertyValues_SourceNamesDifferingInCase_ExactNameWins()
+        {
+            SingleCaseEntity dst = new();
+
+            new CaseEntity { Code = "mixed", CODE = "upper" }.CopyPropertyValues(dst);
+
+            dst.Code.Should().Be("mixed");
+        }
+
+        [Fact]
+        public void ToEntityList_HiddenProperty_SetsMostDerivedDeclaration()
+        {
+            DataTable table = new();
+            table.Columns.Add("X", typeof(string));
+            table.Rows.Add("derived");
+
+            HidingEntity entity = table.ToEntityList<HidingEntity>().Single();
+
+            entity.X.Should().Be("derived");
+            ((HidingBaseEntity)entity).X.Should().Be(0);
+        }
+
+        [Fact]
+        public void ToEntityList_NamesDifferingInCase_SetsEachExactName()
+        {
+            DataTable table = new();
+            table.Columns.Add("CODE", typeof(string));
+            table.Columns.Add("Code", typeof(string));
+            table.Rows.Add("upper", "mixed");
+
+            CaseEntity entity = table.ToEntityList<CaseEntity>().Single();
+
+            entity.Should().BeEquivalentTo(new CaseEntity { Code = "mixed", CODE = "upper" });
+        }
+
+        [Fact]
+        public void ToEntityList_NoExactName_SetsFirstCaseInsensitiveMatch()
+        {
+            DataTable table = new();
+            table.Columns.Add("code", typeof(string));
+            table.Rows.Add("lower");
+            string firstMatch = typeof(CaseEntity).GetMemberList()[0].Name;
+
+            CaseEntity entity = table.ToEntityList<CaseEntity>().Single();
+
+            entity.GetPropertyValues()
+                .Where(x => x.Value is not null)
+                .Should().ContainSingle()
+                .Which.Key.Should().Be(firstMatch);
+        }
+
+        [Fact]
+        public void ToEntityList_ColumnsDifferingInCase_ExactNameWins()
+        {
+            DataTable table = new();
+            table.Columns.Add("Code", typeof(string));
+            table.Columns.Add("code", typeof(string));
+            table.Rows.Add("mixed", "lower");
+
+            SingleCaseEntity entity = table.ToEntityList<SingleCaseEntity>(throwIfPropertyNotFound: true).Single();
+
+            entity.Code.Should().Be("mixed");
+        }
+
+        [Fact]
+        public void GetHierarchicalOrderedPropertyList_ResultModifiedByCaller_DoesNotAffectLaterCalls()
+        {
+            PropertyInfo[] first = typeof(HidingEntity).GetHierarchicalOrderedPropertyList();
+            Array.Clear(first);
+
+            typeof(HidingEntity).GetHierarchicalOrderedPropertyList().Should().NotContainNulls().And.HaveCount(2);
+        }
+
+        [Fact]
+        public void ToEntityList_RowsOfDifferentTables_MatchesColumnsOfEachTable()
+        {
+            DataTable codeTable = new();
+            codeTable.Columns.Add("Code", typeof(string));
+            codeTable.Rows.Add("first");
+            DataTable otherTable = new();
+            otherTable.Columns.Add("Ignored", typeof(string));
+            otherTable.Columns.Add("code", typeof(string));
+            otherTable.Rows.Add("ignored", "second");
+
+            var rows = codeTable.Rows.Cast<DataRow>().Concat(otherTable.Rows.Cast<DataRow>());
+
+            rows.ToEntityList<SingleCaseEntity>().Select(x => x.Code).Should().Equal("first", "second");
+        }
+
+        public class ComputedEntity
+        {
+            public string? Name { get; set; }
+            public string? Surname { get; set; }
+            public string FullName => $"{Name} {Surname}";
+        }
+
+        public class FieldEntity
+        {
+            public string? Name;
+        }
+
+        private static DataTable CreateComputedTable(string computedColumnName = "FullName")
+        {
+            DataTable table = new();
+            table.Columns.Add("Name", typeof(string));
+            table.Columns.Add("Surname", typeof(string));
+            table.Columns.Add(computedColumnName, typeof(string));
+            table.Rows.Add("Ada", "Lovelace", "ignored");
+            return table;
+        }
+
+        private static T MapSingleRow<T>(DataTable table, bool useList, bool throwIfPropertyNotFound = false, Dictionary<string, string>? propertyNamesMap = null)
+            where T : new() =>
+            useList
+                ? table.ToEntityList<T>(throwIfPropertyNotFound, propertyNamesMap: propertyNamesMap).Single()
+                : table.Rows[0].ToEntity<T>(throwIfPropertyNotFound, StringComparer.OrdinalIgnoreCase, null, propertyNamesMap);
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_ColumnMatchingGetOnlyProperty_IsIgnored(bool useList)
+        {
+            ComputedEntity entity = MapSingleRow<ComputedEntity>(CreateComputedTable(), useList);
+
+            entity.Should().BeEquivalentTo(new ComputedEntity { Name = "Ada", Surname = "Lovelace" });
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_GetOnlyPropertyWithThrowIfPropertyNotFound_ThrowsArgumentException(bool useList)
+        {
+            Action act = () => MapSingleRow<ComputedEntity>(CreateComputedTable(), useList, throwIfPropertyNotFound: true);
+
+            act.Should().ThrowExactly<ArgumentException>().WithMessage("*FullName*");
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_ColumnMappedToGetOnlyProperty_IsIgnored(bool useList)
+        {
+            Dictionary<string, string> propertyNamesMap = new() { ["Display"] = nameof(ComputedEntity.FullName) };
+
+            ComputedEntity entity = MapSingleRow<ComputedEntity>(CreateComputedTable("Display"), useList, propertyNamesMap: propertyNamesMap);
+
+            entity.Should().BeEquivalentTo(new ComputedEntity { Name = "Ada", Surname = "Lovelace" });
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_ColumnMappedToGetOnlyPropertyWithThrowIfPropertyNotFound_ThrowsArgumentException(bool useList)
+        {
+            Dictionary<string, string> propertyNamesMap = new() { ["Display"] = nameof(ComputedEntity.FullName) };
+
+            Action act = () => MapSingleRow<ComputedEntity>(CreateComputedTable("Display"), useList, throwIfPropertyNotFound: true, propertyNamesMap);
+
+            act.Should().ThrowExactly<ArgumentException>().WithMessage("*Display*");
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ToEntity_PublicField_IsWritten(bool useList)
+        {
+            DataTable table = new();
+            table.Columns.Add("Name", typeof(string));
+            table.Rows.Add("Ada");
+
+            FieldEntity entity = MapSingleRow<FieldEntity>(table, useList, throwIfPropertyNotFound: true);
+
+            entity.Name.Should().Be("Ada");
         }
     }
 }

@@ -25,10 +25,11 @@ namespace Hector.Excel
         /// resolved and checked, so excluding a property never changes the others.</param>
         public static ExcelColumn[] Resolve<T>(string[]? propertiesToExclude = null)
         {
-            Type type = typeof(T);
-            bool attributed = type.HasPropertyAttribute<ExcelFieldAttribute>();
+            PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList();
+            // Looked up on the list, since on an interface the attributed properties can all be inherited ones
+            bool attributed = properties.Any(p => p.IsDefined(typeof(ExcelFieldAttribute), false));
 
-            (PropertyInfo Property, ExcelFieldAttribute? Attribute)[] candidates = type.GetHierarchicalOrderedPropertyList()
+            (PropertyInfo Property, ExcelFieldAttribute? Attribute)[] candidates = properties
                 .Select(p => (p, Attribute: (ExcelFieldAttribute?)p.GetCustomAttribute<ExcelFieldAttribute>()))
                 .Where(x => !attributed || x.Attribute is not null)
                 .ToArray();
