@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 
 namespace Hector
 {
@@ -79,10 +80,10 @@ namespace Hector
             }
         }
 
-        public static T? ToEnum<T>(this string s, bool ignoreCase = false, T? failureValue = default)
-            where T : struct
+        public static T? ToEnum<T>(this string s, bool ignoreCase = false, T? failureValue = default, bool allowNumbers = false)
+            where T : struct, Enum
         {
-            if (!s.TryParseToEnum(out T result, ignoreCase))
+            if (!s.TryParseToEnum(out T result, ignoreCase, allowNumbers))
             {
                 return failureValue ?? null;
             }
@@ -91,7 +92,7 @@ namespace Hector
         }
 
         public static bool TryParseToEnum<T>(this string s, out T value, bool ignoreCase = false, bool allowNumbers = false)
-            where T : struct
+            where T : struct, Enum
         {
             bool parsed = s.TryParseToEnum(typeof(T), out object? result, ignoreCase, allowNumbers);
             value = parsed ? (T)result! : default;
@@ -108,14 +109,53 @@ namespace Hector
                 return false;
             }
 
-            // Enum.TryParse also accepts a number written as text, even one that matches no member
+            // Enum.TryParse also accepts a number written as text
             char first = s.TrimStart()[0];
             if (!allowNumbers && (char.IsAsciiDigit(first) || first is '-' or '+'))
             {
                 return false;
             }
 
-            return Enum.TryParse(enumType, s, ignoreCase, out value);
+            if (!Enum.TryParse(enumType, s, ignoreCase, out object? parsed))
+            {
+                return false;
+            }
+
+            // Enum.TryParse also accepts numbers that match no member, and combines comma-separated names of any enum
+            bool isMember = enumType.IsDefined(typeof(FlagsAttribute), false)
+                ? IsFlagsValue(enumType, parsed!)
+                : !s.Contains(',') && Enum.IsDefined(enumType, parsed!);
+
+            if (isMember)
+            {
+                value = parsed;
+            }
+
+            return isMember;
         }
+
+        private static bool IsFlagsValue(Type enumType, object value)
+        {
+            if (Enum.IsDefined(enumType, value))
+            {
+                return true;
+            }
+
+            ulong bits = ToBits(value);
+            ulong combined =
+                Enum.GetValues(enumType)
+                    .Cast<object>()
+                    .Select(ToBits)
+                    .Where(member => (member & bits) == member)
+                    .Aggregate(0UL, (result, member) => result | member);
+
+            return bits != 0 && combined == bits;
+        }
+
+        // the underlying type of an enum can be signed, and only ulong does not fit in a long
+        private static ulong ToBits(object value) =>
+            Convert.GetTypeCode(value) == TypeCode.UInt64
+                ? Convert.ToUInt64(value)
+                : unchecked((ulong)Convert.ToInt64(value));
     }
 }

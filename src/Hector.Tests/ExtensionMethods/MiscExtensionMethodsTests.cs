@@ -229,13 +229,100 @@ namespace Hector.Tests.ExtensionMethods
             s.ToEnum<DriveType>().Should().BeNull();
         }
 
-        [Theory]
-        [InlineData("6", DriveType.Ram)]
-        [InlineData("99", (DriveType)99)]
-        public void TryParseToEnum_NumberWithAllowNumbers_ReturnsValue(string s, DriveType expected)
+        [Fact]
+        public void TryParseToEnum_NumberOfAMemberWithAllowNumbers_ReturnsTrueAndValue()
         {
-            s.TryParseToEnum(out DriveType value, allowNumbers: true).Should().BeTrue();
+            "6".TryParseToEnum(out DriveType value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(DriveType.Ram);
+            "6".ToEnum<DriveType>(allowNumbers: true).Should().Be(DriveType.Ram);
+        }
+
+        [Theory]
+        [InlineData("99")]
+        [InlineData("-1")]
+        public void TryParseToEnum_NumberOfNoMemberWithAllowNumbers_ReturnsFalseAndDefault(string s)
+        {
+            s.TryParseToEnum(out DriveType value, allowNumbers: true).Should().BeFalse();
+            value.Should().Be(default(DriveType));
+            s.ToEnum<DriveType>(allowNumbers: true).Should().BeNull();
+            s.ToEnum<DriveType>(failureValue: DriveType.Fixed, allowNumbers: true).Should().Be(DriveType.Fixed);
+            s.TryParseToEnum(typeof(DriveType), out object? boxed, allowNumbers: true).Should().BeFalse();
+            boxed.Should().BeNull();
+        }
+
+        [Fact]
+        public void TryParseToEnum_CommaSeparatedNamesWithoutFlags_ReturnsFalseAndDefault()
+        {
+            "Monday, Tuesday".TryParseToEnum(out DayOfWeek value).Should().BeFalse();
+            value.Should().Be(default(DayOfWeek));
+            "Monday, Tuesday".ToEnum<DayOfWeek>().Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData("Read, Write", Permissions.Read | Permissions.Write)]
+        [InlineData("3", Permissions.Read | Permissions.Write)]
+        [InlineData("7", Permissions.Read | Permissions.Write | Permissions.Execute)]
+        public void TryParseToEnum_FlagsCombination_ReturnsTrueAndValue(string s, Permissions expected)
+        {
+            s.TryParseToEnum(out Permissions value, allowNumbers: true).Should().BeTrue();
             value.Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData("0")]
+        [InlineData("8")]
+        [InlineData("9")]
+        [InlineData("-1")]
+        public void TryParseToEnum_FlagsNumberThatCombinesNoMembers_ReturnsFalseAndDefault(string s)
+        {
+            s.TryParseToEnum(out Permissions value, allowNumbers: true).Should().BeFalse();
+            value.Should().Be(default(Permissions));
+        }
+
+        [Theory]
+        [InlineData("1")]
+        [InlineData("4")]
+        public void TryParseToEnum_FlagsBitsOfAMemberThatIsNotComplete_ReturnsFalse(string s)
+        {
+            s.TryParseToEnum(out CompositeFlags _, allowNumbers: true).Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryParseToEnum_FlagsOverlappingMembers_ReturnsTrueAndValue()
+        {
+            "7".TryParseToEnum(out CompositeFlags value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(CompositeFlags.Low | CompositeFlags.High);
+        }
+
+        [Theory]
+        [InlineData("-1", SignedFlags.Negative)]
+        [InlineData("0", SignedFlags.None)]
+        public void TryParseToEnum_FlagsMemberWithSignedOrZeroValue_ReturnsTrueAndValue(string s, SignedFlags expected)
+        {
+            s.TryParseToEnum(out SignedFlags value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(expected);
+        }
+
+        [Flags]
+        public enum Permissions
+        {
+            Read = 1,
+            Write = 2,
+            Execute = 4
+        }
+
+        [Flags]
+        public enum CompositeFlags
+        {
+            Low = 3,
+            High = 6
+        }
+
+        [Flags]
+        public enum SignedFlags : sbyte
+        {
+            Negative = -1,
+            None = 0
         }
 
         [Fact]
