@@ -304,6 +304,8 @@ namespace Hector.Threading.Caching
             return _entries.TryGetValue(key, out Entry? entry) && !IsExpired(entry, Now());
         }
 
+        /// <summary>Cancels the token of the running factories and releases every entry, without waiting for them.</summary>
+        /// <exception cref="AggregateException">A callback registered on that token threw; the cache has been released anyway.</exception>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -311,11 +313,17 @@ namespace Hector.Threading.Caching
                 return;
             }
 
-            _cancellationTokenSource.Cancel();
-            _sweepTimer?.Dispose();
-            _inFlight.Clear();
-            _entries.Clear();
-            _cancellationTokenSource.Dispose();
+            try
+            {
+                _cancellationTokenSource.Cancel();
+            }
+            finally
+            {
+                _sweepTimer?.Dispose();
+                _inFlight.Clear();
+                _entries.Clear();
+                _cancellationTokenSource.Dispose();
+            }
         }
 
         private async Task<TValue> RunFlightAsync(TKey key, Func<CancellationToken, ValueTask<TValue>> valueFactory, AsyncLazy<TValue> self)

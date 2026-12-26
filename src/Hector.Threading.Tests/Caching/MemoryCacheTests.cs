@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -35,6 +36,41 @@ namespace Hector.Threading.Tests.Caching
                 TimeProvider: clock));
 
         private static ValueTask<int> Immediate(int value) => new(value);
+
+        // A clock that records whether the timers it created have been disposed.
+        private sealed class TimerTrackingClock : TimeProvider
+        {
+            public bool TimerDisposed { get; private set; }
+
+            public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+                new TrackedTimer(base.CreateTimer(callback, state, dueTime, period), this);
+
+            private sealed class TrackedTimer(ITimer timer, TimerTrackingClock clock) : ITimer
+            {
+                public bool Change(TimeSpan dueTime, TimeSpan period) => timer.Change(dueTime, period);
+
+                public void Dispose()
+                {
+                    clock.TimerDisposed = true;
+                    timer.Dispose();
+                }
+
+                public ValueTask DisposeAsync()
+                {
+                    clock.TimerDisposed = true;
+                    return timer.DisposeAsync();
+                }
+            }
+        }
+
+        // Not inlined, so that only the cache keeps the value alive.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static WeakReference AddTrackedValue(MemoryCache<string, object> cache)
+        {
+            object value = new();
+            cache.TryAdd("k", value);
+            return new WeakReference(value);
+        }
 
         // A clock whose wall time can be corrected without any time elapsing.
         private sealed class CorrectableClock : TimeProvider
@@ -1425,6 +1461,35 @@ namespace Hector.Threading.Tests.Caching
 
             waiter.IsCompleted.Should().BeFalse();
             factory.Release();
+            await waiter;
+        }
+
+        [Fact]
+        public async Task Dispose_CancellationCallbackThrows_ReleasesTheEntriesAndTheSweepTimer()
+        {
+            TimerTrackingClock clock = new();
+            MemoryCache<string, object> cache = new(new MemoryCacheOptions(TimeToLive: TimeToLive, EvictionInterval: NoSweep, TimeProvider: clock));
+            WeakReference entryValue = AddTrackedValue(cache);
+            TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            async ValueTask<object> Create(CancellationToken token)
+            {
+                token.Register(() => throw new InvalidOperationException("boom"));
+                started.SetResult();
+                await release.Task;
+                return new object();
+            }
+
+            Task<object> waiter = cache.GetOrCreateAsync("running", Create).AsTask();
+            await started.Task;
+
+            Action act = cache.Dispose;
+
+            act.Should().Throw<AggregateException>();
+            GC.Collect();
+            entryValue.IsAlive.Should().BeFalse();
+            clock.TimerDisposed.Should().BeTrue();
+            release.SetResult();
             await waiter;
         }
 
