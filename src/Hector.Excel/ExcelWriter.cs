@@ -7,6 +7,7 @@ using SpreadCheetah.Worksheets;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -15,6 +16,14 @@ using System.Threading.Tasks;
 
 namespace Hector.Excel
 {
+    /// <summary>Writes rows into an xlsx workbook.</summary>
+    /// <remarks>
+    /// Excel keeps only 15 significant digits in a numeric cell. A <c>decimal</c>, <c>long</c> or <c>ulong</c> with more of
+    /// them is never written rounded: the write throws <see cref="InvalidOperationException"/>, unless
+    /// <see cref="ExcelWriterOptions.WriteLargeNumbersAsText"/> is set, in which case the value is written as text and
+    /// <see cref="ExcelReader"/> reads it back unchanged. This also applies to computed values such as <c>1m / 3m</c>: round
+    /// them before writing to keep them numeric. <c>float</c> and <c>double</c> values are not checked.
+    /// </remarks>
     public class ExcelWriter(ExcelWriterOptions options)
     {
         private readonly ExcelWriterOptions _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -418,8 +427,11 @@ namespace Hector.Excel
 
         // Declared-type formats are precomputed per column. A column declared as object gets none, so its
         // format comes from each value's runtime type, as it did before the precompute.
+        // A number written as text gets none either, so its column is measured on all its digits.
         private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value) =>
-            numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _typeFormatMap));
+            ExcelValueMapper.ExceedsNumericPrecision(value)
+                ? null
+                : numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _typeFormatMap));
 
         private Cell[] BuildRow(object?[] values, string[] columnNames, string?[] numberFormats, ExcelStyleRegistry styleRegistry, int rowNumber, ColumnWidthAccumulator? widthAccumulator)
         {
@@ -447,11 +459,24 @@ namespace Hector.Excel
                 else
                 {
                     StyleId? cellStyleId = styleRegistry.GetOrAdd(cellStyle, numberFormat, isHyperlink: false);
-                    cells[c] = ExcelValueMapper.ToCell(value, cellStyleId);
+                    cells[c] = ExcelValueMapper.ExceedsNumericPrecision(value)
+                        ? ToLargeNumberCell(value!, columnNames[c], rowNumber, cellStyleId)
+                        : ExcelValueMapper.ToCell(value, cellStyleId);
                 }
             }
 
             return cells;
+        }
+
+        private Cell ToLargeNumberCell(object value, string columnName, int rowNumber, StyleId? styleId)
+        {
+            if (!_options.WriteLargeNumbersAsText)
+            {
+                throw new InvalidOperationException(
+                    $"The number in column '{columnName}', row {rowNumber} has more than {ExcelValueMapper.MaxSignificantDigits} significant digits, which Excel cannot hold exactly. Round it, or set {nameof(ExcelWriterOptions.WriteLargeNumbersAsText)} to write it as text.");
+            }
+
+            return ExcelValueMapper.ToCell(Convert.ToString(value, CultureInfo.InvariantCulture), styleId);
         }
 
         private ColumnWidthAccumulator CreateAccumulator(ExcelRowSource source, ColumnWidthOptions columnWidthOptions)

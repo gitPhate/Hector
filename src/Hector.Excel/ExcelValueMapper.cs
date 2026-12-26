@@ -36,6 +36,34 @@ namespace Hector.Excel
             }
         }
 
+        // Excel's precision: a numeric cell keeps this many significant digits.
+        public const int MaxSignificantDigits = 15;
+
+        private const long FirstIntegerBeyondPrecision = 1_000_000_000_000_000;
+
+        public static bool ExceedsNumericPrecision(object? value) =>
+            value switch
+            {
+                decimal m => ExceedsNumericPrecision(m),
+                long l => ExceedsNumericPrecision((decimal)l),
+                ulong ul => ExceedsNumericPrecision((decimal)ul),
+                _ => false
+            };
+
+        private static bool ExceedsNumericPrecision(decimal value)
+        {
+            // The digits without sign and decimal point: the significant ones are what is left without the trailing zeros
+            int[] bits = decimal.GetBits(value);
+            decimal digits = new(bits[0], bits[1], bits[2], isNegative: false, scale: 0);
+
+            while (digits >= FirstIntegerBeyondPrecision && digits % 10 == 0)
+            {
+                digits /= 10;
+            }
+
+            return digits >= FirstIntegerBeyondPrecision;
+        }
+
         public static bool TryGetHyperlink(object? value, out Uri? uri)
         {
             if (value is string text

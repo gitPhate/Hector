@@ -398,13 +398,32 @@ namespace Hector.Excel
                     case ValueKind.Enum:
                         return Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
                     default:
-                        return cellValue.ConvertTo(propertyType, CultureInfo.InvariantCulture);
+                        return RestoreWholeNumber(cellValue).ConvertTo(propertyType, CultureInfo.InvariantCulture);
                 }
             }
             catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException or ExcelFormulaException)
             {
                 return _options.ConversionErrorHandler(new ExcelConversionError(property, reader.RowNumber, ordinal + 1, rawCellValue), ex);
             }
+        }
+
+        // A numeric cell is a double, and a whole one comes back as the long nearest to it: above 2^53 that can differ from
+        // the number that was written, e.g. 123456789012344992 for 123456789012345000. The 15 digit form (what a double to
+        // decimal conversion gives) replaces it only when it is the same double.
+        private static object RestoreWholeNumber(object cellValue)
+        {
+            const long MaxExactWholeNumber = 1L << 53;
+
+            if (cellValue is not long number || (number <= MaxExactWholeNumber && number >= -MaxExactWholeNumber))
+            {
+                return cellValue;
+            }
+
+            decimal rounded = (decimal)(double)number;
+
+            return rounded >= long.MinValue && rounded <= long.MaxValue && (double)rounded == number
+                ? (long)rounded
+                : cellValue;
         }
 
         // In the 1900 date system Excel counts a 29 February 1900 (serial 60) that never existed, so from 1 January to
