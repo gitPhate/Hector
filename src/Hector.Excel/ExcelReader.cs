@@ -152,17 +152,11 @@ namespace Hector.Excel
         {
             OpenSheet(reader, worksheet.SheetIndex, worksheet.SheetName);
 
-            // Without a header nothing is expected from a sheet that has no cell at all, such as the one written for an empty
-            // source. With one, the missing header is reported: it is usually the wrong file or sheet.
-            if (worksheet.HeaderMode == HeaderMode.NoHeader && reader.FieldCount == 0 && !HasAnyCell(reader))
-            {
-                yield break;
-            }
-
             ColumnReader[] columnReaders = BuildColumnReaders(BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode));
             bool uses1904Dates = _dateModeField.GetValue(reader)!.ToString() == "Mode1904";
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
             ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate(typeof(T));
+            bool hasCells = reader.FieldCount > 0;
 
             while (reader.Read())
             {
@@ -171,6 +165,7 @@ namespace Hector.Excel
                     continue;
                 }
 
+                hasCells = true;
                 T item = (T)typeConstructorDelegate();
 
                 foreach (ColumnReader column in columnReaders)
@@ -181,19 +176,13 @@ namespace Hector.Excel
 
                 yield return item;
             }
-        }
 
-        private static bool HasAnyCell(ExcelDataReader reader)
-        {
-            while (reader.Read())
+            // Without a header nothing is expected from a sheet that has no cell at all, such as the one written for an empty
+            // source. With one to skip, its absence is reported: it is usually the wrong file or sheet.
+            if (worksheet.HeaderMode == HeaderMode.SkipHeader && !hasCells)
             {
-                if (reader.RowFieldCount > 0)
-                {
-                    return true;
-                }
+                throw new NotSupportedException("The worksheet has no header row to skip: it has no cell at all");
             }
-
-            return false;
         }
 
         private static void OpenSheet(ExcelDataReader reader, int? requestedSheetIndex, string? sheetName)
@@ -227,7 +216,8 @@ namespace Hector.Excel
         }
 
         // The layout gives every column a name and a position (see ExcelFieldLayout). With a header the worksheet header
-        // must have each column's name at its position; without one (or when the header row is skipped) the layout is trusted.
+        // must have each column's name at its position; without one (or when the header row is skipped) the layout is trusted:
+        // FieldCount is then only the width of the first row, so a column beyond it is read as empty cells.
         private static Dictionary<int, PropertyInfo> BuildPropertyByOrdinalMap<T>(ExcelDataReader reader, HeaderMode headerMode)
         {
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>();
@@ -242,22 +232,19 @@ namespace Hector.Excel
 
                 // A get-only property is never read. In a class without [ExcelField] its column is not required, in one with
                 // [ExcelField] the attribute makes it part of the contract.
-                bool isRequired = column.Property.SetMethod?.IsPublic == true || (attributed && headerMode == HeaderMode.HasHeader);
+                bool isRequired = column.Property.SetMethod?.IsPublic == true || attributed;
 
-                if (isRequired)
+                if (headerMode == HeaderMode.HasHeader && isRequired)
                 {
                     if (position >= fieldCount)
                     {
                         throw new NotSupportedException($"Property '{column.Property.Name}'{(column.Order is ushort order ? $" (Order = {order})" : string.Empty)} has no worksheet column left to read: the worksheet has only {fieldCount} column(s)");
                     }
 
-                    if (headerMode == HeaderMode.HasHeader)
+                    string headerName = reader.GetName(position) ?? string.Empty;
+                    if (!string.Equals(headerName, column.ColumnName, StringComparison.OrdinalIgnoreCase))
                     {
-                        string headerName = reader.GetName(position) ?? string.Empty;
-                        if (!string.Equals(headerName, column.ColumnName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            throw new NotSupportedException($"Worksheet column {position + 1} should be '{column.ColumnName}' (property '{column.Property.Name}') but its header is '{headerName}'");
-                        }
+                        throw new NotSupportedException($"Worksheet column {position + 1} should be '{column.ColumnName}' (property '{column.Property.Name}') but its header is '{headerName}'");
                     }
                 }
 

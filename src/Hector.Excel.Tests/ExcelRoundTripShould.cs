@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 
@@ -89,6 +90,31 @@ public class ExcelRoundTripShould
 
         // Act and Assert
         (await RoundTripAsync(rows)).Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+    }
+
+    class TwoTextRow
+    {
+        public string? A { get; set; }
+        public string? B { get; set; }
+    }
+
+    [Theory]
+    [InlineData(HeaderMode.NoHeader, 0)]
+    [InlineData(HeaderMode.SkipHeader, 1)]
+    public async Task GetExcelWorksheetAsync_HeaderlessFileWithShortFirstRow_GivesBackWrittenValues(HeaderMode headerMode, int skippedRows)
+    {
+        // Arrange: the writer leaves the last cell of the first row out, since its value is null
+        TwoTextRow[] rows = [new() { A = "a", B = null }, new() { A = "b", B = "c" }];
+        using MemoryStream workbook = new();
+        ExcelWriter writer = new(new ExcelWriterOptions("REMIRA Italia SRL", "Excel report", CreateHeaderRow: false));
+        await writer.CreateExcelFileAsync("Report", rows, workbook);
+        workbook.Position = 0;
+
+        // Act
+        TwoTextRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<TwoTextRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = headerMode });
+
+        // Assert
+        readBack.Should().BeEquivalentTo(rows.Skip(skippedRows), options => options.WithStrictOrdering());
     }
 
     class AttributedRow
