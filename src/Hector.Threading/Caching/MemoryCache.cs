@@ -182,14 +182,6 @@ namespace Hector.Threading.Caching
 
             if (!_inFlight.TryGetValue(key, out AsyncLazy<TValue>? flight))
             {
-                // A flight that finished between the two lookups has promoted its value before leaving _inFlight.
-                if (TryGetValue(key, out cachedValue))
-                {
-                    return cachedValue!;
-                }
-
-                ThrowIfFull();
-
                 AsyncLazy<TValue> candidate = null!;
                 candidate = new AsyncLazy<TValue>(() => RunFlightAsync(key, valueFactory, candidate));
                 flight = _inFlight.GetOrAdd(key, candidate);
@@ -328,13 +320,22 @@ namespace Hector.Threading.Caching
 
         private async Task<TValue> RunFlightAsync(TKey key, Func<CancellationToken, ValueTask<TValue>> valueFactory, AsyncLazy<TValue> self)
         {
-            // The factory starts behind a yield: the caller that creates the flight never runs its synchronous part,
-            // and a synchronous throw lands in the task. Unlike Task.Yield, this yield does not return to the caller's
-            // SynchronizationContext, whose thread may be the one waiting for the value.
-            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-
             try
             {
+                // Another flight may have finished after the caller's lookups. It cached its value before leaving
+                // _inFlight, and this one could enter only afterwards, so a lookup made here cannot miss it.
+                if (TryGetValue(key, out TValue? cachedValue))
+                {
+                    return cachedValue!;
+                }
+
+                ThrowIfFull();
+
+                // The factory starts behind a yield: the caller that creates the flight never runs its synchronous part,
+                // and a synchronous throw lands in the task. Unlike Task.Yield, this yield does not return to the caller's
+                // SynchronizationContext, whose thread may be the one waiting for the value.
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+
                 TValue value;
                 try
                 {

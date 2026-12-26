@@ -218,6 +218,41 @@ namespace Hector.Threading.Tests.Caching
             factory.Calls.Should().Be(1);
         }
 
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public async Task GetOrCreateAsync_SecondCallArrivingDuringTheFirst_InvokesFactoryOnceAndSharesValue(int call)
+        {
+            Interleaving interleaving = new();
+            InterleavingKey key = new(interleaving);
+            using MemoryCache<InterleavingKey, int> cache = new(new MemoryCacheOptions(
+                TimeToLive: TimeToLive,
+                EvictionInterval: NoSweep,
+                TimeProvider: new InterleavingClock(interleaving)));
+            int calls = 0;
+            ValueTask<int> Create(CancellationToken _) => Immediate(Interlocked.Increment(ref calls));
+            Task<int>? second = null;
+
+            // The second call spins so that its thread only counts as blocked when the cache blocks it.
+            interleaving.Arm(call, () =>
+            {
+                second = cache.GetOrCreateAsync(key, Create).AsTask();
+                while (!second.IsCompleted)
+                {
+                    Thread.Yield();
+                }
+            });
+            int first = await cache.GetOrCreateAsync(key, Create);
+            interleaving.Join();
+
+            interleaving.Ran.Should().BeTrue();
+            calls.Should().Be(1);
+            first.Should().Be(1);
+            (await second!).Should().Be(1);
+        }
+
         [Fact]
         public async Task GetOrCreateAsync_ConcurrentCallsOnManyKeysWhileSweepRuns_InvokesFactoryOncePerKeyWithoutErrors()
         {
