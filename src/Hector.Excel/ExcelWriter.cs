@@ -428,8 +428,8 @@ namespace Hector.Excel
         // Declared-type formats are precomputed per column. A column declared as object gets none, so its
         // format comes from each value's runtime type, as it did before the precompute.
         // A number written as text gets none either, so its column is measured on all its digits.
-        private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value) =>
-            ExcelValueMapper.ExceedsNumericPrecision(value)
+        private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value, bool isLargeNumber) =>
+            isLargeNumber
                 ? null
                 : numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _numberFormatMap));
 
@@ -447,7 +447,8 @@ namespace Hector.Excel
                     ExcelValueMapper.EnsureCellTextFits(text, columnNames[c], rowNumber);
                 }
 
-                string? numberFormat = ResolveNumberFormat(numberFormats, c, value);
+                bool isLargeNumber = ExcelValueMapper.ExceedsNumericPrecision(value);
+                string? numberFormat = ResolveNumberFormat(numberFormats, c, value, isLargeNumber);
                 ExcelStyle? cellStyle = ResolveCellStyle(rowStyle, rowNumber, c, values);
                 widthAccumulator?.Observe(c, value, numberFormat, cellStyle?.Bold ?? false);
 
@@ -459,7 +460,7 @@ namespace Hector.Excel
                 else
                 {
                     StyleId? cellStyleId = styleRegistry.GetOrAdd(cellStyle, numberFormat, isHyperlink: false);
-                    cells[c] = ExcelValueMapper.ExceedsNumericPrecision(value)
+                    cells[c] = isLargeNumber
                         ? ToLargeNumberCell(value!, columnNames[c], rowNumber, cellStyleId)
                         : ExcelValueMapper.ToCell(value, cellStyleId);
                 }
@@ -532,7 +533,7 @@ namespace Hector.Excel
                 for (int c = 0; c < values.Length; ++c)
                 {
                     bool bold = ResolveCellStyle(rowStyle, rowNumber, c, values)?.Bold ?? false;
-                    accumulator.Observe(c, values[c], ResolveNumberFormat(source.NumberFormats, c, values[c]), bold);
+                    accumulator.Observe(c, values[c], ResolveNumberFormat(source.NumberFormats, c, values[c], ExcelValueMapper.ExceedsNumericPrecision(values[c])), bold);
                 }
             }
 
