@@ -91,6 +91,80 @@ namespace Hector.Threading.Tests.Caching
             }
         }
 
+        // Runs an action on another thread at the n-th call the cache makes into the clock or the key once armed,
+        // and resumes the caller when the action has finished or is blocked by the cache.
+        private sealed class Interleaving
+        {
+            private Action? _action;
+            private int _remaining;
+            private Thread? _thread;
+
+            public bool Ran => _thread is not null;
+
+            public void Arm(int call, Action action)
+            {
+                _remaining = call;
+                _action = action;
+            }
+
+            public void Step()
+            {
+                if (_action is null || --_remaining > 0)
+                {
+                    return;
+                }
+
+                Action action = _action;
+                _action = null;
+                _thread = new Thread(() => action());
+                _thread.Start();
+                SpinWait.SpinUntil(() => (_thread.ThreadState & (ThreadState.Stopped | ThreadState.WaitSleepJoin)) != 0);
+            }
+
+            public void Join() => _thread?.Join();
+        }
+
+        private sealed class InterleavingClock(Interleaving interleaving) : TimeProvider
+        {
+            public override DateTimeOffset GetUtcNow()
+            {
+                interleaving.Step();
+                return DateTimeOffset.UnixEpoch;
+            }
+        }
+
+        private sealed class InterleavingKey(Interleaving interleaving)
+        {
+            public override int GetHashCode()
+            {
+                interleaving.Step();
+                return 1;
+            }
+
+            public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        }
+
+        private static async Task<bool> IsCachedAfterInvalidationDuringCreationAsync(int call, Action<MemoryCache<InterleavingKey, int>, InterleavingKey> invalidate)
+        {
+            Interleaving interleaving = new();
+            InterleavingKey key = new(interleaving);
+            using MemoryCache<InterleavingKey, int> cache = new(new MemoryCacheOptions(
+                TimeToLive: TimeToLive,
+                EvictionInterval: NoSweep,
+                TimeProvider: new InterleavingClock(interleaving)));
+            ControlledFactory factory = new(1);
+            Task<int> waiter = cache.GetOrCreateAsync(key, factory.CreateAsync).AsTask();
+            await factory.Started;
+
+            interleaving.Arm(call, () => invalidate(cache, key));
+            factory.Release();
+            await waiter;
+            interleaving.Join();
+
+            interleaving.Ran.Should().BeTrue();
+            return cache.ContainsKey(key);
+        }
+
         #region GetOrCreateAsync
 
         [Fact]
@@ -482,6 +556,19 @@ namespace Hector.Threading.Tests.Caching
             cached.Should().Be(2);
         }
 
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        [InlineData(5)]
+        public async Task TryRemove_WhileTheCreatedValueIsBeingCached_ValueDoesNotStayCached(int call)
+        {
+            bool cached = await IsCachedAfterInvalidationDuringCreationAsync(call, (cache, key) => cache.TryRemove(key, out _));
+
+            cached.Should().BeFalse();
+        }
+
         #endregion
 
         #region TryUpdate
@@ -856,6 +943,19 @@ namespace Hector.Threading.Tests.Caching
             (await waiter).Should().Be(1);
             cache.Count.Should().Be(0);
             cache.TryGetValue("k", out _).Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        [InlineData(5)]
+        public async Task Clear_WhileTheCreatedValueIsBeingCached_ValueDoesNotStayCached(int call)
+        {
+            bool cached = await IsCachedAfterInvalidationDuringCreationAsync(call, (cache, _) => cache.Clear());
+
+            cached.Should().BeFalse();
         }
 
         #endregion

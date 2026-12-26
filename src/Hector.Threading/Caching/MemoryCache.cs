@@ -62,7 +62,8 @@ namespace Hector.Threading.Caching
 
         private readonly ConcurrentDictionary<TKey, Entry> _entries = [];
         private readonly ConcurrentDictionary<TKey, AsyncLazy<TValue>> _inFlight = [];
-        private readonly Lock _capacityLock = new();
+        // Makes capacity checks and insertions atomic, and the promotion of a flight atomic with TryRemove and Clear.
+        private readonly Lock _writeLock = new();
         private readonly CancellationTokenSource _cancellationTokenSource = new();
         private readonly CancellationToken _cancellationToken;
         private readonly TimeProvider _timeProvider;
@@ -229,12 +230,16 @@ namespace Hector.Threading.Caching
         {
             ThrowIfDisposed();
 
-            _inFlight.TryRemove(key, out _);
-
             value = default;
-            if (!_entries.TryRemove(key, out Entry? entry))
+            Entry? entry;
+            lock (_writeLock)
             {
-                return false;
+                _inFlight.TryRemove(key, out _);
+
+                if (!_entries.TryRemove(key, out entry))
+                {
+                    return false;
+                }
             }
 
             if (IsExpired(entry, Now()))
@@ -251,8 +256,11 @@ namespace Hector.Threading.Caching
         {
             ThrowIfDisposed();
 
-            _inFlight.Clear();
-            _entries.Clear();
+            lock (_writeLock)
+            {
+                _inFlight.Clear();
+                _entries.Clear();
+            }
         }
 
         /// <summary>Adds the value if the key is missing and has no running factory.</summary>
@@ -347,17 +355,21 @@ namespace Hector.Threading.Caching
 
         private void Promote(TKey key, TValue value, AsyncLazy<TValue> flight)
         {
-            // A detached flight (TryRemove, Clear, Dispose) never caches its value.
-            if (!_inFlight.TryGetValue(key, out AsyncLazy<TValue>? current) || !ReferenceEquals(current, flight))
+            lock (_writeLock)
             {
-                return;
-            }
+                long now = Now();
 
-            long now = Now();
-            TryInsert(key, new Entry(value, now, now, now));
+                // A detached flight (TryRemove, Clear, Dispose) never caches its value.
+                if (!_inFlight.TryGetValue(key, out AsyncLazy<TValue>? current) || !ReferenceEquals(current, flight))
+                {
+                    return;
+                }
+
+                TryInsert(key, new Entry(value, now, now, now));
+            }
         }
 
-        // Adds the entry unless the key already has a live one. Capacity is enforced here, under the capacity lock.
+        // Adds the entry unless the key already has a live one. Capacity is enforced here, under the write lock.
         private bool TryInsert(TKey key, Entry entry)
         {
             if (Capacity <= 0)
@@ -365,7 +377,7 @@ namespace Hector.Threading.Caching
                 return TryInsertCore(key, entry);
             }
 
-            lock (_capacityLock)
+            lock (_writeLock)
             {
                 return TryInsertCore(key, entry);
             }
@@ -445,7 +457,7 @@ namespace Hector.Threading.Caching
                 return;
             }
 
-            lock (_capacityLock)
+            lock (_writeLock)
             {
                 if (_entries.Count >= Capacity)
                 {
