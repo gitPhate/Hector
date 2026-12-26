@@ -79,6 +79,22 @@ namespace Hector.Tests.IO
         }
 
         [Fact]
+        public async Task RunAsync_ProcessReadingStdInToTheEnd_ReceivesOnlyTheCommands()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("sort.exe", stdInCmdList: ["b", "a"], timeoutInMs: 3000);
+
+            result.Output.Should().Be($"a{Environment.NewLine}b{Environment.NewLine}");
+        }
+
+        [Fact]
+        public async Task RunAsync_LastStdInCommandContainingExit_StillTerminates()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/q", stdInCmdList: ["echo exit code ok"], timeoutInMs: 3000);
+
+            result.Output.Should().Contain("exit code ok");
+        }
+
+        [Fact]
         public async Task RunAsync_StdInCommandsWithLargeOutput_DoesNotDeadlock()
         {
             // Both the input and the output are far larger than a pipe buffer

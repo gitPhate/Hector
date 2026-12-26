@@ -160,18 +160,13 @@ namespace Hector.IO
                 throw new NotSupportedException("The standard input stream can't be written");
             }
 
-            bool hasExitCmd = false;
-
             foreach (string cmd in commands)
             {
                 await standardInput.WriteLineAsync(cmd).ConfigureAwait(false);
-                hasExitCmd = cmd.ContainsIgnoreCase("exit");
             }
 
-            if (!hasExitCmd)
-            {
-                await standardInput.WriteLineAsync("exit").ConfigureAwait(false);
-            }
+            // The end of the input is what tells both shells and filters that there is nothing left to do
+            standardInput.Close();
         }
 
         public static bool DetectRunningProcess(string processName) => Process.GetProcessesByName(processName).Any(p => p.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
