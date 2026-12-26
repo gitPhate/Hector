@@ -21,8 +21,8 @@ namespace Hector.Excel
                 : null;
         }
 
-        // SpreadCheetah rejects hyperlink friendly names longer than this (the cell text is used as friendly name).
-        private const int MaxHyperlinkFriendlyNameLength = 255;
+        // SpreadCheetah rejects a hyperlink whose friendly name (the cell text) or percent-encoded URI is longer than this.
+        private const int MaxHyperlinkLength = 255;
 
         // Excel's hard limit on the text of a single cell; a longer cell makes the file unreadable.
         public const int MaxCellTextLength = 32767;
@@ -39,10 +39,13 @@ namespace Hector.Excel
         public static bool TryGetHyperlink(object? value, out Uri? uri)
         {
             if (value is string text
-                && text.Length <= MaxHyperlinkFriendlyNameLength
+                && text.Length <= MaxHyperlinkLength
                 && (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 && Uri.TryCreate(text, UriKind.Absolute, out Uri? parsed)
-                && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+                && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps)
+                // SpreadCheetah throws on these while the rows are being written, aborting the whole workbook.
+                && parsed.IsWellFormedOriginalString()
+                && parsed.AbsoluteUri.Length <= MaxHyperlinkLength)
             {
                 uri = parsed;
                 return true;

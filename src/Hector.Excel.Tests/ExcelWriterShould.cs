@@ -393,6 +393,60 @@ namespace Hector.Excel.Tests
             }
         }
 
+        [Theory]
+        [InlineData("https://example.com/my file.pdf")]
+        [InlineData("https://example.com/\"quoted\"")]
+        [InlineData("https://example.com/a|b")]
+        [InlineData("https://example.com/{a")]
+        [InlineData("https://example.com/a}")]
+        [InlineData("https://example.com/a\\b")]
+        [InlineData("https://example.com/100%")]
+        public async Task CreateExcelFileAsync_MalformedUrl_WritesPlainText(string url)
+        {
+            // Arrange
+            LinkRow[] rows = [new() { Link = url }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.FormulaA1.Should().BeEmpty();
+            cell.GetText().Should().Be(url);
+        }
+
+        // Each "à" takes one character in the cell and six once percent-encoded.
+        [Theory]
+        [InlineData(4, true)]
+        [InlineData(5, false)]
+        public async Task CreateExcelFileAsync_UrlOverHyperlinkLimitOnceEncoded_WritesPlainText(int asciiLength, bool expectHyperlink)
+        {
+            // Arrange
+            string url = "https://www.remira.com/" + new string('à', 38) + new string('a', asciiLength);
+            LinkRow[] rows = [new() { Link = url }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.GetFormattedString().Should().Be(url);
+            if (expectHyperlink)
+            {
+                cell.FormulaA1.Should().StartWith("HYPERLINK(\"https://www.remira.com/%C3%A0");
+            }
+            else
+            {
+                cell.FormulaA1.Should().BeEmpty();
+            }
+        }
+
         const int MaxDistinctStyles = 4_000;
 
         [Fact]
