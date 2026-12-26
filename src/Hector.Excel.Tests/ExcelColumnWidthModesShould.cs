@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Excel;
+using static Hector.Excel.Tests.Fixtures.Workbooks;
 
 namespace Hector.Excel.Tests
 {
@@ -532,8 +533,6 @@ namespace Hector.Excel.Tests
         }
 
         // ---------------------------------------------------------- Helpers
-
-        static XLWorkbook Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
 
         // ClosedXML reports a column width minus the 0.7106 padding Excel adds in the file; the writer asserts on the file value.
         const double XmlWidthPadding = 0.710625;

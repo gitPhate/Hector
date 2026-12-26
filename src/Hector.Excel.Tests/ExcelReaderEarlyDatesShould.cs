@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
+using static Hector.Excel.Tests.Fixtures.Workbooks;
 
 namespace Hector.Excel.Tests;
 
@@ -78,7 +79,7 @@ public class ExcelReaderEarlyDatesShould
         EarlyDateRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<EarlyDateRow>(workbook);
 
         // Assert
-        using XLWorkbook package = new(new MemoryStream(workbook.ToArray()));
+        using XLWorkbook package = Reopen(workbook);
         package.Worksheet(1).Cell(2, 2).IsEmpty().Should().BeTrue();
         package.Worksheet(1).Cell(2, 4).IsEmpty().Should().BeTrue();
         readBack.Should().BeEquivalentTo(rows);
@@ -102,7 +103,7 @@ public class ExcelReaderEarlyDatesShould
         MomentRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<MomentRow>(workbook);
 
         // Assert
-        using XLWorkbook package = new(new MemoryStream(workbook.ToArray()));
+        using XLWorkbook package = Reopen(workbook);
         package.Worksheet(1).Cell(2, 1).GetText().Should().Be(expectedText);
         readBack.Should().BeEquivalentTo(rows);
     }
@@ -120,7 +121,7 @@ public class ExcelReaderEarlyDatesShould
         DayRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<DayRow>(workbook);
 
         // Assert
-        using XLWorkbook package = new(new MemoryStream(workbook.ToArray()));
+        using XLWorkbook package = Reopen(workbook);
         package.Worksheet(1).Cell(2, 1).GetText().Should().Be("1850-01-01");
         readBack.Should().BeEquivalentTo(rows);
     }

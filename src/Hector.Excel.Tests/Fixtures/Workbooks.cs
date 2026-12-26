@@ -18,6 +18,9 @@ static class Workbooks
             }
         });
 
+    /// <summary>Opens a copy of what was written, leaving <paramref name="written"/> as it is.</summary>
+    public static XLWorkbook Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
+
     public static MemoryStream Build(Action<XLWorkbook> fill)
     {
         MemoryStream stream = new();

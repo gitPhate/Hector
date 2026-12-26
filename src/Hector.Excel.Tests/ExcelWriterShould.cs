@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Excel;
+using static Hector.Excel.Tests.Fixtures.Workbooks;
 
 namespace Hector.Excel.Tests
 {
@@ -29,8 +30,6 @@ namespace Hector.Excel.Tests
                 yield return row;
             }
         }
-
-        static XLWorkbook Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
 
         static int Argb(string hex) => ExcelColor.FromHex(hex).ToArgb();
 
