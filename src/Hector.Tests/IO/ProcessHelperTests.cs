@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Hector.IO;
@@ -74,6 +75,33 @@ namespace Hector.Tests.IO
 
             await act.Should().ThrowAsync<TimeoutException>();
 
+            ProcessHelper.DetectRunningProcess(name).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task RunAsync_StdInCommandsWithLargeOutput_DoesNotDeadlock()
+        {
+            // Both the input and the output are far larger than a pipe buffer
+            string[] commands = Enumerable.Range(0, 2000).Select(i => $"echo {i} {new string('x', 200)}").ToArray();
+
+            ProcessResult result = await Task
+                .Run(() => ProcessHelper.RunAsync("cmd.exe", "/q", stdInCmdList: commands, timeoutInMs: 10_000))
+                .WaitAsync(TimeSpan.FromSeconds(20));
+
+            result.Output.Should().Contain("1999 xxx");
+        }
+
+        [Fact]
+        public async Task RunAsync_ProcessNotReadingStdIn_ThrowsTimeoutExceptionAndKillsTheProcess()
+        {
+            string name = CopyPingAs();
+            string[] commands = Enumerable.Repeat(new string('x', 1000), 1000).ToArray();
+
+            Func<Task> act = () => Task
+                .Run(() => ProcessHelper.RunAsync(Path.Combine(_tempDir, name + ".exe"), "-n 60 127.0.0.1", stdInCmdList: commands, timeoutInMs: 300))
+                .WaitAsync(TimeSpan.FromSeconds(20));
+
+            (await act.Should().ThrowAsync<TimeoutException>()).WithMessage("The process timed out and was killed*");
             ProcessHelper.DetectRunningProcess(name).Should().BeFalse();
         }
 

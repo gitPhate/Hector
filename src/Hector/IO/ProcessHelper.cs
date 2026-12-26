@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -101,27 +102,7 @@ namespace Hector.IO
 
             process.Start();
 
-            if (hasStdInCommands)
-            {
-                if (!process.StandardInput.BaseStream.CanWrite)
-                {
-                    throw new NotSupportedException("The standard input stream can't be written");
-                }
-
-                bool hasExitCmd = false;
-
-                foreach (string cmd in stdInCmdList!)
-                {
-                    await process.StandardInput.WriteLineAsync(cmd).ConfigureAwait(false);
-                    hasExitCmd = cmd.ContainsIgnoreCase("exit");
-                }
-
-                if (!hasExitCmd)
-                {
-                    await process.StandardInput.WriteLineAsync("exit").ConfigureAwait(false);
-                }
-            }
-
+            // Read before writing to stdin: a child blocked on a full output pipe stops accepting input
             if (startInfo.RedirectStandardOutput)
             {
                 process.BeginOutputReadLine();
@@ -135,6 +116,17 @@ namespace Hector.IO
             using CancellationTokenSource cts = new(timeoutInMs ?? 300000);
             try
             {
+                if (hasStdInCommands)
+                {
+                    Task writeTask = WriteStdInCommandsAsync(process.StandardInput, stdInCmdList!);
+
+                    // A blocked pipe write cannot be cancelled, so on timeout it is abandoned and fails once the process is killed.
+                    // Its exception is observed here to keep it away from TaskScheduler.UnobservedTaskException
+                    _ = writeTask.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
+                    await writeTask.WaitAsync(cts.Token).ConfigureAwait(false);
+                }
+
                 await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -159,6 +151,27 @@ namespace Hector.IO
             }
 
             return new ProcessResult(outputBuilder.ToString(), errorMsg, process.ExitCode);
+        }
+
+        private static async Task WriteStdInCommandsAsync(StreamWriter standardInput, string[] commands)
+        {
+            if (!standardInput.BaseStream.CanWrite)
+            {
+                throw new NotSupportedException("The standard input stream can't be written");
+            }
+
+            bool hasExitCmd = false;
+
+            foreach (string cmd in commands)
+            {
+                await standardInput.WriteLineAsync(cmd).ConfigureAwait(false);
+                hasExitCmd = cmd.ContainsIgnoreCase("exit");
+            }
+
+            if (!hasExitCmd)
+            {
+                await standardInput.WriteLineAsync("exit").ConfigureAwait(false);
+            }
         }
 
         public static bool DetectRunningProcess(string processName) => Process.GetProcessesByName(processName).Any(p => p.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
