@@ -93,6 +93,16 @@ namespace Hector.Tests.Compression
         }
 
         [Fact]
+        public void CompressString_MatchSplittingMultiByteCharacter_RoundTripsWithDefaultEncoding()
+        {
+            const string input = "xàààààààààèèèèèèèèèèàààààààààà fine";
+
+            string compressed = LZ77Helper.CompressString(input);
+
+            LZ77Helper.DecompressStrings(compressed).Should().Be(input);
+        }
+
+        [Fact]
         public void CompressString_CustomEncoding_RoundTripsWithSameEncoding()
         {
             const string input = "àèìòù àèìòù àèìòù àèìòù";
