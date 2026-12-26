@@ -87,9 +87,11 @@ namespace Hector.Compression
                     {
                         int realMatchLength = matchLength - 1;
 
-                        if (foundMatch && (realMatchLength > bestMatchLength))
+                        int matchDistance = pos - searchStart - realMatchLength;
+
+                        if (foundMatch && (realMatchLength > bestMatchLength) && IsEncodableDistance(matchDistance))
                         {
-                            bestMatchDistance = pos - searchStart - realMatchLength;
+                            bestMatchDistance = matchDistance;
                             bestMatchLength = realMatchLength;
                         }
 
@@ -139,6 +141,12 @@ namespace Hector.Compression
 
             return compressed.ToArray();
         }
+
+        // A distance must fit the two bytes of a reference, and its first byte must differ from the
+        // reference prefix, otherwise Decompress reads the reference as an escaped prefix
+        private static bool IsEncodableDistance(int distance) =>
+            distance < _maxStringDistance
+            && (distance / _referenceIntBase) + _referenceIntFloorCode != _referencePrefix;
 
         private byte[] Decompress(byte[] data)
         {

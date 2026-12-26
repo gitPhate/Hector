@@ -65,6 +65,33 @@ namespace Hector.Tests.Compression
             act.Should().Throw<NotSupportedException>();
         }
 
+        [Theory]
+        [InlineData(6143, true)]
+        [InlineData(6144, false)]
+        [InlineData(6239, false)]
+        [InlineData(6240, true)]
+        [InlineData(9214, true)]
+        [InlineData(9215, false)]
+        public void CompressBytes_MatchAtDistance_RoundTripsAndOnlyReferencesEncodableDistances(int distance, bool isEncodable)
+        {
+            // Bytes above 127 never collide with "HELLO" or the reference prefix, and practically never repeat
+            Random random = new(42);
+            byte[] filler = new byte[distance];
+
+            for (int i = 0; i < filler.Length; i++)
+            {
+                filler[i] = (byte)random.Next(128, 256);
+            }
+
+            byte[] data = [.. "HELLO"u8, .. filler, .. "HELLO"u8, .. "0123456789"u8];
+
+            byte[] compressed = LZ77Helper.CompressBytes(data);
+
+            // A reference takes 4 bytes in place of the 5 of the second "HELLO"
+            compressed.Length.Should().Be(isEncodable ? data.Length - 1 : data.Length);
+            LZ77Helper.DecompressBytes(compressed).Should().Equal(data);
+        }
+
         [Fact]
         public void CompressString_CustomEncoding_RoundTripsWithSameEncoding()
         {
