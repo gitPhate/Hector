@@ -171,7 +171,16 @@ namespace Hector.Excel
                 foreach (ColumnReader column in columnReaders)
                 {
                     object? value = ReadValue(reader, column, uses1904Dates);
-                    typeAccessor[item!, column.Property.Name] = value;
+
+                    // FastMember cannot assign a property that has no getter at all
+                    if (column.Property.CanRead)
+                    {
+                        typeAccessor[item!, column.Property.Name] = value;
+                    }
+                    else
+                    {
+                        column.Property.SetValue(item, value);
+                    }
                 }
 
                 yield return item;

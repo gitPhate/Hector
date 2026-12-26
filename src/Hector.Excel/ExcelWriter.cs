@@ -352,6 +352,13 @@ namespace Hector.Excel
         {
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>(propertiesToExclude);
             PropertyInfo[] properties = columns.Select(c => c.Property).ToArray();
+
+            PropertyInfo? unreadable = properties.FirstOrDefault(p => p.GetMethod?.IsPublic != true);
+            if (unreadable is not null)
+            {
+                throw new NotSupportedException($"Property '{unreadable.Name}' has no public getter, so it cannot be written: leave it out with {nameof(propertiesToExclude)}");
+            }
+
             string[] columnNames = columns.Select(c => c.ColumnName).ToArray();
             TypeAccessor accessor = TypeAccessor.Create(typeof(T));
 

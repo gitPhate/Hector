@@ -454,6 +454,22 @@ namespace Hector.Excel.Tests
         }
 
         [Fact]
+        public async Task GetExcelWorksheetAsync_PropertyWithoutPublicGetter_IsStillAssigned()
+        {
+            // Arrange
+            using MemoryStream privateGetterSheet = Sheet(["Visible", "Secret"], [1, 2]);
+            using MemoryStream setOnlySheet = Sheet(["Visible", "Secret"], [3, 4]);
+
+            // Act
+            PrivateGetterRow[] privateGetter = await Read<PrivateGetterRow>(privateGetterSheet, HeaderMode.HasHeader);
+            SetOnlyRow[] setOnly = await Read<SetOnlyRow>(setOnlySheet, HeaderMode.HasHeader);
+
+            // Assert
+            privateGetter.Should().ContainSingle().Which.ReadSecret().Should().Be(2);
+            setOnly.Should().ContainSingle().Which.ReadSecret().Should().Be(4);
+        }
+
+        [Fact]
         public async Task GetExcelWorksheetAsync_SkipHeader_DropsFirstRowEvenWhenData()
         {
             // Arrange: a headerless sheet, the caller chose SkipHeader anyway

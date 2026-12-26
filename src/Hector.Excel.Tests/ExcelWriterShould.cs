@@ -102,6 +102,58 @@ namespace Hector.Excel.Tests
         }
 
         [Fact]
+        public async Task CreateExcelFileAsync_PrivateGetter_ThrowsNamingThePropertyBeforeWriting()
+        {
+            // Arrange
+            PrivateGetterRow[] rows = [new() { Visible = 1, Secret = 2 }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            await writing.Should().ThrowAsync<NotSupportedException>().WithMessage("*'Secret'*public getter*");
+            output.Length.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_SetOnlyProperty_ThrowsNamingThePropertyBeforeWriting()
+        {
+            // Arrange
+            SetOnlyRow[] rows = [new() { Visible = 1, Secret = 2 }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            await writing.Should().ThrowAsync<NotSupportedException>().WithMessage("*'Secret'*public getter*");
+            output.Length.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_ExcludedPropertyWithoutPublicGetter_WritesTheOthers()
+        {
+            // Arrange
+            SetOnlyRow[] rows = [new() { Visible = 1, Secret = 2 }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output, propertiesToExclude: [nameof(SetOnlyRow.Secret)]);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(1, 1).GetText().Should().Be("Visible");
+            sheet.Cell(2, 1).GetValue<int>().Should().Be(1);
+            sheet.LastColumnUsed()!.ColumnNumber().Should().Be(1);
+        }
+
+        [Fact]
         public async Task CreateExcelFileAsync_DuplicateOrder_Throws()
         {
             // Arrange

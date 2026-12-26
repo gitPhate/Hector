@@ -29,7 +29,7 @@ namespace Hector.Excel
             bool attributed = type.HasPropertyAttribute<ExcelFieldAttribute>();
 
             (PropertyInfo Property, ExcelFieldAttribute? Attribute)[] candidates = type.GetHierarchicalOrderedPropertyList()
-                .Select(p => (p, Attribute: (ExcelFieldAttribute?)p.GetCustomAttribute<ExcelFieldAttribute>()))
+                .Select(p => (p, Attribute: p.GetCustomAttribute<ExcelFieldAttribute>()))
                 .Where(x => !attributed || x.Attribute is not null)
                 .ToArray();
 
