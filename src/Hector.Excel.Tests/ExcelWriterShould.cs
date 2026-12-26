@@ -1198,6 +1198,32 @@ namespace Hector.Excel.Tests
             package.Worksheet(1).Cell(2, 2).IsEmpty().Should().BeTrue();
         }
 
+        [Theory]
+        [InlineData(AutoFitMode.None)]
+        [InlineData(AutoFitMode.Sample)]
+        [InlineData(AutoFitMode.Exact)]
+        public async Task CreateExcelFileAsync_DataTableDeletedRow_WritesRemainingRows(AutoFitMode mode)
+        {
+            // Arrange: the first row is deleted but not yet accepted, so it is still in Rows
+            DataTable table = new();
+            table.Columns.Add("Name", typeof(string));
+            table.Rows.Add("Anna");
+            table.Rows.Add("Bruno");
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+            ExcelWriterOptions options = _options with { ColumnWidths = new ColumnWidthOptions(Mode: mode) };
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(options).CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(2);
+            sheet.Cell(2, 1).GetText().Should().Be("Bruno");
+        }
+
         [Fact]
         public async Task CreateExcelFileAsync_ColumnNameOverExcelLimit_Throws()
         {
