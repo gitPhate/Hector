@@ -23,6 +23,7 @@ namespace Hector.Excel
     /// <see cref="ExcelWriterOptions.WriteLargeNumbersAsText"/> is set, in which case the value is written as text and
     /// <see cref="ExcelReader"/> reads it back unchanged. This also applies to computed values such as <c>1m / 3m</c>: round
     /// them before writing to keep them numeric. <c>float</c> and <c>double</c> values are not checked.
+    /// <para>A write that throws may leave the destination stream partly written: discard what it holds.</para>
     /// </remarks>
     public class ExcelWriter(ExcelWriterOptions options)
     {
