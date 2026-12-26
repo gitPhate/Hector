@@ -36,6 +36,14 @@ namespace Hector.Threading.Tests.Caching
 
         private static ValueTask<int> Immediate(int value) => new(value);
 
+        // A context whose thread is busy: posted callbacks never run.
+        private sealed class StalledSynchronizationContext : SynchronizationContext
+        {
+            public override void Post(SendOrPostCallback d, object? state)
+            {
+            }
+        }
+
         private static async Task<Exception?> CatchAsync(Task task)
         {
             try
@@ -380,6 +388,36 @@ namespace Hector.Threading.Tests.Caching
             unblock.Set();
             (await first).Should().Be(3);
             (await second).Should().Be(3);
+        }
+
+        [Fact]
+        public async Task GetOrCreateAsync_CallerOnStalledSynchronizationContext_RunsFactoryOutsideItAndCompletes()
+        {
+            using MemoryCache<string, int> cache = NewCache(new FakeTimeProvider());
+            StalledSynchronizationContext context = new();
+            SynchronizationContext? factoryContext = context;
+            SynchronizationContext? previous = SynchronizationContext.Current;
+            Task<int> call;
+
+            SynchronizationContext.SetSynchronizationContext(context);
+            try
+            {
+                call = cache.GetOrCreateAsync("k", _ =>
+                {
+                    factoryContext = SynchronizationContext.Current;
+                    return Immediate(1);
+                }).AsTask();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            // The timeout only guards against a hang when the factory is queued on the stalled context.
+            int value = await call.WaitAsync(TimeSpan.FromSeconds(10));
+
+            value.Should().Be(1);
+            factoryContext.Should().NotBeSameAs(context);
         }
 
         [Fact]

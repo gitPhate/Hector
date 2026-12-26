@@ -41,6 +41,7 @@ namespace Hector.Threading.Caching
     /// <summary>
     /// In-memory cache whose main feature is <see cref="GetOrCreateAsync"/>: the value is created on the fly
     /// when the key is missing, running the factory once per key even under concurrent calls.
+    /// The factory runs on the thread pool, not on the caller's <see cref="SynchronizationContext"/>.
     /// </summary>
     public sealed class MemoryCache<TKey, TValue> : IDisposable
         where TKey : notnull
@@ -324,8 +325,9 @@ namespace Hector.Threading.Caching
         private async Task<TValue> RunFlightAsync(TKey key, Func<CancellationToken, ValueTask<TValue>> valueFactory, AsyncLazy<TValue> self)
         {
             // The factory starts behind a yield: the caller that creates the flight never runs its synchronous part,
-            // and a synchronous throw lands in the task.
-            await Task.Yield();
+            // and a synchronous throw lands in the task. Unlike Task.Yield, this yield does not return to the caller's
+            // SynchronizationContext, whose thread may be the one waiting for the value.
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 
             try
             {
