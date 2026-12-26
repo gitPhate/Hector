@@ -30,6 +30,9 @@ namespace Hector.Excel
         private static readonly FieldInfo _dateModeField = typeof(ExcelDataReader).GetField("dateMode", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new MissingFieldException(nameof(ExcelDataReader), "dateMode");
 
+        // Parsed rather than compared by name on each read, so that a renamed member throws instead of reading as 1900.
+        private static readonly object _mode1904 = Enum.Parse(_dateModeField.FieldType, "Mode1904");
+
         // .xls files declare a Windows code page (usually 1252), which .NET only knows once this provider is registered.
         static ExcelReader() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -153,7 +156,7 @@ namespace Hector.Excel
             OpenSheet(reader, worksheet.SheetIndex, worksheet.SheetName);
 
             ColumnReader[] columnReaders = BuildColumnReaders(BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode));
-            bool uses1904Dates = _dateModeField.GetValue(reader)!.ToString() == "Mode1904";
+            bool uses1904Dates = _mode1904.Equals(_dateModeField.GetValue(reader));
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
             ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate<T>();
             bool hasCells = reader.FieldCount > 0;
