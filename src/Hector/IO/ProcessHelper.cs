@@ -20,8 +20,6 @@ namespace Hector.IO
 
     public class ProcessHelper
     {
-        private static readonly string[] _newLines = ["\n", "\r\n"];
-
         public static async Task<ProcessResult> RunAsync(string application, string? commandLine = null, string? workingDirectory = null, string[]? stdInCmdList = null, int? timeoutInMs = null)
         {
             ProcessStartInfo startInfo = new()
@@ -82,7 +80,8 @@ namespace Hector.IO
 
             void process_OutputDataReceived(object sender, DataReceivedEventArgs e)
             {
-                if (string.IsNullOrWhiteSpace(e.Data))
+                // A null line only marks the end of the stream
+                if (e.Data is null)
                 {
                     return;
                 }
@@ -92,7 +91,7 @@ namespace Hector.IO
 
             void process_ErrorDataReceived(object sender, DataReceivedEventArgs e)
             {
-                if (string.IsNullOrWhiteSpace(e.Data))
+                if (e.Data is null)
                 {
                     return;
                 }
@@ -143,15 +142,12 @@ namespace Hector.IO
                 throw new TimeoutException($"The process timed out and was killed: {startInfo.FileName} {startInfo.Arguments}");
             }
 
-            string errorMsg = errorBuilder.ToString();
-            if (!string.IsNullOrEmpty(errorMsg)
-                && _newLines.Contains(errorMsg.Substring(errorMsg.Length - 2, 2)))
-            {
-                errorMsg = errorMsg.Remove(errorMsg.Length - 2, 2);
-            }
-
-            return new ProcessResult(outputBuilder.ToString(), errorMsg, process.ExitCode);
+            return new ProcessResult(ToTextWithoutLastNewLine(outputBuilder), ToTextWithoutLastNewLine(errorBuilder), process.ExitCode);
         }
+
+        // Every line was appended with a newline, so exactly the last one is removed and trailing blank lines stay
+        private static string ToTextWithoutLastNewLine(StringBuilder builder) =>
+            builder.Length == 0 ? string.Empty : builder.ToString(0, builder.Length - Environment.NewLine.Length);
 
         private static async Task WriteStdInCommandsAsync(StreamWriter standardInput, string[] commands)
         {

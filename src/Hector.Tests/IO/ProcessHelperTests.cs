@@ -30,7 +30,7 @@ namespace Hector.Tests.IO
         {
             ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c echo lol");
 
-            result.Output.Should().Contain("lol");
+            result.Output.Should().Be("lol");
             result.Error.Should().BeEmpty();
         }
 
@@ -41,6 +41,38 @@ namespace Hector.Tests.IO
 
             result.Output.Should().BeEmpty();
             result.Error.Should().Be("oops");
+        }
+
+        [Fact]
+        public async Task RunAsync_BlankLinesOnStandardOutput_KeepsThem()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"echo.& echo a& echo.& echo.   & echo b\"");
+
+            result.Output.Should().Be(Lines("", "a", "", "   ", "b"));
+        }
+
+        [Fact]
+        public async Task RunAsync_BlankLinesOnStandardError_KeepsThem()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"(echo.& echo a& echo.& echo.   & echo b)>&2\"");
+
+            result.Error.Should().Be(Lines("", "a", "", "   ", "b"));
+        }
+
+        [Fact]
+        public async Task RunAsync_TrailingBlankLinesOnStandardOutput_KeepsThem()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"echo a& echo.& echo.\"");
+
+            result.Output.Should().Be(Lines("a", "", ""));
+        }
+
+        [Fact]
+        public async Task RunAsync_TrailingBlankLinesOnStandardError_KeepsThem()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"(echo a& echo.& echo.)>&2\"");
+
+            result.Error.Should().Be(Lines("a", "", ""));
         }
 
         [Fact]
@@ -83,7 +115,7 @@ namespace Hector.Tests.IO
         {
             ProcessResult result = await ProcessHelper.RunAsync("sort.exe", stdInCmdList: ["b", "a"], timeoutInMs: 3000);
 
-            result.Output.Should().Be($"a{Environment.NewLine}b{Environment.NewLine}");
+            result.Output.Should().Be(Lines("a", "b"));
         }
 
         [Fact]
@@ -198,6 +230,8 @@ namespace Hector.Tests.IO
             await WaitUntilAsync(() => !ProcessHelper.DetectRunningProcess(name));
             ProcessHelper.DetectRunningProcess(name).Should().BeFalse();
         }
+
+        private static string Lines(params string[] lines) => string.Join(Environment.NewLine, lines);
 
         private string CopyPingAs()
         {
