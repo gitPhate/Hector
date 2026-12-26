@@ -26,7 +26,7 @@ namespace Hector.Threading.Caching
     /// <param name="ThrowIfCapacityExceeded">When the cache is full, throw <see cref="InvalidOperationException"/> instead of evicting. Ignored when <paramref name="Capacity"/> is 0.</param>
     /// <param name="SlidingExpiration">Each read pushes the expiration forward.</param>
     /// <param name="EvictionPolicy">Which entry is evicted when the cache is full.</param>
-    /// <param name="TimeProvider">Clock used for timestamps and the sweep; <see cref="System.TimeProvider.System"/> when null.</param>
+    /// <param name="TimeProvider">Its monotonic clock (<see cref="System.TimeProvider.GetTimestamp"/>) drives expiration and eviction order, so wall clock changes have no effect; its timer drives the sweep. <see cref="System.TimeProvider.System"/> when null.</param>
     public record MemoryCacheOptions
     (
         int Capacity = 0,
@@ -517,10 +517,10 @@ namespace Hector.Threading.Caching
             }
 
             long reference = SlidingExpiration ? entry.LastAccess : entry.LastWritten;
-            return now - reference > TimeToLive.Ticks;
+            return _timeProvider.GetElapsedTime(reference, now) > TimeToLive;
         }
 
-        private long Now() => _timeProvider.GetUtcNow().UtcTicks;
+        private long Now() => _timeProvider.GetTimestamp();
 
         private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     }

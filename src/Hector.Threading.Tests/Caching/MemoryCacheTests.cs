@@ -18,7 +18,7 @@ namespace Hector.Threading.Tests.Caching
         private static readonly TimeSpan NoSweep = TimeSpan.FromDays(1);
 
         private static MemoryCache<string, int> NewCache(
-            FakeTimeProvider clock,
+            TimeProvider clock,
             int capacity = 0,
             bool throwIfCapacityExceeded = false,
             CacheEvictionPolicy policy = CacheEvictionPolicy.LeastRecentlyUsed,
@@ -35,6 +35,22 @@ namespace Hector.Threading.Tests.Caching
                 TimeProvider: clock));
 
         private static ValueTask<int> Immediate(int value) => new(value);
+
+        // A clock whose wall time can be corrected without any time elapsing.
+        private sealed class CorrectableClock : TimeProvider
+        {
+            private readonly FakeTimeProvider _elapsed = new();
+
+            public TimeSpan Correction { get; set; }
+
+            public override long TimestampFrequency => _elapsed.TimestampFrequency;
+
+            public void Advance(TimeSpan delta) => _elapsed.Advance(delta);
+
+            public override long GetTimestamp() => _elapsed.GetTimestamp();
+
+            public override DateTimeOffset GetUtcNow() => _elapsed.GetUtcNow() + Correction;
+        }
 
         // A context whose thread is busy: posted callbacks never run.
         private sealed class StalledSynchronizationContext : SynchronizationContext
@@ -134,10 +150,10 @@ namespace Hector.Threading.Tests.Caching
 
         private sealed class InterleavingClock(Interleaving interleaving) : TimeProvider
         {
-            public override DateTimeOffset GetUtcNow()
+            public override long GetTimestamp()
             {
                 interleaving.Step();
-                return DateTimeOffset.UnixEpoch;
+                return 0;
             }
         }
 
@@ -801,6 +817,43 @@ namespace Hector.Threading.Tests.Caching
             clock.Advance(TimeToLive + TimeSpan.FromSeconds(1));
 
             cache.TryGetValue("k", out _).Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(-1)]
+        public void TryGetValue_WallClockCorrected_DoesNotChangeWhenTheEntryExpires(int hours)
+        {
+            CorrectableClock clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock);
+            cache.TryAdd("k", 1);
+
+            clock.Correction = TimeSpan.FromHours(hours);
+            clock.Advance(TimeToLive - TimeSpan.FromSeconds(1));
+            bool liveBeforeTimeToLive = cache.ContainsKey("k");
+            clock.Advance(TimeSpan.FromSeconds(2));
+            bool liveAfterTimeToLive = cache.ContainsKey("k");
+
+            liveBeforeTimeToLive.Should().BeTrue();
+            liveAfterTimeToLive.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(CacheEvictionPolicy.LeastRecentlyUsed)]
+        [InlineData(CacheEvictionPolicy.OldestCreated)]
+        public void TryAdd_WallClockSetBackBetweenAdds_StillEvictsTheOldestEntry(CacheEvictionPolicy policy)
+        {
+            CorrectableClock clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 2, policy: policy);
+            cache.TryAdd("A", 1);
+            clock.Correction = TimeSpan.FromHours(-1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryAdd("B", 2);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+
+            cache.TryAdd("C", 3);
+
+            cache.Keys.Should().BeEquivalentTo(["B", "C"]);
         }
 
         [Fact]
