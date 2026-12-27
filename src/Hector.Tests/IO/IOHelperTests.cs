@@ -12,10 +12,21 @@ namespace Hector.Tests.IO
     {
         private readonly string _baseDirPath = Path.Combine(Path.GetTempPath(), "Hector.Tests", Guid.NewGuid().ToString("N"));
 
+        private readonly List<string> _links = [];
+
         public IOHelperTests() => Directory.CreateDirectory(_baseDirPath);
 
         public void Dispose()
         {
+            // In the test host the recursive delete is denied on a junction, so remove the links first.
+            foreach (string link in _links)
+            {
+                if (Directory.Exists(link))
+                {
+                    Directory.Delete(link);
+                }
+            }
+
             if (Directory.Exists(_baseDirPath))
             {
                 Directory.Delete(_baseDirPath, recursive: true);
@@ -155,8 +166,10 @@ namespace Hector.Tests.IO
         }
 
         // Junctions need no privileges on Windows, unlike symbolic links.
-        private static void CreateDirLink(string link, string target)
+        private void CreateDirLink(string link, string target)
         {
+            _links.Add(link);
+
             if (!OperatingSystem.IsWindows())
             {
                 Directory.CreateSymbolicLink(link, target);
@@ -179,9 +192,6 @@ namespace Hector.Tests.IO
 
             Directory.Exists(outside).Should().BeTrue();
             Directory.Exists(link).Should().BeTrue();
-
-            // In the test host the recursive delete of Dispose is denied on a junction, so remove it first.
-            Directory.Delete(link);
         }
 
         [Fact]
