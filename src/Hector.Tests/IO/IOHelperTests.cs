@@ -18,7 +18,7 @@ namespace Hector.Tests.IO
 
         public void Dispose()
         {
-            // In the test host the recursive delete is denied on a junction, so remove the links first.
+            // On Windows the recursive delete is denied on a nested junction, so remove the links first.
             foreach (string link in _links)
             {
                 if (Directory.Exists(link))
@@ -204,6 +204,19 @@ namespace Hector.Tests.IO
             IOHelper.DeleteFolders(_baseDirPath.CombinePaths("root"));
 
             Directory.Exists(link).Should().BeFalse();
+            Directory.Exists(outside).Should().BeTrue();
+        }
+
+        [Fact]
+        public void DeleteFolders_LinkInsideAFolderToDelete_DeletesTheFolderButNotTheTarget()
+        {
+            string outside = CreateDir("shared", "bin");
+            string folder = CreateDir("root", "project");
+            CreateDirLink(CreateDir("root", "project", "deps").CombinePaths("library"), _baseDirPath.CombinePaths("shared"));
+
+            IOHelper.DeleteFolders(_baseDirPath.CombinePaths("root"));
+
+            Directory.Exists(folder).Should().BeFalse();
             Directory.Exists(outside).Should().BeTrue();
         }
 

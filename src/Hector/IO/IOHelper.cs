@@ -74,12 +74,39 @@ namespace Hector.IO
                 bool matches = dirsToDelete is null || IsNamedIn(dir, dirsToDelete);
                 if (matches && !ContainsFolder(dir, namesToExclude))
                 {
-                    dir.Delete(true);
+                    DeleteFolder(dir);
                 }
                 else if (!IsLink(dir)) // Never entered: the target may be outside the path.
                 {
                     // A matching folder that has to stay still loses all its other subfolders.
                     DeleteSubfolders(dir, matches ? null : dirsToDelete, namesToExclude);
+                }
+            }
+        }
+
+        private static void DeleteFolder(DirectoryInfo dir)
+        {
+            // On Windows the recursive delete is denied on a nested junction, so the links go first.
+            DeleteLinksBelow(dir);
+            dir.Delete(true);
+        }
+
+        private static void DeleteLinksBelow(DirectoryInfo parent)
+        {
+            if (parent.Attributes.HasFlag(FileAttributes.ReparsePoint)) // Never entered: the target may be outside the path.
+            {
+                return;
+            }
+
+            foreach (DirectoryInfo dir in parent.GetDirectories())
+            {
+                if (IsLink(dir))
+                {
+                    dir.Delete();
+                }
+                else
+                {
+                    DeleteLinksBelow(dir);
                 }
             }
         }
