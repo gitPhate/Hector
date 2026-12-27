@@ -109,8 +109,9 @@ namespace Hector.Tests.ExtensionMethods
         [InlineData("123", typeof(ushort), (ushort)123)]
         [InlineData("123", typeof(uint), 123U)]
         [InlineData("123", typeof(ulong), 123UL)]
-        [InlineData("1,234.56", typeof(double), 1234.56)]
         [InlineData("(123.45)", typeof(decimal), -123.45)]
+        [InlineData("\u00a4123.45", typeof(decimal), 123.45)]
+        [InlineData("1.5e3", typeof(double), 1500d)]
         public void ToNumber_ValidInput_ReturnsParsedValue(string input, Type type, object expected)
         {
             object? result = input.ToNumber(type);
@@ -131,6 +132,8 @@ namespace Hector.Tests.ExtensionMethods
         [InlineData("abc", typeof(ushort))]
         [InlineData("abc", typeof(uint))]
         [InlineData("abc", typeof(ulong))]
+        [InlineData("1,5", typeof(double))]
+        [InlineData("1,234.56", typeof(double))]
         [InlineData("123", typeof(string))]
         [InlineData("", typeof(int))]
         [InlineData(null, typeof(int))]
@@ -144,6 +147,13 @@ namespace Hector.Tests.ExtensionMethods
         {
             "42".ToNumber<int>().Should().Be(42);
             "abc".ToNumber<int>().Should().BeNull();
+            "1,5".ToNumber<double>().Should().BeNull();
+        }
+
+        [Fact]
+        public void ToNumber_AnyNumberStyles_AcceptsThousandsSeparator()
+        {
+            "1,234.56".ToNumber<double>(numberStyles: NumberStyles.Any).Should().Be(1234.56);
         }
 
         [Fact]

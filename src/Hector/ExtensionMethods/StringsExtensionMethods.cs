@@ -10,6 +10,8 @@ namespace Hector
 {
     public static class StringsExtensionMethods
     {
+        private const NumberStyles DefaultNumberStyles = NumberStyles.Any & ~NumberStyles.AllowThousands;
+
         public static bool IsNullOrBlankString([NotNullWhen(false)] this string? s) => string.IsNullOrWhiteSpace(s);
         public static bool IsNotNullAndNotBlank([NotNullWhen(true)] this string? s) => !string.IsNullOrWhiteSpace(s);
         public static string StringJoin<T>(this IEnumerable<T> values, string separator) => string.Join(separator, values);
@@ -67,10 +69,10 @@ namespace Hector
             return s.Substring(startPos, len);
         }
 
-        public static T? ToNumber<T>(this string? s, IFormatProvider? formatProvider = null, NumberStyles numberStyles = NumberStyles.Any) where T : struct =>
+        public static T? ToNumber<T>(this string? s, IFormatProvider? formatProvider = null, NumberStyles numberStyles = DefaultNumberStyles) where T : struct =>
             (T?)ToNumber(s, typeof(T), formatProvider, numberStyles);
 
-        public static object? ToNumber(this string? s, Type type, IFormatProvider? formatProvider = null, NumberStyles numberStyles = NumberStyles.Any)
+        public static object? ToNumber(this string? s, Type type, IFormatProvider? formatProvider = null, NumberStyles numberStyles = DefaultNumberStyles)
         {
             static bool isNumericType(Type? type) => (uint)(Type.GetTypeCode(type) - 4) <= 11u;
 
