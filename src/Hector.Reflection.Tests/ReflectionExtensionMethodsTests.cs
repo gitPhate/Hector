@@ -651,6 +651,18 @@ namespace Hector.Reflection.Tests
             typeof(TaggedMembersEntity).GetProperty(nameof(TaggedMembersEntity.PlainProp))!.HasAttribute<TagAttribute>().Should().BeFalse();
 
         [Fact]
+        public void HasAttribute_PropertyInfo_OverriddenPropertyWithInheritTrue_ReturnsTrue() =>
+            typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!.HasAttribute<TagAttribute>(true).Should().BeTrue();
+
+        [Fact]
+        public void HasAttribute_PropertyInfo_OverriddenPropertyWithInheritFalse_ReturnsFalse() =>
+            typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!.HasAttribute<TagAttribute>(false).Should().BeFalse();
+
+        [Fact]
+        public void HasAttribute_PropertyInfo_OverriddenPropertyWithNotInheritedAttribute_ReturnsFalse() =>
+            typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!.HasAttribute<NotInheritedAttribute>(true).Should().BeFalse();
+
+        [Fact]
         public void HasPropertyAttribute_TypeWithAttributedProperty_ReturnsTrue() =>
             typeof(Entity5).HasPropertyAttribute<JsonIgnoreAttribute>().Should().BeTrue();
 
@@ -697,7 +709,6 @@ namespace Hector.Reflection.Tests
             PropertyInfo property = typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!;
 
             property.GetAttributeOfType<TagAttribute>(true).Should().NotBeNull().And.Subject.As<TagAttribute>().Value.Should().Be("base");
-            property.HasAttribute<TagAttribute>(true).Should().BeTrue();
         }
 
         [Fact]
@@ -706,7 +717,6 @@ namespace Hector.Reflection.Tests
             PropertyInfo property = typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!;
 
             property.GetAttributeOfType<TagAttribute>(false).Should().BeNull();
-            property.HasAttribute<TagAttribute>(false).Should().BeFalse();
         }
 
         [Fact]
@@ -715,7 +725,6 @@ namespace Hector.Reflection.Tests
             PropertyInfo property = typeof(OverridingPropertyEntity).GetProperty(nameof(OverridingPropertyEntity.Name))!;
 
             property.GetAttributeOfType<NotInheritedAttribute>(true).Should().BeNull();
-            property.HasAttribute<NotInheritedAttribute>(true).Should().BeFalse();
         }
 
         [Fact]
