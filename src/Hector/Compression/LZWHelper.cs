@@ -131,16 +131,15 @@ namespace Hector.Compression
 
         private int[] BytesToOutput(byte[] bytes)
         {
-            int maxSignBitIndex = bytes[0];
-            int maxBytesNumber = maxSignBitIndex + 1;
+            int width = bytes[0] + 1;
 
             BitArray bits = new(bytes.Skip(1).ToArray());
 
             var integerChunks =
                 bits
                     .ToArray()
-                    .Split(maxSignBitIndex + 1)
-                    .Where(x => x.Length == maxBytesNumber)
+                    .Split(width)
+                    .Where(x => x.Length == width)
                     .Select(x => new BitArray(x));
 
             int[] output =
