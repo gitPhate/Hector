@@ -41,6 +41,38 @@ public class ExcelRoundTripShould
         public string? Note { get; set; }
     }
 
+    public interface INamedRow
+    {
+        string? Name { get; }
+    }
+
+    public interface INumberedRow : INamedRow
+    {
+        int Number { get; }
+    }
+
+    class NumberedRow : INumberedRow
+    {
+        public string? Name { get; set; }
+        public int Number { get; set; }
+    }
+
+    [Fact]
+    public async Task CreateExcelFileAsync_InterfaceRows_WritesInheritedColumns()
+    {
+        // Arrange
+        INumberedRow[] rows = [new NumberedRow { Name = "seven", Number = 7 }];
+        using MemoryStream workbook = new();
+
+        // Act
+        await new ExcelWriter(new ExcelWriterOptions("REMIRA Italia SRL", "Excel report")).CreateExcelFileAsync("Report", rows, workbook);
+        workbook.Position = 0;
+        NumberedRow[] result = await new ExcelReader().GetExcelWorksheetAsync<NumberedRow>(workbook);
+
+        // Assert
+        result.Should().BeEquivalentTo(rows);
+    }
+
     [Fact]
     public async Task GetExcelWorksheetAsync_EveryMappedType_GivesBackWrittenValues()
     {

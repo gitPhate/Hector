@@ -284,6 +284,19 @@ namespace Hector.Excel.Tests
             rows.Should().ContainSingle().Which.Doubled.Should().Be(10, because: "the class computes it, the cell is ignored");
         }
 
+        [Fact]
+        public async Task GetExcelWorksheetAsync_AttributedBasePropertyHiddenWithNew_ReadsDerivedProperty()
+        {
+            // Arrange: the base property is attributed but hidden, so the derived X is the only one that is a column
+            using MemoryStream workbook = Sheet(["X"], ["a"]);
+
+            // Act
+            ShadowingDerivedRow[] rows = await Read<ShadowingDerivedRow>(workbook, HeaderMode.HasHeader);
+
+            // Assert
+            rows.Should().ContainSingle().Which.Should().BeEquivalentTo(new { X = "a", Computed = "a!" });
+        }
+
         // =====================================================================================================
         // SkipHeader / NoHeader: the layout is trusted, columns are read by position
         // =====================================================================================================
@@ -599,6 +612,19 @@ namespace Hector.Excel.Tests
 
             [ExcelField(1)]
             public string B { get; set; }
+        }
+
+        class ShadowedBaseRow
+        {
+            [ExcelField("Zed")]
+            public int X { get; set; }
+        }
+
+        class ShadowingDerivedRow : ShadowedBaseRow
+        {
+            public new string X { get; set; }
+
+            public string Computed => X + "!";
         }
     }
 }

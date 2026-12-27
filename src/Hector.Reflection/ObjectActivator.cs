@@ -28,9 +28,15 @@ namespace Hector.Reflection
                 type.GetConstructor(Type.EmptyTypes)
                 ?? throw new NotSupportedException($"No parameterless constructor found for type {type.FullName}");
 
-            DynamicMethod dynamicMethod = new("CreateInstance", type, Type.EmptyTypes, type, true);
+            DynamicMethod dynamicMethod = new("CreateInstance", typeof(object), Type.EmptyTypes, type, true);
             ILGenerator ilGenerator = dynamicMethod.GetILGenerator();
             ilGenerator.Emit(OpCodes.Newobj, emptyConstructor);
+
+            if (type.IsValueType)
+            {
+                ilGenerator.Emit(OpCodes.Box, type);
+            }
+
             ilGenerator.Emit(OpCodes.Ret);
             return (ObjectConstructor)dynamicMethod.CreateDelegate(typeof(ObjectConstructor));
         }
@@ -51,7 +57,7 @@ namespace Hector.Reflection
                 ?? throw new NotSupportedException($"No parameterless constructor found for type {type.FullName}");
 
             NewExpression newExpr = Expression.New(emptyConstructor);
-            Expression<Func<object>> lambdaExpr = Expression.Lambda<Func<object>>(newExpr);
+            Expression<Func<object>> lambdaExpr = Expression.Lambda<Func<object>>(Expression.Convert(newExpr, typeof(object)));
             Func<object> func = lambdaExpr.Compile();
             return func;
         }
