@@ -22,11 +22,11 @@ namespace Hector.Threading.Caching
 
     /// <param name="Capacity">Maximum number of entries; 0 means unlimited.</param>
     /// <param name="TimeToLive">Entry lifetime; null means 5 minutes, <see cref="Timeout.InfiniteTimeSpan"/> means no expiration.</param>
-    /// <param name="EvictionInterval">Period of the background sweep of expired entries; null means 10% of the time to live (at least 300 ms).</param>
+    /// <param name="EvictionInterval">Period of the background sweep of expired entries; null means 10% of the time to live (at least 300 ms, at most about 49.7 days). It must be between 1 ms and about 49.7 days.</param>
     /// <param name="ThrowIfCapacityExceeded">When the cache is full, throw <see cref="InvalidOperationException"/> instead of evicting. Ignored when <paramref name="Capacity"/> is 0.</param>
     /// <param name="SlidingExpiration">Each read pushes the expiration forward.</param>
     /// <param name="EvictionPolicy">Which entry is evicted when the cache is full.</param>
-    /// <param name="TimeProvider">Clock used for timestamps and the sweep; <see cref="System.TimeProvider.System"/> when null.</param>
+    /// <param name="TimeProvider">Its monotonic clock (<see cref="System.TimeProvider.GetTimestamp"/>) drives expiration and eviction order, so wall clock changes have no effect; its timer drives the sweep. <see cref="System.TimeProvider.System"/> when null.</param>
     public record MemoryCacheOptions
     (
         int Capacity = 0,
@@ -41,6 +41,7 @@ namespace Hector.Threading.Caching
     /// <summary>
     /// In-memory cache whose main feature is <see cref="GetOrCreateAsync"/>: the value is created on the fly
     /// when the key is missing, running the factory once per key even under concurrent calls.
+    /// The factory runs on the thread pool, not on the caller's <see cref="SynchronizationContext"/>.
     /// </summary>
     public sealed class MemoryCache<TKey, TValue> : IDisposable
         where TKey : notnull
@@ -60,9 +61,14 @@ namespace Hector.Threading.Caching
             public Entry WithValue(TValue value, long now) => new(value, Created, now, now);
         }
 
+        // The range of periods PeriodicTimer accepts.
+        private static readonly TimeSpan MinTimerPeriod = TimeSpan.FromMilliseconds(1);
+        private static readonly TimeSpan MaxTimerPeriod = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
         private readonly ConcurrentDictionary<TKey, Entry> _entries = [];
         private readonly ConcurrentDictionary<TKey, AsyncLazy<TValue>> _inFlight = [];
-        private readonly Lock _capacityLock = new();
+        // Makes capacity checks and insertions atomic, and the promotion of a flight atomic with TryRemove and Clear.
+        private readonly Lock _writeLock = new();
         private readonly CancellationTokenSource _cancellationTokenSource = new();
         private readonly CancellationToken _cancellationToken;
         private readonly TimeProvider _timeProvider;
@@ -139,15 +145,15 @@ namespace Hector.Threading.Caching
                 throw new ArgumentOutOfRangeException(nameof(options), timeToLive, "TimeToLive must be positive or Timeout.InfiniteTimeSpan");
             }
 
-            if (options.EvictionInterval is TimeSpan evictionInterval && evictionInterval <= TimeSpan.Zero)
+            if (options.EvictionInterval is TimeSpan evictionInterval && (evictionInterval < MinTimerPeriod || evictionInterval > MaxTimerPeriod))
             {
-                throw new ArgumentOutOfRangeException(nameof(options), evictionInterval, "EvictionInterval must be positive");
+                throw new ArgumentOutOfRangeException(nameof(options), evictionInterval, $"EvictionInterval must be between {MinTimerPeriod} and {MaxTimerPeriod}");
             }
 
             Capacity = options.Capacity;
             TimeToLive = timeToLive;
             EvictionInterval = options.EvictionInterval
-                ?? TimeSpan.FromTicks(Math.Max(timeToLive.Ticks / 10, TimeSpan.FromMilliseconds(300).Ticks)); // 10%
+                ?? TimeSpan.FromTicks(Math.Clamp(timeToLive.Ticks / 10, TimeSpan.FromMilliseconds(300).Ticks, MaxTimerPeriod.Ticks)); // 10%
             ThrowIfCapacityExceeded = options.ThrowIfCapacityExceeded;
             SlidingExpiration = options.SlidingExpiration;
             EvictionPolicy = options.EvictionPolicy;
@@ -176,14 +182,6 @@ namespace Hector.Threading.Caching
 
             if (!_inFlight.TryGetValue(key, out AsyncLazy<TValue>? flight))
             {
-                // A flight that finished between the two lookups has promoted its value before leaving _inFlight.
-                if (TryGetValue(key, out cachedValue))
-                {
-                    return cachedValue!;
-                }
-
-                ThrowIfFull();
-
                 AsyncLazy<TValue> candidate = null!;
                 candidate = new AsyncLazy<TValue>(() => RunFlightAsync(key, valueFactory, candidate));
                 flight = _inFlight.GetOrAdd(key, candidate);
@@ -229,12 +227,16 @@ namespace Hector.Threading.Caching
         {
             ThrowIfDisposed();
 
-            _inFlight.TryRemove(key, out _);
-
             value = default;
-            if (!_entries.TryRemove(key, out Entry? entry))
+            Entry? entry;
+            lock (_writeLock)
             {
-                return false;
+                _inFlight.TryRemove(key, out _);
+
+                if (!_entries.TryRemove(key, out entry))
+                {
+                    return false;
+                }
             }
 
             if (IsExpired(entry, Now()))
@@ -251,8 +253,11 @@ namespace Hector.Threading.Caching
         {
             ThrowIfDisposed();
 
-            _inFlight.Clear();
-            _entries.Clear();
+            lock (_writeLock)
+            {
+                _inFlight.Clear();
+                _entries.Clear();
+            }
         }
 
         /// <summary>Adds the value if the key is missing and has no running factory.</summary>
@@ -299,6 +304,8 @@ namespace Hector.Threading.Caching
             return _entries.TryGetValue(key, out Entry? entry) && !IsExpired(entry, Now());
         }
 
+        /// <summary>Cancels the token of the running factories and releases every entry, without waiting for them.</summary>
+        /// <exception cref="AggregateException">A callback registered on that token threw; the cache has been released anyway.</exception>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -306,21 +313,37 @@ namespace Hector.Threading.Caching
                 return;
             }
 
-            _cancellationTokenSource.Cancel();
-            _sweepTimer?.Dispose();
-            _inFlight.Clear();
-            _entries.Clear();
-            _cancellationTokenSource.Dispose();
+            try
+            {
+                _cancellationTokenSource.Cancel();
+            }
+            finally
+            {
+                _sweepTimer?.Dispose();
+                _inFlight.Clear();
+                _entries.Clear();
+                _cancellationTokenSource.Dispose();
+            }
         }
 
         private async Task<TValue> RunFlightAsync(TKey key, Func<CancellationToken, ValueTask<TValue>> valueFactory, AsyncLazy<TValue> self)
         {
-            // The factory starts behind a yield: the caller that creates the flight never runs its synchronous part,
-            // and a synchronous throw lands in the task.
-            await Task.Yield();
-
             try
             {
+                // Another flight may have finished after the caller's lookups. It cached its value before leaving
+                // _inFlight, and this one could enter only afterwards, so a lookup made here cannot miss it.
+                if (TryGetValue(key, out TValue? cachedValue))
+                {
+                    return cachedValue!;
+                }
+
+                ThrowIfFull();
+
+                // The factory starts behind a yield: the caller that creates the flight never runs its synchronous part,
+                // and a synchronous throw lands in the task. Unlike Task.Yield, this yield does not return to the caller's
+                // SynchronizationContext, whose thread may be the one waiting for the value.
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+
                 TValue value;
                 try
                 {
@@ -347,17 +370,21 @@ namespace Hector.Threading.Caching
 
         private void Promote(TKey key, TValue value, AsyncLazy<TValue> flight)
         {
-            // A detached flight (TryRemove, Clear, Dispose) never caches its value.
-            if (!_inFlight.TryGetValue(key, out AsyncLazy<TValue>? current) || !ReferenceEquals(current, flight))
+            lock (_writeLock)
             {
-                return;
-            }
+                long now = Now();
 
-            long now = Now();
-            TryInsert(key, new Entry(value, now, now, now));
+                // A detached flight (TryRemove, Clear, Dispose) never caches its value.
+                if (!_inFlight.TryGetValue(key, out AsyncLazy<TValue>? current) || !ReferenceEquals(current, flight))
+                {
+                    return;
+                }
+
+                TryInsert(key, new Entry(value, now, now, now));
+            }
         }
 
-        // Adds the entry unless the key already has a live one. Capacity is enforced here, under the capacity lock.
+        // Adds the entry unless the key already has a live one. Capacity is enforced here, under the write lock.
         private bool TryInsert(TKey key, Entry entry)
         {
             if (Capacity <= 0)
@@ -365,7 +392,7 @@ namespace Hector.Threading.Caching
                 return TryInsertCore(key, entry);
             }
 
-            lock (_capacityLock)
+            lock (_writeLock)
             {
                 return TryInsertCore(key, entry);
             }
@@ -445,7 +472,7 @@ namespace Hector.Threading.Caching
                 return;
             }
 
-            lock (_capacityLock)
+            lock (_writeLock)
             {
                 if (_entries.Count >= Capacity)
                 {
@@ -498,10 +525,10 @@ namespace Hector.Threading.Caching
             }
 
             long reference = SlidingExpiration ? entry.LastAccess : entry.LastWritten;
-            return now - reference > TimeToLive.Ticks;
+            return _timeProvider.GetElapsedTime(reference, now) > TimeToLive;
         }
 
-        private long Now() => _timeProvider.GetUtcNow().UtcTicks;
+        private long Now() => _timeProvider.GetTimestamp();
 
         private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     }
