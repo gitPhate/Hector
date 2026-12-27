@@ -258,6 +258,10 @@ namespace Hector.Tests.ExtensionMethods
                 get => throw new NotSupportedException();
                 set => throw new NotSupportedException();
             }
+
+            public override long Seek(long offset, SeekOrigin loc) => throw new NotSupportedException();
+
+            public override void SetLength(long value) => throw new NotSupportedException();
         }
     }
 }
