@@ -858,7 +858,7 @@ namespace Hector.Threading.Tests.Caching
         [Theory]
         [InlineData(1)]
         [InlineData(-1)]
-        public void TryGetValue_WallClockCorrected_DoesNotChangeWhenTheEntryExpires(int hours)
+        public void ContainsKey_WallClockCorrected_EntryStillExpiresAfterTimeToLive(int hours)
         {
             CorrectableClock clock = new();
             using MemoryCache<string, int> cache = NewCache(clock);
