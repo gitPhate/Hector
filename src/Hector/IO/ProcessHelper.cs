@@ -70,33 +70,12 @@ namespace Hector.IO
 
             if (startInfo.RedirectStandardOutput)
             {
-                process.OutputDataReceived += process_OutputDataReceived;
+                process.OutputDataReceived += (_, e) => AppendLine(outputBuilder, e.Data);
             }
 
             if (startInfo.RedirectStandardError)
             {
-                process.ErrorDataReceived += process_ErrorDataReceived;
-            }
-
-            void process_OutputDataReceived(object sender, DataReceivedEventArgs e)
-            {
-                // A null line only marks the end of the stream
-                if (e.Data is null)
-                {
-                    return;
-                }
-
-                outputBuilder.AppendLine(e.Data);
-            }
-
-            void process_ErrorDataReceived(object sender, DataReceivedEventArgs e)
-            {
-                if (e.Data is null)
-                {
-                    return;
-                }
-
-                errorBuilder.AppendLine(e.Data);
+                process.ErrorDataReceived += (_, e) => AppendLine(errorBuilder, e.Data);
             }
 
             process.Start();
@@ -143,6 +122,15 @@ namespace Hector.IO
             }
 
             return new ProcessResult(ToTextWithoutLastNewLine(outputBuilder), ToTextWithoutLastNewLine(errorBuilder), process.ExitCode);
+        }
+
+        private static void AppendLine(StringBuilder builder, string? line)
+        {
+            // A null line only marks the end of the stream
+            if (line is not null)
+            {
+                builder.AppendLine(line);
+            }
         }
 
         // Every line was appended with a newline, so exactly the last one is removed and trailing blank lines stay
