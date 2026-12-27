@@ -13,6 +13,23 @@ namespace Hector.Threading.Tests.Parallel
     {
         private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
+        // The returned task completes only once the given number of bodies are waiting on it at the same time.
+        private static Func<Task> Rendezvous(int participants)
+        {
+            int arrived = 0;
+            TaskCompletionSource everyone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            return () =>
+            {
+                if (Interlocked.Increment(ref arrived) == participants)
+                {
+                    everyone.SetResult();
+                }
+
+                return everyone.Task;
+            };
+        }
+
         [Fact]
         public async Task DoInParallelCollectingResultsAsync_FuncOverload_MapsEachModelToItsOwnResult()
         {
@@ -135,26 +152,16 @@ namespace Hector.Threading.Tests.Parallel
         public async Task DoInParallelCollectingResultsAsync_FuncOverloadWithUnlimitedDegreeOfParallelism_RunsMoreBodiesAtOnceThanProcessors()
         {
             int[] models = Enumerable.Range(1, Environment.ProcessorCount * 4).ToArray();
-            int started = 0;
-            TaskCompletionSource allStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Func<Task> arrive = Rendezvous(models.Length);
 
-            Task<Dictionary<int, int[]>> run = ParallelHelper.DoInParallelCollectingResultsAsync(
+            Dictionary<int, int[]> results = await ParallelHelper.DoInParallelCollectingResultsAsync(
                 models,
                 async (a, ct) =>
                 {
-                    if (Interlocked.Increment(ref started) == models.Length)
-                    {
-                        allStarted.TrySetResult();
-                    }
-
-                    await gate.Task;
+                    await arrive();
                     return new[] { a };
                 },
-                degreeOfParallelism: -1);
-            await allStarted.Task.WaitAsync(TestTimeout);
-            gate.SetResult();
-            Dictionary<int, int[]> results = await run.WaitAsync(TestTimeout);
+                degreeOfParallelism: -1).WaitAsync(TestTimeout);
 
             results.Keys.Should().BeEquivalentTo(models);
         }
@@ -163,26 +170,16 @@ namespace Hector.Threading.Tests.Parallel
         public async Task DoInParallelCollectingResultsAsync_DictionaryOverloadWithUnlimitedDegreeOfParallelism_RunsMoreBodiesAtOnceThanProcessors()
         {
             int[] models = Enumerable.Range(1, Environment.ProcessorCount * 4).ToArray();
-            int started = 0;
-            TaskCompletionSource allStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Func<Task> arrive = Rendezvous(models.Length);
 
-            Task<Dictionary<int, int[]>> run = ParallelHelper.DoInParallelCollectingResultsAsync<int, int>(
+            Dictionary<int, int[]> results = await ParallelHelper.DoInParallelCollectingResultsAsync<int, int>(
                 models,
                 async (a, dict, ct) =>
                 {
-                    if (Interlocked.Increment(ref started) == models.Length)
-                    {
-                        allStarted.TrySetResult();
-                    }
-
-                    await gate.Task;
+                    await arrive();
                     dict.TryAdd(a, [a]);
                 },
-                degreeOfParallelism: -1);
-            await allStarted.Task.WaitAsync(TestTimeout);
-            gate.SetResult();
-            Dictionary<int, int[]> results = await run.WaitAsync(TestTimeout);
+                degreeOfParallelism: -1).WaitAsync(TestTimeout);
 
             results.Keys.Should().BeEquivalentTo(models);
         }
