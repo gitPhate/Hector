@@ -49,10 +49,44 @@ namespace Hector.Tests.ExtensionMethods
             Path.GetPathRoot(Path.GetTempPath())!.HasNetworkDrive().Should().BeFalse();
         }
 
+        [Theory]
+        [InlineData(@"\\server\share\x")]
+        [InlineData(@"folder\file.txt")]
+        [InlineData(@"\folder\file.txt")]
+        [InlineData("a")]
+        [InlineData("")]
+        public void HasNetworkDrive_PathWithoutDrive_ReturnsFalse(string path)
+        {
+            path.HasNetworkDrive().Should().BeFalse();
+        }
+
         [Fact]
         public void HasNetworkDrive_Null_ThrowsArgumentNullException()
         {
             Action act = () => ((string)null!).HasNetworkDrive();
+
+            act.Should().Throw<ArgumentNullException>();
+        }
+
+        [Theory]
+        [InlineData(@"\\server\share\x", true)]
+        [InlineData(@"folder\file.txt", false)]
+        [InlineData("", false)]
+        public void IsNetworkPath_Path_ReturnsExpected(string path, bool expected)
+        {
+            path.IsNetworkPath().Should().Be(expected);
+        }
+
+        [Fact]
+        public void IsNetworkPath_LocalDrive_ReturnsFalse()
+        {
+            Path.GetPathRoot(Path.GetTempPath())!.IsNetworkPath().Should().BeFalse();
+        }
+
+        [Fact]
+        public void IsNetworkPath_Null_ThrowsArgumentNullException()
+        {
+            Action act = () => ((string)null!).IsNetworkPath();
 
             act.Should().Throw<ArgumentNullException>();
         }
