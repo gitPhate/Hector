@@ -8,7 +8,8 @@ namespace Hector.Excel
 {
     /// <param name="Order">The order declared on the attribute, if any.</param>
     /// <param name="SortOrder">The order the column sorts by: the declared one, or the property's declaration index among the columns.</param>
-    internal sealed record ExcelColumn(PropertyInfo Property, string ColumnName, ushort? Order, int SortOrder);
+    /// <param name="IsAttributed">Whether the property carries <see cref="ExcelFieldAttribute"/>.</param>
+    internal sealed record ExcelColumn(PropertyInfo Property, string ColumnName, ushort? Order, int SortOrder, bool IsAttributed);
 
     /// <summary>
     /// Single source of truth for how a type maps to worksheet columns, shared by <see cref="ExcelReader"/> and <see cref="ExcelWriter"/>.
@@ -42,7 +43,8 @@ namespace Hector.Excel
                         x.Property,
                         x.Attribute?.ColumnName.ToNullIfBlank() ?? x.Property.Name,
                         declaredOrder,
-                        declaredOrder ?? index);
+                        declaredOrder ?? index,
+                        x.Attribute is not null);
                 })
                 .ToArray();
 

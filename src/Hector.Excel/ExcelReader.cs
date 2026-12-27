@@ -223,7 +223,6 @@ namespace Hector.Excel
         private static Dictionary<int, PropertyInfo> BuildPropertyByOrdinalMap<T>(ExcelDataReader reader, HeaderMode headerMode)
         {
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>();
-            bool attributed = typeof(T).HasPropertyAttribute<ExcelFieldAttribute>();
             int fieldCount = reader.FieldCount;
 
             Dictionary<int, PropertyInfo> map = [];
@@ -232,9 +231,9 @@ namespace Hector.Excel
             {
                 ExcelColumn column = columns[position];
 
-                // A get-only property is never read. In a class without [ExcelField] its column is not required, in one with
-                // [ExcelField] the attribute makes it part of the contract.
-                bool isRequired = column.Property.SetMethod?.IsPublic == true || (attributed && headerMode == HeaderMode.HasHeader);
+                // A get-only property is never read. Its column is required only when the property itself carries [ExcelField],
+                // which makes it part of the contract.
+                bool isRequired = column.Property.SetMethod?.IsPublic == true || (column.IsAttributed && headerMode == HeaderMode.HasHeader);
 
                 if (isRequired)
                 {
