@@ -63,9 +63,10 @@ namespace Hector.Cryptography
         }
 
         /// <summary>Reads back a value produced by <see cref="Encode"/>.</summary>
+        /// <remarks>A value cut by whole bytes cannot be detected and decodes to a shorter text.</remarks>
         /// <param name="value">The obfuscated text.</param>
         /// <exception cref="ArgumentNullException">The value is null.</exception>
-        /// <exception cref="ArgumentException">The value contains chars outside the alphabets, is truncated, or does not decode to valid UTF-8.</exception>
+        /// <exception cref="ArgumentException">The value contains chars outside the alphabets, does not hold a whole number of bytes, or does not decode to valid UTF-8.</exception>
         public static string Decode(string value)
         {
             ArgumentNullException.ThrowIfNull(value);
