@@ -892,6 +892,24 @@ namespace Hector.Threading.Tests.Caching
             cache.Keys.Should().BeEquivalentTo(["B", "C"]);
         }
 
+        [Theory]
+        [InlineData(CacheEvictionPolicy.LeastRecentlyUsed)]
+        [InlineData(CacheEvictionPolicy.OldestCreated)]
+        public void TryAdd_WallClockSetForwardBeforeEvicting_EvictsOnlyTheOldestEntry(CacheEvictionPolicy policy)
+        {
+            CorrectableClock clock = new();
+            using MemoryCache<string, int> cache = NewCache(clock, capacity: 2, policy: policy);
+            cache.TryAdd("A", 1);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            cache.TryAdd("B", 2);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            clock.Correction = TimeSpan.FromHours(1);
+
+            cache.TryAdd("C", 3);
+
+            cache.Keys.Should().BeEquivalentTo(["B", "C"]);
+        }
+
         [Fact]
         public async Task Sweep_ExpiredEntryNeverRead_IsRemovedWithinOneEvictionInterval()
         {
