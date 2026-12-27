@@ -84,6 +84,7 @@ namespace Hector.Tests.ExtensionMethods
         [InlineData("test", 0, 4, "test")]
         [InlineData("test", 3, 2, "t")]
         [InlineData("test", 2, 100, "st")]
+        [InlineData("hello", 1, int.MaxValue, "ello")]
         [InlineData("test", -5, 2, "te")]
         [InlineData("test", 1, 0, "")]
         [InlineData("test", 1, -1, "")]

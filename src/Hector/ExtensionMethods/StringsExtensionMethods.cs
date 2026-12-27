@@ -59,7 +59,7 @@ namespace Hector
             {
                 return string.Empty;
             }
-            if (startPos + len >= s.Length)
+            if (len >= s.Length - startPos)
             {
                 return s.Substring(startPos);
             }
