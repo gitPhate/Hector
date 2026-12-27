@@ -306,7 +306,7 @@ namespace Hector.Reflection
                     .Where(x => x.CanWrite())
                     .ToArray();
 
-            var propMatches =
+            (Member Source, Member? Target)[] propMatches =
                 srcAcc
                     .GetVisibleMemberList(src.GetType(), propertiesToExclude)
                     .Where(x => x.CanRead())
