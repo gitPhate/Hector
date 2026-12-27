@@ -164,8 +164,8 @@ namespace Hector.Compression
             return compressed.ToArray();
         }
 
-        // A distance must fit the two bytes of a reference, and its first byte must differ from the
-        // reference prefix, otherwise Decompress reads the reference as an escaped prefix
+        // EncodeReferenceInt only accepts values below _maxStringDistance. The first byte must also differ from
+        // the reference prefix, otherwise Decompress reads the reference as an escaped prefix
         private static bool IsEncodableDistance(int distance) =>
             distance < _maxStringDistance
             && (distance / _referenceIntBase) + _referenceIntFloorCode != _referencePrefix;
