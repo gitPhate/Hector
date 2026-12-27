@@ -73,6 +73,47 @@ namespace Hector.Reflection.Tests
             public int Rank { get; set; }
         }
 
+        private interface IFoo
+        {
+            int X { get; }
+        }
+
+        private interface IBaseFoo
+        {
+            int X { get; }
+        }
+
+        private interface IDerivedFoo : IBaseFoo
+        {
+        }
+
+        public interface IPublicFoo
+        {
+            int X { get; }
+        }
+
+        private class FooExp(int x) : IFoo
+        {
+            int IFoo.X => x;
+        }
+
+        private class DerivedFooExp(int x) : IDerivedFoo
+        {
+            int IBaseFoo.X => x;
+        }
+
+        private class PublicFooExp(int x) : IPublicFoo
+        {
+            int IPublicFoo.X => x;
+        }
+
+        private class FooWithExtra(int x, int extra) : IFoo
+        {
+            public int Extra { get; } = extra;
+
+            int IFoo.X => x;
+        }
+
         private static readonly DateTime SampleDate = new(2024, 5, 17);
 
         [Fact]
@@ -348,5 +389,29 @@ namespace Hector.Reflection.Tests
 
             PropertiesComparer.CompareProperties(x, y).Should().Be(expected);
         }
+
+        [Fact]
+        public void CompareProperties_ExplicitInterfaceImplementationWithEqualValues_ReturnsTrue() =>
+            PropertiesComparer.CompareProperties<IFoo, IFoo>(new FooExp(1), new FooExp(1)).Should().BeTrue();
+
+        [Fact]
+        public void CompareProperties_ExplicitInterfaceImplementationWithDifferentValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<IFoo, IFoo>(new FooExp(1), new FooExp(2)).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_ExplicitInterfaceImplementationWithOrderedPropertiesAndDifferentValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<IFoo, IFoo>(new FooExp(1), new FooExp(2), [nameof(IFoo.X)]).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_ExplicitInheritedInterfaceImplementationWithDifferentValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<IDerivedFoo, IDerivedFoo>(new DerivedFooExp(1), new DerivedFooExp(2)).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_PublicPropertyOutsideInterfaceWithDifferentPublicValue_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<IFoo, IFoo>(new FooWithExtra(1, 2), new FooWithExtra(1, 3)).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_PublicInterfaceExplicitImplementationWithDifferentValues_ReturnsFalse() =>
+            PropertiesComparer.CompareProperties<IPublicFoo, IPublicFoo>(new PublicFooExp(1), new PublicFooExp(2)).Should().BeFalse();
     }
 }

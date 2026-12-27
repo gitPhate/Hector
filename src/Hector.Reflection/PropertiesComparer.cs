@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
 namespace Hector.Reflection
 {
@@ -22,18 +23,8 @@ namespace Hector.Reflection
             Type xType = x.GetType();
             Type yType = y.GetType();
 
-            TypeAccessor xAccessor = TypeAccessor.Create(xType);
-            TypeAccessor yAccessor = TypeAccessor.Create(yType);
-
-            Dictionary<string, Member> xMembers =
-                xAccessor
-                    .GetVisibleMemberList(xType)
-                    .ToDictionary(x => x.Name);
-
-            Dictionary<string, Member> yMembers =
-                yAccessor
-                    .GetVisibleMemberList(yType)
-                    .ToDictionary(x => x.Name);
+            Dictionary<string, (Type Type, Func<object?> Read)> xMembers = GetMembers(x, typeof(T));
+            Dictionary<string, (Type Type, Func<object?> Read)> yMembers = GetMembers(y, typeof(R));
 
             IEnumerable<string>? properties = orderedProperties.ToNullIfEmpty();
 
@@ -64,8 +55,8 @@ namespace Hector.Reflection
 
             foreach (string property in properties)
             {
-                Member xMember = xMembers[property];
-                Member yMember = yMembers[property];
+                (Type Type, Func<object?> Read) xMember = xMembers[property];
+                (Type Type, Func<object?> Read) yMember = yMembers[property];
 
                 Type xMemberType = useUnderlyingTypeForNullables ? Nullable.GetUnderlyingType(xMember.Type) ?? xMember.Type : xMember.Type;
                 Type yMemberType = useUnderlyingTypeForNullables ? Nullable.GetUnderlyingType(yMember.Type) ?? yMember.Type : yMember.Type;
@@ -75,8 +66,8 @@ namespace Hector.Reflection
                     return false;
                 }
 
-                object xValue = xAccessor[x, property];
-                object yValue = yAccessor[y, property];
+                object? xValue = xMember.Read();
+                object? yValue = yMember.Read();
 
                 if (xValue is null && yValue is null)
                 {
@@ -94,6 +85,31 @@ namespace Hector.Reflection
             }
 
             return true;
+        }
+
+        private static Dictionary<string, (Type Type, Func<object?> Read)> GetMembers(object item, Type declaredType)
+        {
+            Type runtimeType = item.GetType();
+            TypeAccessor accessor = TypeAccessor.Create(runtimeType);
+
+            Dictionary<string, (Type Type, Func<object?> Read)> members =
+                accessor
+                    .GetVisibleMemberList(runtimeType)
+                    .ToDictionary(x => x.Name, x => (Type: x.Type, Read: new Func<object?>(() => accessor[item, x.Name])));
+
+            // An explicitly implemented interface property is not visible on the runtime type, so the readable properties of a declared interface are added; the runtime type's members win on the same name
+            if (declaredType.IsInterface)
+            {
+                foreach (PropertyInfo property in declaredType.GetHierarchicalOrderedPropertyList())
+                {
+                    if (property.CanRead)
+                    {
+                        members.TryAdd(property.Name, (Type: property.PropertyType, Read: new Func<object?>(() => property.GetValue(item))));
+                    }
+                }
+            }
+
+            return members;
         }
     }
 }
