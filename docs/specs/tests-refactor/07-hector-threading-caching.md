@@ -51,7 +51,9 @@ timing that changes. The old code stays in git history.
   `_entries` and removes the expired entries with `TryRemove(KeyValuePair)`, so an entry replaced in the
   meantime is left alone. Reads keep checking expiration on access. `_accessedItemsQueue` is removed.
 - **Time comes from a `TimeProvider`.** `MemoryCacheOptions` gets `TimeProvider? TimeProvider = null`
-  (`TimeProvider.System` when null), used for the entry timestamps and for the `PeriodicTimer`. Tests use
+  (`TimeProvider.System` when null), used for the entry timestamps and for the `PeriodicTimer`. The
+  timestamps come from its monotonic clock (`GetTimestamp`, durations with `GetElapsedTime`), so wall
+  clock changes do not move expiration or eviction order. Tests use
   `FakeTimeProvider` (`Microsoft.Extensions.TimeProvider.Testing`, added to the test project) and
   `Advance(...)` instead of real `Task.Delay` waits.
 - **One `Entry` class** replaces `ICacheItem`, `ValueCacheItem` and `ReferenceCacheItem` (the struct was
@@ -59,7 +61,7 @@ timing that changes. The old code stays in git history.
   - `Created`: when the key entered the cache; never changes. Used by `OldestCreated`.
   - `LastWritten`: when the value was last written; equals `Created` at first, moved by `TryUpdate`.
     Absolute expiration counts from here.
-  - `LastAccess`: last read or write, updated atomically (`Interlocked` on ticks). Sliding expiration and
+  - `LastAccess`: last read or write, updated atomically (`Interlocked`). Sliding expiration and
     `LeastRecentlyUsed` count from here.
 
   A read updates `LastAccess` in place, without `TryUpdate` on the dictionary.
@@ -71,8 +73,10 @@ timing that changes. The old code stays in git history.
   sweep has not removed yet, at most one `EvictionInterval` late, and its XML doc says so.
 - **Options validation and infinite TTL.** `TimeToLive = Timeout.InfiniteTimeSpan` means no expiration:
   no sweep is started and only the capacity bounds the cache. `null` still means 5 minutes. Any other
-  `TimeToLive <= TimeSpan.Zero`, or an `EvictionInterval <= TimeSpan.Zero`, throws
-  `ArgumentOutOfRangeException` in the constructor.
+  `TimeToLive <= TimeSpan.Zero` throws `ArgumentOutOfRangeException` in the constructor. So does an
+  explicit `EvictionInterval` outside the range `PeriodicTimer` accepts (1 ms to about 49.7 days), also
+  with an infinite `TimeToLive`. The default, 10% of the time to live, is kept between 300 ms and that
+  maximum.
 - **`ClearAsync` becomes `Clear()`**: synchronous, it empties `_entries` and detaches every flight in
   `_inFlight`, as `TryRemove` does for one key: waiters still get their value, which is not cached.
 - **Clean-ups**: the unused `Result<TValue>` record and the needless `#pragma warning disable CS1998` go;
@@ -81,9 +85,10 @@ timing that changes. The old code stays in git history.
 - **Capacity: a hard cap with a throw flag or an eviction policy.**
   - `Capacity = 0` means unlimited (and `ThrowIfCapacityExceeded` is ignored); `Capacity < 0` throws
     `ArgumentOutOfRangeException` in the constructor.
-  - Only `_entries` counts; running factories do not. Promoting a completed value (factory success or
-    `TryAdd`) goes through a capacity lock, held only when `Capacity > 0`: check the count, evict or throw
-    when full, insert. Reads take no lock.
+  - Only `_entries` counts; running factories do not. Promoting a factory's value, `TryRemove` and `Clear`
+    go through one write lock, so a detached flight is never cached. `TryAdd` takes it only when
+    `Capacity > 0`. When the cache is full, the lock also covers the count check, the eviction or throw,
+    and the insert. Reads take no lock.
   - With `ThrowIfCapacityExceeded`, a full cache throws `InvalidOperationException`. `TryAdd` throws.
     `GetOrCreateAsync` throws before starting the factory; if the cache fills while the factory runs, the
     value is discarded and every waiter gets the exception.
@@ -106,7 +111,7 @@ Fixed by the rewrite, each pinned by a test.
 | 4 | `GetOrCreateAsync` cancellation | The caller's token only reaches `WriteAsync`, which never waits on an unbounded channel; the factory gets the cache's token and `await self.Task` cannot be cancelled. A cancelled caller waits until the factory ends. | The caller's token cancels the caller's own wait (`WaitAsync(ct)`): that call ends with `OperationCanceledException` at once. The factory, shared by every waiter, gets the cache's token (cancelled by `Dispose`), keeps running and caches its value. A token already cancelled on entry throws before any factory starts. |
 | 5 | `Dispose` | Messages still in a channel when the token is cancelled never complete their `TaskCompletionSource`: those callers hang forever. `Dispose` blocks synchronously on every consumer and on the background task, so a factory that ignores the token blocks it. A second `Dispose` throws `ObjectDisposedException` from `Cancel` on the disposed `CancellationTokenSource`. | `Dispose` cancels the cache's token, stops the `PeriodicTimer`, clears the entries and returns at once, without waiting for factories. A waiting caller always completes with the factory's outcome: `OperationCanceledException` if the factory honours the token, otherwise its value, which is no longer cached. `Dispose` is idempotent; afterwards every public member throws `ObjectDisposedException`. |
 | 6 | `ThrowIfCapacityExceeded` with the default `Capacity = 0` | `_cache.Count - Capacity == 0` holds on an empty cache, so the first `TryAdd` / `GetOrCreateAsync` throws. | `Capacity = 0` is unlimited; the flag is ignored. |
-| 7 | Capacity check (`_cache.Count - Capacity == 0`) | Checked with `==` outside any lock: concurrent adds can push `Count` past `Capacity`, and from then on the check never fires again. | Hard cap: the check and the insert happen under the capacity lock; `Count` never exceeds `Capacity`. |
+| 7 | Capacity check (`_cache.Count - Capacity == 0`) | Checked with `==` outside any lock: concurrent adds can push `Count` past `Capacity`, and from then on the check never fires again. | Hard cap: the check and the insert happen under the write lock; `Count` never exceeds `Capacity`. |
 | 8 | `TryAdd` with capacity and no throw | Never evicts: `TryAdd` grows the cache past `Capacity`. | `TryAdd` evicts by the policy like `GetOrCreateAsync`. |
 | 9 | Eviction (`_addedItemsQueue`, `TryEvictOldestIfNeededAsync`) | The queue is drained only on eviction, so with expirations and no capacity pressure it grows for good. A key removed and re-added has a stale entry ahead in the queue, so eviction removes the newly re-added key instead of the oldest one. Also, `IndexOutOfRangeException` is thrown for a full cache. | No queue: the victim is the entry with the oldest timestamp for the policy. A full cache throws `InvalidOperationException`. |
 | 10 | Factory completion (`_cache.TryAdd` result ignored) | If a concurrent `TryAdd` inserted the key while the factory ran, the caller gets the factory's value while the cache keeps the other one, and the key is enqueued twice for eviction. | The factory's value is promoted only if its flight is still current and `_entries` has no value for the key; a value added meanwhile is never overwritten, and the waiters still get the factory's value. |
@@ -139,7 +144,7 @@ behaviour per test, `Method_Scenario_Expected` names, FluentAssertions only. All
 | `TryUpdate`, expiration | For a value type and a reference type alike: after `TryUpdate` at TTL − ε, the key is still live until a full TTL after the update; with `OldestCreated` it keeps its original place (bug 12). `TryUpdate` on a key whose factory is running returns `false`. |
 | Views | After the clock passes the TTL and before any sweep: `ContainsKey` is `false`, `Keys` and `Values` leave the key out (bug 13). A key whose factory is running is absent from all four views. `TryRemove` on a running key: waiters get the value, the cache stays empty, the next `GetOrCreateAsync` runs the factory again. |
 | `Clear` | Removes every entry (`Count` is 0, `TryGetValue` is `false` for each key). A factory running during `Clear` still completes its waiters, and its value is not cached. |
-| Options | `TimeToLive = Timeout.InfiniteTimeSpan`: an entry is still there after the clock advances by years. `TimeToLive` of zero or negative (other than infinite) and `EvictionInterval` of zero or negative throw `ArgumentOutOfRangeException`. |
+| Options | `TimeToLive = Timeout.InfiniteTimeSpan`: an entry is still there after the clock advances by years. `TimeToLive` of zero or negative (other than infinite) and an `EvictionInterval` below 1 ms or above about 49.7 days throw `ArgumentOutOfRangeException`. |
 | `GetOrCreateAsync`, slow synchronous factory | While the first caller's factory blocks synchronously (e.g. on a `ManualResetEventSlim`), a second call on the same key returns a pending task without blocking its thread (bug 3). |
 
 ## Behaviours carried over from the old suite
