@@ -22,16 +22,16 @@ namespace Hector.Reflection
             Type xType = x.GetType();
             Type yType = y.GetType();
 
-            TypeAccessor TTypeAccessor = TypeAccessor.Create(xType);
-            TypeAccessor RTypeAccessor = TypeAccessor.Create(yType);
+            TypeAccessor xAccessor = TypeAccessor.Create(xType);
+            TypeAccessor yAccessor = TypeAccessor.Create(yType);
 
-            Dictionary<string, Member> TmemberDict =
-                TTypeAccessor
+            Dictionary<string, Member> xMembers =
+                xAccessor
                     .GetVisibleMemberList(xType)
                     .ToDictionary(x => x.Name);
 
-            Dictionary<string, Member> RmemberDict =
-                RTypeAccessor
+            Dictionary<string, Member> yMembers =
+                yAccessor
                     .GetVisibleMemberList(yType)
                     .ToDictionary(x => x.Name);
 
@@ -39,23 +39,23 @@ namespace Hector.Reflection
 
             if (properties is null)
             {
-                if (!TmemberDict.Keys.ToHashSet().SetEquals(RmemberDict.Keys))
+                if (!xMembers.Keys.ToHashSet().SetEquals(yMembers.Keys))
                 {
                     return false;
                 }
 
-                properties = TmemberDict.Keys.ToArray();
+                properties = xMembers.Keys.ToArray();
             }
             else
             {
                 foreach (string property in properties)
                 {
-                    if (!TmemberDict.ContainsKey(property))
+                    if (!xMembers.ContainsKey(property))
                     {
                         throw new ArgumentException($"Property '{property}' not found on type {xType.FullName}", nameof(orderedProperties));
                     }
 
-                    if (!RmemberDict.ContainsKey(property))
+                    if (!yMembers.ContainsKey(property))
                     {
                         throw new ArgumentException($"Property '{property}' not found on type {yType.FullName}", nameof(orderedProperties));
                     }
@@ -64,19 +64,19 @@ namespace Hector.Reflection
 
             foreach (string property in properties)
             {
-                Member TMember = TmemberDict[property];
-                Member RMember = RmemberDict[property];
+                Member xMember = xMembers[property];
+                Member yMember = yMembers[property];
 
-                Type tMemberType = useUnderlyingTypeForNullables ? Nullable.GetUnderlyingType(TMember.Type) ?? TMember.Type : TMember.Type;
-                Type rMemberType = useUnderlyingTypeForNullables ? Nullable.GetUnderlyingType(RMember.Type) ?? RMember.Type : RMember.Type;
+                Type xMemberType = useUnderlyingTypeForNullables ? Nullable.GetUnderlyingType(xMember.Type) ?? xMember.Type : xMember.Type;
+                Type yMemberType = useUnderlyingTypeForNullables ? Nullable.GetUnderlyingType(yMember.Type) ?? yMember.Type : yMember.Type;
 
-                if (tMemberType != rMemberType)
+                if (xMemberType != yMemberType)
                 {
                     return false;
                 }
 
-                object xValue = TTypeAccessor[x, property];
-                object yValue = RTypeAccessor[y, property];
+                object xValue = xAccessor[x, property];
+                object yValue = yAccessor[y, property];
 
                 if (xValue is null && yValue is null)
                 {
