@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Excel;
+using Hector.Testing.Support;
 
 namespace Hector.Excel.Tests
 {

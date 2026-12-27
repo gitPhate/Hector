@@ -13,6 +13,23 @@ namespace Hector.Threading.Tests.Parallel
     {
         private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
+        // The returned task completes only once the given number of bodies are waiting on it at the same time.
+        private static Func<Task> Rendezvous(int participants)
+        {
+            int arrived = 0;
+            TaskCompletionSource everyone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            return () =>
+            {
+                if (Interlocked.Increment(ref arrived) == participants)
+                {
+                    everyone.SetResult();
+                }
+
+                return everyone.Task;
+            };
+        }
+
         [Fact]
         public async Task DoInParallelCollectingResultsAsync_FuncOverload_MapsEachModelToItsOwnResult()
         {
@@ -127,6 +144,42 @@ namespace Hector.Threading.Tests.Parallel
                     models,
                     (a, ct) => Task.FromResult(new[] { a }),
                     degreeOfParallelism: -1);
+
+            results.Keys.Should().BeEquivalentTo(models);
+        }
+
+        [Fact]
+        public async Task DoInParallelCollectingResultsAsync_FuncOverloadWithUnlimitedDegreeOfParallelism_RunsMoreBodiesAtOnceThanProcessors()
+        {
+            int[] models = Enumerable.Range(1, Environment.ProcessorCount * 4).ToArray();
+            Func<Task> arrive = Rendezvous(models.Length);
+
+            Dictionary<int, int[]> results = await ParallelHelper.DoInParallelCollectingResultsAsync(
+                models,
+                async (a, ct) =>
+                {
+                    await arrive();
+                    return new[] { a };
+                },
+                degreeOfParallelism: -1).WaitAsync(TestTimeout);
+
+            results.Keys.Should().BeEquivalentTo(models);
+        }
+
+        [Fact]
+        public async Task DoInParallelCollectingResultsAsync_DictionaryOverloadWithUnlimitedDegreeOfParallelism_RunsMoreBodiesAtOnceThanProcessors()
+        {
+            int[] models = Enumerable.Range(1, Environment.ProcessorCount * 4).ToArray();
+            Func<Task> arrive = Rendezvous(models.Length);
+
+            Dictionary<int, int[]> results = await ParallelHelper.DoInParallelCollectingResultsAsync<int, int>(
+                models,
+                async (a, dict, ct) =>
+                {
+                    await arrive();
+                    dict.TryAdd(a, [a]);
+                },
+                degreeOfParallelism: -1).WaitAsync(TestTimeout);
 
             results.Keys.Should().BeEquivalentTo(models);
         }

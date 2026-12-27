@@ -8,7 +8,8 @@ namespace Hector.Excel
 {
     /// <param name="Order">The order declared on the attribute, if any.</param>
     /// <param name="SortOrder">The order the column sorts by: the declared one, or the property's declaration index among the columns.</param>
-    internal sealed record ExcelColumn(PropertyInfo Property, string ColumnName, ushort? Order, int SortOrder);
+    /// <param name="IsAttributed">Whether the property carries <see cref="ExcelFieldAttribute"/>.</param>
+    internal sealed record ExcelColumn(PropertyInfo Property, string ColumnName, ushort? Order, int SortOrder, bool IsAttributed);
 
     /// <summary>
     /// Single source of truth for how a type maps to worksheet columns, shared by <see cref="ExcelReader"/> and <see cref="ExcelWriter"/>.
@@ -25,10 +26,11 @@ namespace Hector.Excel
         /// resolved and checked, so excluding a property never changes the others.</param>
         public static ExcelColumn[] Resolve<T>(string[]? propertiesToExclude = null)
         {
-            Type type = typeof(T);
-            bool attributed = type.HasPropertyAttribute<ExcelFieldAttribute>();
+            PropertyInfo[] properties = typeof(T).GetHierarchicalOrderedPropertyList();
+            // Looked up on the list, since on an interface the attributed properties can all be inherited ones
+            bool attributed = properties.Any(p => p.IsDefined(typeof(ExcelFieldAttribute), false));
 
-            (PropertyInfo Property, ExcelFieldAttribute? Attribute)[] candidates = type.GetHierarchicalOrderedPropertyList()
+            (PropertyInfo Property, ExcelFieldAttribute? Attribute)[] candidates = properties
                 .Select(p => (p, Attribute: p.GetCustomAttribute<ExcelFieldAttribute>()))
                 .Where(x => !attributed || x.Attribute is not null)
                 .ToArray();
@@ -41,7 +43,8 @@ namespace Hector.Excel
                         x.Property,
                         x.Attribute?.ColumnName.ToNullIfBlank() ?? x.Property.Name,
                         declaredOrder,
-                        declaredOrder ?? index);
+                        declaredOrder ?? index,
+                        x.Attribute is not null);
                 })
                 .ToArray();
 

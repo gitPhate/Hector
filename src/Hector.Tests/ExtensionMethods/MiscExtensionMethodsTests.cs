@@ -56,6 +56,67 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
+        public void ConvertTo_AssignableValue_ReturnsSameInstance()
+        {
+            object guid = new Guid("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10");
+            object stream = new MemoryStream();
+
+            guid.ConvertTo(typeof(object)).Should().BeSameAs(guid);
+            stream.ConvertTo(typeof(Stream)).Should().BeSameAs(stream);
+            stream.ConvertTo(typeof(IDisposable)).Should().BeSameAs(stream);
+        }
+
+        [Theory]
+        [InlineData((byte)6)]
+        [InlineData(6)]
+        [InlineData(6L)]
+        [InlineData("Ram")]
+        public void ConvertTo_IntegralNumberOrMemberName_ReturnsEnum(object value)
+        {
+            value.ConvertTo(typeof(DriveType)).Should().Be(DriveType.Ram);
+            value.ConvertTo(typeof(DriveType?)).Should().Be(DriveType.Ram);
+        }
+
+        [Theory]
+        [InlineData("Networ")]
+        [InlineData("ram")]
+        [InlineData("6")]
+        [InlineData("-1")]
+        [InlineData("")]
+        public void ConvertTo_TextMatchingNoEnumMember_ThrowsArgumentException(string value)
+        {
+            Action act = () => value.ConvertTo(typeof(DriveType));
+
+            act.Should().Throw<ArgumentException>();
+        }
+
+        [Fact]
+        public void ConvertTo_NumberOutsideTheEnumUnderlyingType_ThrowsOverflowException()
+        {
+            Action act = () => (1L << 32).ConvertTo(typeof(DriveType));
+
+            act.Should().Throw<OverflowException>();
+        }
+
+        [Fact]
+        public void ConvertTo_String_ReturnsGuid()
+        {
+            Guid guid = new("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10");
+            string text = guid.ToString();
+
+            text.ConvertTo(typeof(Guid)).Should().Be(guid);
+            text.ConvertTo(typeof(Guid?)).Should().Be(guid);
+        }
+
+        [Fact]
+        public void ConvertTo_InvalidGuidText_ThrowsFormatException()
+        {
+            Action act = () => "abc".ConvertTo(typeof(Guid));
+
+            act.Should().Throw<FormatException>();
+        }
+
+        [Fact]
         public void TryConvertTo_ConvertibleValue_ReturnsTrueAndValue()
         {
             "42".TryConvertTo(out int value).Should().BeTrue();
@@ -127,6 +188,44 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Theory]
+        [InlineData("6")]
+        [InlineData("99")]
+        [InlineData(" -1")]
+        [InlineData("+6")]
+        public void ToEnum_Number_ReturnsNull(string s)
+        {
+            s.ToEnum<DriveType>().Should().BeNull();
+        }
+
+        [Fact]
+        public void ToEnum_NumberOfAMemberWithAllowNumbers_ReturnsValue()
+        {
+            "6".ToEnum<DriveType>(allowNumbers: true).Should().Be(DriveType.Ram);
+        }
+
+        [Theory]
+        [InlineData("99")]
+        [InlineData("-1")]
+        public void ToEnum_NumberOfNoMemberWithAllowNumbers_ReturnsNull(string s)
+        {
+            s.ToEnum<DriveType>(allowNumbers: true).Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData("99")]
+        [InlineData("-1")]
+        public void ToEnum_NumberOfNoMemberWithFailureValue_ReturnsFailureValue(string s)
+        {
+            s.ToEnum<DriveType>(failureValue: DriveType.Fixed, allowNumbers: true).Should().Be(DriveType.Fixed);
+        }
+
+        [Fact]
+        public void ToEnum_CommaSeparatedNamesWithoutFlags_ReturnsNull()
+        {
+            "Monday, Tuesday".ToEnum<DayOfWeek>().Should().BeNull();
+        }
+
+        [Theory]
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
@@ -154,6 +253,172 @@ namespace Hector.Tests.ExtensionMethods
             "network".TryParseToEnum(out DriveType value, ignoreCase: true).Should().BeTrue();
             value.Should().Be(DriveType.Network);
             "network".TryParseToEnum(out DriveType _).Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData("6")]
+        [InlineData("99")]
+        [InlineData(" -1")]
+        [InlineData("+6")]
+        public void TryParseToEnum_Number_ReturnsFalse(string s)
+        {
+            s.TryParseToEnum(out DriveType value).Should().BeFalse();
+            value.Should().Be(default(DriveType));
+        }
+
+        [Fact]
+        public void TryParseToEnum_NumberOfAMemberWithAllowNumbers_ReturnsTrueAndValue()
+        {
+            "6".TryParseToEnum(out DriveType value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(DriveType.Ram);
+        }
+
+        [Theory]
+        [InlineData("99")]
+        [InlineData("-1")]
+        public void TryParseToEnum_NumberOfNoMemberWithAllowNumbers_ReturnsFalseAndDefault(string s)
+        {
+            s.TryParseToEnum(out DriveType value, allowNumbers: true).Should().BeFalse();
+            value.Should().Be(default(DriveType));
+        }
+
+        [Fact]
+        public void TryParseToEnum_CommaSeparatedNamesWithoutFlags_ReturnsFalseAndDefault()
+        {
+            "Monday, Tuesday".TryParseToEnum(out DayOfWeek value).Should().BeFalse();
+            value.Should().Be(default(DayOfWeek));
+        }
+
+        [Theory]
+        [InlineData("Read, Write", Permissions.Read | Permissions.Write)]
+        [InlineData("3", Permissions.Read | Permissions.Write)]
+        [InlineData("7", Permissions.Read | Permissions.Write | Permissions.Execute)]
+        public void TryParseToEnum_FlagsCombination_ReturnsTrueAndValue(string s, Permissions expected)
+        {
+            s.TryParseToEnum(out Permissions value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData("0")]
+        [InlineData("8")]
+        [InlineData("9")]
+        [InlineData("-1")]
+        public void TryParseToEnum_FlagsNumberThatCombinesNoMembers_ReturnsFalseAndDefault(string s)
+        {
+            s.TryParseToEnum(out Permissions value, allowNumbers: true).Should().BeFalse();
+            value.Should().Be(default(Permissions));
+        }
+
+        [Theory]
+        [InlineData("1")]
+        [InlineData("4")]
+        public void TryParseToEnum_FlagsBitsOfAMemberThatIsNotComplete_ReturnsFalse(string s)
+        {
+            s.TryParseToEnum(out CompositeFlags _, allowNumbers: true).Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryParseToEnum_FlagsOverlappingMembers_ReturnsTrueAndValue()
+        {
+            "7".TryParseToEnum(out CompositeFlags value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(CompositeFlags.Low | CompositeFlags.High);
+        }
+
+        [Theory]
+        [InlineData("-1", SignedFlags.Negative)]
+        [InlineData("0", SignedFlags.None)]
+        public void TryParseToEnum_FlagsMemberWithSignedOrZeroValue_ReturnsTrueAndValue(string s, SignedFlags expected)
+        {
+            s.TryParseToEnum(out SignedFlags value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(expected);
+        }
+
+        [Flags]
+        public enum Permissions
+        {
+            Read = 1,
+            Write = 2,
+            Execute = 4
+        }
+
+        [Flags]
+        public enum CompositeFlags
+        {
+            Low = 3,
+            High = 6
+        }
+
+        [Flags]
+        public enum SignedFlags : sbyte
+        {
+            Negative = -1,
+            None = 0
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeType_ReturnsBoxedValue()
+        {
+            "Network".TryParseToEnum(typeof(DriveType), out object? value).Should().BeTrue();
+            value.Should().Be(DriveType.Network);
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeTypeUnknownName_ReturnsFalseAndNull()
+        {
+            "Networ".TryParseToEnum(typeof(DriveType), out object? value).Should().BeFalse();
+            value.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void TryParseToEnum_RuntimeTypeNullOrBlank_ReturnsFalseAndNull(string? s)
+        {
+            s!.TryParseToEnum(typeof(DriveType), out object? value).Should().BeFalse();
+            value.Should().BeNull();
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeTypeNumber_ReturnsFalseAndNull()
+        {
+            "6".TryParseToEnum(typeof(DriveType), out object? value).Should().BeFalse();
+            value.Should().BeNull();
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeTypeNumberWithAllowNumbers_ReturnsBoxedValue()
+        {
+            "6".TryParseToEnum(typeof(DriveType), out object? value, allowNumbers: true).Should().BeTrue();
+            value.Should().Be(DriveType.Ram);
+        }
+
+        [Theory]
+        [InlineData("99")]
+        [InlineData("-1")]
+        public void TryParseToEnum_RuntimeTypeNumberOfNoMemberWithAllowNumbers_ReturnsFalseAndNull(string s)
+        {
+            s.TryParseToEnum(typeof(DriveType), out object? value, allowNumbers: true).Should().BeFalse();
+            value.Should().BeNull();
+        }
+
+        [Fact]
+        public void TryParseToEnum_RuntimeTypeDifferentCase_MatchesOnlyWhenIgnoreCase()
+        {
+            "network".TryParseToEnum(typeof(DriveType), out object? value, ignoreCase: true).Should().BeTrue();
+            value.Should().Be(DriveType.Network);
+            "network".TryParseToEnum(typeof(DriveType), out object? _).Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(typeof(int))]
+        [InlineData(typeof(DriveType?))]
+        public void TryParseToEnum_RuntimeTypeThatIsNotAnEnum_ThrowsArgumentException(Type type)
+        {
+            Action act = () => "Network".TryParseToEnum(type, out object? _);
+
+            act.Should().Throw<ArgumentException>();
         }
     }
 }

@@ -36,7 +36,7 @@ namespace Hector.Threading.Parallel
             return DoInParallelCollectingResultsCoreAsync(models, actionTask, degreeOfParallelism);
         }
 
-        // -1 means unlimited, like ParallelOptions.MaxDegreeOfParallelism.
+        // -1 means unlimited.
         private static void ValidateDegreeOfParallelism(int degreeOfParallelism)
         {
             if (degreeOfParallelism == 0 || degreeOfParallelism < -1)
@@ -50,11 +50,14 @@ namespace Hector.Threading.Parallel
         {
             ConcurrentDictionary<TKey, TResult[]> resultDataDict = new();
 
+            // Parallel.ForEachAsync reads -1 as Environment.ProcessorCount, not as unlimited.
+            int maxDegreeOfParallelism = degreeOfParallelism == -1 ? int.MaxValue : degreeOfParallelism;
+
             await System.Threading.Tasks.Parallel
                 .ForEachAsync
                 (
                     models.Distinct(),
-                    new ParallelOptions { MaxDegreeOfParallelism = degreeOfParallelism },
+                    new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism },
                     (x, c) => new ValueTask(actionTask(x, resultDataDict, c))
                 )
                 .ConfigureAwait(false);

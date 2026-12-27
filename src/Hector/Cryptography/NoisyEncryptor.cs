@@ -1,212 +1,130 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 
 namespace Hector.Cryptography
 {
-    public class NoisyEncryptor
+    /// <summary>
+    /// Obfuscates a string: UTF-8 bytes, every bit inverted, the whole bit string reversed, each bit written as a random
+    /// char of the "zero" or "one" alphabet, optionally followed by a random "noise" char.
+    /// </summary>
+    /// <remarks>
+    /// This is obfuscation without a key, not encryption: anyone knowing the format can read the value.
+    /// Do not use it to protect secrets.
+    /// </remarks>
+    public static class NoisyEncryptor
     {
-        private readonly Random _random;
-        private readonly char[] _charsForZero;
-        private readonly char[] _charsForOne;
-        private readonly char[] _charsInTheMiddle;
+        private const string CharsForZero = "/[]{~)@#_,;:";
+        private const string CharsForOne = "+-%?}<>(!";
+        private const string CharsForNoise = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&|*^=";
 
-        public string String { get; set; }
-        public int Noise { get; set; }
+        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-        private NoisyEncryptor(string str, int noise)
+        /// <summary>Obfuscates <paramref name="value"/>.</summary>
+        /// <param name="value">The text to obfuscate.</param>
+        /// <param name="noisePercentage">Probability (0-100) of appending a noise char after each encoded bit.</param>
+        /// <exception cref="ArgumentNullException">The value is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The noise percentage is outside 0-100.</exception>
+        /// <exception cref="ArgumentException">The value is not valid UTF-16, such as a lone surrogate.</exception>
+        public static string Encode(string value, int noisePercentage = 0)
         {
-            _random = new Random();
-            _charsForZero = "/[]{~)@#_,;:".ToCharArray();
-            _charsForOne = "+-%?}<>(!".ToCharArray();
-            _charsInTheMiddle = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&|*^=".ToCharArray();
+            ArgumentNullException.ThrowIfNull(value);
+            ArgumentOutOfRangeException.ThrowIfNegative(noisePercentage);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(noisePercentage, 100);
 
-            String = str;
-            Noise = noise;
-        }
-
-        public static string Encode(string str, int inMiddleCharsStrength = 0)
-        {
-            NoisyEncryptor obj = new(str, inMiddleCharsStrength);
-            string encodedStr = obj.Encode();
-            return encodedStr;
-        }
-
-        public static string Decode(string str)
-        {
-            NoisyEncryptor obj = new(str, 0);
-            string decodedStr = obj.Decode();
-            return decodedStr;
-        }
-
-        private string Encode()
-        {
-            string workedString =
-                BinaryString
-                    .FromString(String, Encoding.UTF8)
-                    .InvertBinaries()
-                    .ReverseBinaries()
-                    .ToString();
-
-            StringBuilder buffer = new(workedString.Length * 2);
-            int index;
-
-            foreach (char c in workedString)
+            byte[] bytes;
+            try
             {
-                if (c == '0')
-                {
-                    index = _random.Next(_charsForZero.Length);
-                    buffer.Append(_charsForZero[index]);
-                }
-                else
-                {
-                    index = _random.Next(_charsForOne.Length);
-                    buffer.Append(_charsForOne[index]);
-                }
+                bytes = StrictUtf8.GetBytes(value);
+            }
+            catch (EncoderFallbackException ex)
+            {
+                throw new ArgumentException("The value is not a valid UTF-16 string", nameof(value), ex);
+            }
 
-                if (_random.Next(100) > 100 - Noise)
+            StringBuilder buffer = new(bytes.Length * 8 * 2);
+
+            // Inverting the bits and reversing the whole bit string means: last byte first, least significant bit first.
+            for (int i = bytes.Length - 1; i >= 0; i--)
+            {
+                for (int bit = 0; bit < 8; bit++)
                 {
-                    index = _random.Next(_charsInTheMiddle.Length);
-                    buffer.Append(_charsInTheMiddle[index]);
+                    bool invertedBit = ((bytes[i] >> bit) & 1) == 0;
+                    buffer.Append(RandomChar(invertedBit ? CharsForOne : CharsForZero));
+
+                    if (Random.Shared.Next(100) < noisePercentage)
+                    {
+                        buffer.Append(RandomChar(CharsForNoise));
+                    }
                 }
             }
 
             return buffer.ToString();
         }
 
-        private string Decode()
+        /// <summary>Reads back a value produced by <see cref="Encode"/>.</summary>
+        /// <remarks>A value cut by whole bytes cannot be detected and decodes to a shorter text.</remarks>
+        /// <param name="value">The obfuscated text.</param>
+        /// <exception cref="ArgumentNullException">The value is null.</exception>
+        /// <exception cref="ArgumentException">The value contains chars outside the alphabets, does not hold a whole number of bytes, or does not decode to valid UTF-8.</exception>
+        public static string Decode(string value)
         {
-            HashSet<char> charsInTheMiddle = [.. _charsInTheMiddle];
-            HashSet<char> charsForZero = [.. _charsForZero];
-            HashSet<char> charsForOne = [.. _charsForOne];
+            ArgumentNullException.ThrowIfNull(value);
 
-            StringBuilder buffer = new(String.Length);
+            List<bool> bits = new(value.Length);
 
-            foreach (char c in String.Where(x => !charsInTheMiddle.Contains(x)))
+            for (int i = 0; i < value.Length; i++)
             {
-                if (charsForZero.Contains(c))
+                char c = value[i];
+
+                if (CharsForNoise.Contains(c, StringComparison.Ordinal))
                 {
-                    buffer.Append('0');
+                    continue;
                 }
-                else if (charsForOne.Contains(c))
+
+                if (CharsForZero.Contains(c, StringComparison.Ordinal))
                 {
-                    buffer.Append('1');
+                    bits.Add(false);
+                }
+                else if (CharsForOne.Contains(c, StringComparison.Ordinal))
+                {
+                    bits.Add(true);
                 }
                 else
                 {
-                    throw new ArgumentException($"Invalid character '{c}'");
+                    throw new ArgumentException($"Invalid character '{c}' at position {i}", nameof(value));
                 }
             }
 
-            return
-                BinaryString
-                    .FromBinaryString(buffer.ToString())
-                    .ReverseBinaries()
-                    .InvertBinaries()
-                    .OriginalString;
-        }
-    }
-    class BinaryString
-    {
-        private readonly Encoding _encoding;
-        private readonly string _binaryString;
-
-        public byte[] Bytes { get; set; }
-        public string OriginalString => _encoding.GetString(Bytes);
-
-        public static BinaryString FromString(string str, Encoding? encoding = null)
-        {
-            encoding ??= Encoding.UTF8;
-            byte[] bytes = encoding.GetBytes(str);
-            return new(bytes, encoding);
-        }
-
-        public static BinaryString FromByteArray(byte[] byteArray, Encoding? encoding = null) =>
-            new(byteArray, encoding);
-
-        public static BinaryString FromBinaryString(string binaryString, Encoding? encoding = null)
-        {
-            if (binaryString.Any(x => x != '0' && x != '1'))
+            if (bits.Count % 8 != 0)
             {
-                throw new ArgumentException($"The provided string '{binaryString}' is not a binary string");
+                throw new ArgumentException($"The value holds {bits.Count} bits, which is not a whole number of bytes", nameof(value));
             }
 
-            byte[] byteArray = GetByteArrayFromBinaryString(binaryString);
+            bits.Reverse();
 
-            return new BinaryString(byteArray, encoding);
-        }
-
-        private BinaryString(byte[] byteArray, Encoding? encoding = null)
-        {
-            encoding ??= Encoding.UTF8;
-            Bytes = byteArray;
-
-            _encoding = encoding;
-            _binaryString =
-                string
-                .Join
-                (
-                    string.Empty,
-                    byteArray
-                        .Select(x => Convert.ToString(x, 2).PadLeft(8, '0'))
-                );
-        }
-
-        public BinaryString InvertBinaries()
-        {
-            StringBuilder buffer = new();
-
-            foreach (char c in _binaryString)
+            byte[] bytes = new byte[bits.Count / 8];
+            for (int i = 0; i < bytes.Length; i++)
             {
-                buffer.Append((c == '1') ? '0' : '1');
+                int invertedByte = 0;
+                for (int bit = 0; bit < 8; bit++)
+                {
+                    invertedByte = (invertedByte << 1) | (bits[(8 * i) + bit] ? 1 : 0);
+                }
+
+                bytes[i] = (byte)~invertedByte;
             }
 
-            string invertedBinaryStr = buffer.ToString();
-            byte[] bytes = GetByteArrayFromBinaryString(invertedBinaryStr);
-
-            return new BinaryString(bytes);
-        }
-
-        public BinaryString ReverseBinaries()
-        {
-            string[] strArray =
-                _binaryString
-                    .ToCharArray()
-                    .Select(x => x.ToString())
-                    .ToArray();
-
-            Array.Reverse(strArray);
-            byte[] bytes = GetByteArrayFromBinaryString(string.Join(string.Empty, strArray));
-
-            return new BinaryString(bytes);
-        }
-
-        public override bool Equals(object? obj)
-        {
-            if (obj is not BinaryString binStr)
+            try
             {
-                return false;
+                return StrictUtf8.GetString(bytes);
             }
-
-            return OriginalString.Equals(binStr.OriginalString);
-        }
-
-        public override int GetHashCode() => OriginalString.GetHashCode();
-
-        public override string ToString() => _binaryString;
-
-        private static byte[] GetByteArrayFromBinaryString(string binaryStr)
-        {
-            int numOfBytes = binaryStr.Length / 8;
-            byte[] bytes = new byte[numOfBytes];
-
-            for (int i = 0; i < numOfBytes; ++i)
+            catch (DecoderFallbackException ex)
             {
-                bytes[i] = Convert.ToByte(binaryStr.Substring(8 * i, 8), 2);
+                throw new ArgumentException("The value does not decode to a valid UTF-8 string", nameof(value), ex);
             }
-
-            return bytes;
         }
+
+        private static char RandomChar(string alphabet) => alphabet[Random.Shared.Next(alphabet.Length)];
     }
 }

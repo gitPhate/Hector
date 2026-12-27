@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Text;
 
 namespace Hector.Compression
@@ -110,29 +111,35 @@ namespace Hector.Compression
             return decompressed.ToString();
         }
 
-        private byte[] OutputToBytes(IList<int> output)
+        private byte[] OutputToBytes(int[] output)
         {
-            BitArray bits = new(output.ToArray());
-            BitArray reducedBits = bits.ToMaxSignificantBits(out int maxSignBitIndex);
-            byte[] outputBytes = reducedBits.ToByteArray();
+            // With at least 8 bits per code, the padding of the last byte is too short to be read as a code
+            int width = Math.Max(8, BitOperations.Log2((uint)output.Max()) + 1);
+            BitArray bits = new(output.Length * width);
+
+            for (int i = 0; i < bits.Length; ++i)
+            {
+                bits[i] = (output[i / width] & (1 << (i % width))) != 0;
+            }
+
+            byte[] outputBytes = bits.ToByteArray();
             byte[] newBytes = new byte[outputBytes.Length + 1];
-            newBytes[0] = ConvertIntToSingleByte(maxSignBitIndex);
+            newBytes[0] = (byte)(width - 1);
             Array.Copy(outputBytes, 0, newBytes, 1, outputBytes.Length);
             return newBytes;
         }
 
         private int[] BytesToOutput(byte[] bytes)
         {
-            int maxSignBitIndex = bytes[0];
-            int maxBytesNumber = maxSignBitIndex + 1;
+            int width = bytes[0] + 1;
 
             BitArray bits = new(bytes.Skip(1).ToArray());
 
             var integerChunks =
                 bits
                     .ToArray()
-                    .Split(maxSignBitIndex + 1)
-                    .Where(x => x.Length == maxBytesNumber)
+                    .Split(width)
+                    .Where(x => x.Length == width)
                     .Select(x => new BitArray(x));
 
             int[] output =
@@ -142,16 +149,6 @@ namespace Hector.Compression
                     .ToArray();
 
             return output;
-        }
-
-        private static byte ConvertIntToSingleByte(int n)
-        {
-            if (n < 0 || n > 255)
-            {
-                throw new FormatException($"Unable to convert {n} to a single byte");
-            }
-
-            return (byte)n;
         }
     }
 }

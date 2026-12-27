@@ -27,11 +27,11 @@ namespace Hector.Excel
 
         public abstract IAsyncEnumerable<object?[]> ReadRowsAsync(CancellationToken ct);
 
-        protected static void ReadProperties(TypeAccessor accessor, PropertyInfo[] properties, object item, object?[] values)
+        protected static void ReadProperties(TypeAccessor[] accessors, PropertyInfo[] properties, object item, object?[] values)
         {
             for (int c = 0; c < properties.Length; ++c)
             {
-                values[c] = accessor[item, properties[c].Name];
+                values[c] = accessors[c][item, properties[c].Name];
             }
         }
     }
@@ -55,7 +55,7 @@ namespace Hector.Excel
 #pragma warning restore CS1998
     }
 
-    internal sealed class ArrayRowSource<T>(T[] data, PropertyInfo[] properties, TypeAccessor accessor, string[] columnNames, string?[] numberFormats)
+    internal sealed class ArrayRowSource<T>(T[] data, PropertyInfo[] properties, TypeAccessor[] accessors, string[] columnNames, string?[] numberFormats)
         : MaterialisedRowSource(columnNames, numberFormats)
     {
         protected override IEnumerable<object?[]> ReadRows()
@@ -69,7 +69,7 @@ namespace Hector.Excel
                     continue;
                 }
 
-                ReadProperties(accessor, properties, item, values);
+                ReadProperties(accessors, properties, item, values);
                 yield return values;
             }
         }
@@ -100,7 +100,7 @@ namespace Hector.Excel
         }
     }
 
-    internal sealed class AsyncRowSource<T>(IAsyncEnumerable<T> data, PropertyInfo[] properties, TypeAccessor accessor, string[] columnNames, string?[] numberFormats)
+    internal sealed class AsyncRowSource<T>(IAsyncEnumerable<T> data, PropertyInfo[] properties, TypeAccessor[] accessors, string[] columnNames, string?[] numberFormats)
         : ExcelRowSource(columnNames, numberFormats)
     {
         public override bool CanEnumerateTwice => false;
@@ -116,7 +116,7 @@ namespace Hector.Excel
                     continue;
                 }
 
-                ReadProperties(accessor, properties, item, values);
+                ReadProperties(accessors, properties, item, values);
                 yield return values;
             }
         }

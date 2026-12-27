@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Hector.Testing.Support;
 
 namespace Hector.Tests.ExtensionMethods
 {
@@ -84,6 +85,7 @@ namespace Hector.Tests.ExtensionMethods
         [InlineData("test", 0, 4, "test")]
         [InlineData("test", 3, 2, "t")]
         [InlineData("test", 2, 100, "st")]
+        [InlineData("hello", 1, int.MaxValue, "ello")]
         [InlineData("test", -5, 2, "te")]
         [InlineData("test", 1, 0, "")]
         [InlineData("test", 1, -1, "")]
@@ -108,13 +110,18 @@ namespace Hector.Tests.ExtensionMethods
         [InlineData("123", typeof(ushort), (ushort)123)]
         [InlineData("123", typeof(uint), 123U)]
         [InlineData("123", typeof(ulong), 123UL)]
-        [InlineData("1,234.56", typeof(double), 1234.56)]
         [InlineData("(123.45)", typeof(decimal), -123.45)]
+        [InlineData("\u00a4123.45", typeof(decimal), 123.45)]
+        [InlineData("1.5e3", typeof(double), 1500d)]
+        [InlineData("15", typeof(int?), 15)]
+        [InlineData("123", typeof(byte?), (byte)123)]
+        [InlineData("-9999.99", typeof(double?), -9999.99)]
         public void ToNumber_ValidInput_ReturnsParsedValue(string input, Type type, object expected)
         {
             object? result = input.ToNumber(type);
 
-            result.Should().BeOfType(type).And.Be(Convert.ChangeType(expected, type, CultureInfo.InvariantCulture));
+            Type numericType = Nullable.GetUnderlyingType(type) ?? type;
+            result.Should().BeOfType(numericType).And.Be(Convert.ChangeType(expected, numericType, CultureInfo.InvariantCulture));
         }
 
         [Theory]
@@ -130,7 +137,16 @@ namespace Hector.Tests.ExtensionMethods
         [InlineData("abc", typeof(ushort))]
         [InlineData("abc", typeof(uint))]
         [InlineData("abc", typeof(ulong))]
+        [InlineData("1,5", typeof(double))]
+        [InlineData("1,234.56", typeof(double))]
         [InlineData("123", typeof(string))]
+        [InlineData("abc", typeof(int?))]
+        [InlineData("256", typeof(byte?))]
+        [InlineData("", typeof(int?))]
+        [InlineData("1", typeof(DayOfWeek))]
+        [InlineData("abc", typeof(DayOfWeek))]
+        [InlineData("1", typeof(DayOfWeek?))]
+        [InlineData("abc", typeof(DayOfWeek?))]
         [InlineData("", typeof(int))]
         [InlineData(null, typeof(int))]
         public void ToNumber_InvalidOrMissingInput_ReturnsNull(string? input, Type type)
@@ -143,6 +159,13 @@ namespace Hector.Tests.ExtensionMethods
         {
             "42".ToNumber<int>().Should().Be(42);
             "abc".ToNumber<int>().Should().BeNull();
+            "1,5".ToNumber<double>().Should().BeNull();
+        }
+
+        [Fact]
+        public void ToNumber_AnyNumberStyles_AcceptsThousandsSeparator()
+        {
+            "1,234.56".ToNumber<double>(numberStyles: NumberStyles.Any).Should().Be(1234.56);
         }
 
         [Fact]
@@ -167,6 +190,37 @@ namespace Hector.Tests.ExtensionMethods
             ms.Position.Should().Be(0);
             using StreamReader reader = new(ms, Encoding.UTF8, leaveOpen: true);
             reader.ReadToEnd().Should().Be("hector è cool");
+        }
+
+        [Fact]
+        public async Task WriteStreamAsync_DefaultEncoding_WritesUtf8WithoutBom()
+        {
+            using MemoryStream ms = new();
+
+            await "{}".WriteStreamAsync(ms);
+
+            ms.ToArray().Should().Equal(0x7B, 0x7D);
+        }
+
+        [Fact]
+        public async Task WriteStreamAsync_Utf8Encoding_WritesBom()
+        {
+            using MemoryStream ms = new();
+
+            await "{}".WriteStreamAsync(ms, Encoding.UTF8);
+
+            ms.ToArray().Should().Equal(0xEF, 0xBB, 0xBF, 0x7B, 0x7D);
+        }
+
+        [Fact]
+        public async Task WriteStreamAsync_NonSeekableStream_WritesText()
+        {
+            using MemoryStream ms = new();
+            using NonSeekableStream stream = new(ms);
+
+            await "{}".WriteStreamAsync(stream);
+
+            ms.ToArray().Should().Equal(0x7B, 0x7D);
         }
 
         [Fact]

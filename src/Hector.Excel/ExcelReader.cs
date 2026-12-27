@@ -233,7 +233,6 @@ namespace Hector.Excel
         private static Dictionary<int, PropertyInfo> BuildPropertyByOrdinalMap<T>(ExcelDataReader reader, HeaderMode headerMode)
         {
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>();
-            bool attributed = typeof(T).HasPropertyAttribute<ExcelFieldAttribute>();
             int fieldCount = reader.FieldCount;
 
             Dictionary<int, PropertyInfo> map = [];
@@ -242,9 +241,9 @@ namespace Hector.Excel
             {
                 ExcelColumn column = columns[position];
 
-                // A get-only property is never read. In a class without [ExcelField] its column is not required, in one with
-                // [ExcelField] the attribute makes it part of the contract.
-                bool isRequired = column.Property.SetMethod?.IsPublic == true || attributed;
+                // A get-only property is never read. Its column is required only when the property itself carries [ExcelField],
+                // which makes it part of the contract.
+                bool isRequired = column.Property.SetMethod?.IsPublic == true || column.IsAttributed;
 
                 if (headerMode == HeaderMode.HasHeader && isRequired)
                 {
@@ -266,7 +265,7 @@ namespace Hector.Excel
             return map;
         }
 
-        private enum ValueKind { Convert, Guid, TimeSpan, DateTimeOffset, DateOnly, TimeOnly, Enum }
+        private enum ValueKind { Convert, TimeSpan, DateTimeOffset, DateOnly, TimeOnly, Enum }
 
         // Everything about a column that only depends on its property type, resolved once per read
         // instead of once per cell.
@@ -296,11 +295,6 @@ namespace Hector.Excel
 
         private static ValueKind ClassifyKind(Type underlyingType)
         {
-            if (underlyingType == typeof(Guid))
-            {
-                return ValueKind.Guid;
-            }
-
             if (underlyingType == typeof(TimeSpan))
             {
                 return ValueKind.TimeSpan;
@@ -362,47 +356,39 @@ namespace Hector.Excel
                     return FromExcelSerial(oaDate, uses1904Dates);
                 }
 
-                // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell)
-                // but none of them are IConvertible.ToType targets, so Convert.ChangeType (inside ConvertTo)
-                // throws InvalidCastException for all four - parse them explicitly instead of losing the value.
-                switch (column.Kind)
+                // TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell) and are
+                // parsed explicitly: ConvertTo cannot convert to TimeSpan or DateTimeOffset, and for an enum it
+                // rejects numbers written as text, which is what a numeric cell becomes here.
+                return column.Kind switch
                 {
-                    case ValueKind.Guid:
-                        return Guid.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
-                    case ValueKind.TimeSpan:
-                        return cellValue switch
-                        {
-                            int or double => TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture)),
-                            _ => TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
-                        };
-                    case ValueKind.DateTimeOffset:
-                        return cellValue switch
-                        {
-                            // A date serial has no offset: it takes the local one, like a date cell or a text without offset
-                            int or double => new DateTimeOffset(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture), uses1904Dates)),
-                            _ => DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
-                        };
-                    case ValueKind.DateOnly:
-                        return cellValue switch
-                        {
-                            DateTime dateTime => DateOnly.FromDateTime(dateTime),
-                            // Sylvan returns a whole number as an int, not as a double
-                            int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture), uses1904Dates)),
-                            _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
-                        };
-                    case ValueKind.TimeOnly:
-                        return cellValue switch
-                        {
-                            DateTime dateTime => TimeOnly.FromDateTime(dateTime),
-                            TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
-                            int or double => TimeOnly.FromTimeSpan(TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
-                            _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
-                        };
-                    case ValueKind.Enum:
-                        return Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty);
-                    default:
-                        return RestoreWholeNumber(cellValue).ConvertTo(propertyType, CultureInfo.InvariantCulture);
-                }
+                    ValueKind.TimeSpan => cellValue switch
+                    {
+                        int or double => TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture)),
+                        _ => TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    },
+                    ValueKind.DateTimeOffset => cellValue switch
+                    {
+                        // A date serial has no offset: it takes the local one, like a date cell or a text without offset
+                        int or double => new DateTimeOffset(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture), uses1904Dates)),
+                        _ => DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    },
+                    ValueKind.DateOnly => cellValue switch
+                    {
+                        DateTime dateTime => DateOnly.FromDateTime(dateTime),
+                        // Sylvan returns a whole number as an int, not as a double
+                        int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture), uses1904Dates)),
+                        _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    },
+                    ValueKind.TimeOnly => cellValue switch
+                    {
+                        DateTime dateTime => TimeOnly.FromDateTime(dateTime),
+                        TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
+                        int or double => TimeOnly.FromTimeSpan(TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
+                        _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    },
+                    ValueKind.Enum => Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty),
+                    _ => RestoreWholeNumber(cellValue).ConvertTo(propertyType, CultureInfo.InvariantCulture),
+                };
             }
             catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException or ExcelFormulaException)
             {
