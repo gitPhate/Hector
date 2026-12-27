@@ -74,10 +74,16 @@ namespace Hector
 
         public static object? ToNumber(this string? s, Type type, IFormatProvider? formatProvider = null, NumberStyles numberStyles = DefaultNumberStyles)
         {
-            static bool isNumericType(Type? type) => (uint)(Type.GetTypeCode(type) - 4) <= 11u;
+            static bool isNumericType(Type type) => !type.IsEnum && (uint)(Type.GetTypeCode(type) - 4) <= 11u;
 
-            if (s.IsNullOrBlankString()
-                || (type is null || !isNumericType(type)))
+            if (s.IsNullOrBlankString() || type is null)
+            {
+                return null;
+            }
+
+            type = Nullable.GetUnderlyingType(type) ?? type;
+
+            if (!isNumericType(type))
             {
                 return null;
             }

@@ -112,11 +112,15 @@ namespace Hector.Tests.ExtensionMethods
         [InlineData("(123.45)", typeof(decimal), -123.45)]
         [InlineData("\u00a4123.45", typeof(decimal), 123.45)]
         [InlineData("1.5e3", typeof(double), 1500d)]
+        [InlineData("15", typeof(int?), 15)]
+        [InlineData("123", typeof(byte?), (byte)123)]
+        [InlineData("-9999.99", typeof(double?), -9999.99)]
         public void ToNumber_ValidInput_ReturnsParsedValue(string input, Type type, object expected)
         {
             object? result = input.ToNumber(type);
 
-            result.Should().BeOfType(type).And.Be(Convert.ChangeType(expected, type, CultureInfo.InvariantCulture));
+            Type numericType = Nullable.GetUnderlyingType(type) ?? type;
+            result.Should().BeOfType(numericType).And.Be(Convert.ChangeType(expected, numericType, CultureInfo.InvariantCulture));
         }
 
         [Theory]
@@ -135,6 +139,13 @@ namespace Hector.Tests.ExtensionMethods
         [InlineData("1,5", typeof(double))]
         [InlineData("1,234.56", typeof(double))]
         [InlineData("123", typeof(string))]
+        [InlineData("abc", typeof(int?))]
+        [InlineData("256", typeof(byte?))]
+        [InlineData("", typeof(int?))]
+        [InlineData("1", typeof(DayOfWeek))]
+        [InlineData("abc", typeof(DayOfWeek))]
+        [InlineData("1", typeof(DayOfWeek?))]
+        [InlineData("abc", typeof(DayOfWeek?))]
         [InlineData("", typeof(int))]
         [InlineData(null, typeof(int))]
         public void ToNumber_InvalidOrMissingInput_ReturnsNull(string? input, Type type)
