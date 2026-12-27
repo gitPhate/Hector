@@ -66,12 +66,12 @@ namespace Hector.IO
         {
             foreach (DirectoryInfo dir in parent.GetDirectories())
             {
-                if (namesToExclude.Contains(dir.Name, StringComparer.OrdinalIgnoreCase))
+                if (IsNamedIn(dir, namesToExclude))
                 {
                     continue;
                 }
 
-                bool matches = dirsToDelete is null || dirsToDelete.Contains(dir.Name, StringComparer.OrdinalIgnoreCase);
+                bool matches = dirsToDelete is null || IsNamedIn(dir, dirsToDelete);
                 if (matches && !ContainsFolder(dir, namesToExclude))
                 {
                     dir.Delete(true);
@@ -90,7 +90,9 @@ namespace Hector.IO
             && !IsLink(parent)
             && parent
                 .EnumerateDirectories()
-                .Any(dir => names.Contains(dir.Name, StringComparer.OrdinalIgnoreCase) || ContainsFolder(dir, names));
+                .Any(dir => IsNamedIn(dir, names) || ContainsFolder(dir, names));
+
+        private static bool IsNamedIn(DirectoryInfo di, string[] names) => names.Contains(di.Name, StringComparer.OrdinalIgnoreCase);
 
         // LinkTarget reads from disk, so check the already loaded attributes first.
         private static bool IsLink(DirectoryInfo di) =>
