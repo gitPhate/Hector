@@ -258,7 +258,7 @@ namespace Hector.Excel
             return map;
         }
 
-        private enum ValueKind { Convert, Guid, TimeSpan, DateTimeOffset, DateOnly, TimeOnly, Enum }
+        private enum ValueKind { Convert, TimeSpan, DateTimeOffset, DateOnly, TimeOnly, Enum }
 
         // Everything about a column that only depends on its property type, resolved once per read
         // instead of once per cell.
@@ -288,11 +288,6 @@ namespace Hector.Excel
 
         private static ValueKind ClassifyKind(Type underlyingType)
         {
-            if (underlyingType == typeof(Guid))
-            {
-                return ValueKind.Guid;
-            }
-
             if (underlyingType == typeof(TimeSpan))
             {
                 return ValueKind.TimeSpan;
@@ -354,12 +349,11 @@ namespace Hector.Excel
                     return FromExcelSerial(oaDate);
                 }
 
-                // Guid/TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell) and are
+                // TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell) and are
                 // parsed explicitly: ConvertTo cannot convert to TimeSpan or DateTimeOffset, and for an enum it
                 // rejects numbers written as text, which is what a numeric cell becomes here.
                 return column.Kind switch
                 {
-                    ValueKind.Guid => Guid.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty),
                     ValueKind.TimeSpan => TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture),
                     ValueKind.DateTimeOffset => DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture),
                     ValueKind.DateOnly => cellValue switch
