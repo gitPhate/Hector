@@ -81,7 +81,8 @@ namespace Hector.Reflection
 
         private static readonly ConcurrentDictionary<(TypeAccessor, Type), Member[]> _visibleMembers = new();
 
-        // A member hidden with "new" is listed once per declaration, while the accessor only reaches the most derived one
+        // A member hidden with "new" is listed once per declaration, while the accessor only reaches the most derived one.
+        // Known limit: a property hidden by a public field is the exception, since the accessor still reaches the property.
         internal static Member[] GetVisibleMemberList(this TypeAccessor typeAccessor, Type type, string[]? propertiesToExclude = null)
         {
             Member[] members = _visibleMembers.GetOrAdd((typeAccessor, type), static x => BuildVisibleMemberList(x.Item1, x.Item2));
