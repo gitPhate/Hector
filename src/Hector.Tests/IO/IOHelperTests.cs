@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
@@ -294,6 +295,53 @@ namespace Hector.Tests.IO
             string dir = CreateDir("a");
 
             IOHelper.FindFilesInDirectoryTree(dir, f => Path.GetFileName(f) == "hector-does-not-exist.txt").Should().BeNull();
+        }
+
+        [Fact]
+        public void FindFilesInDirectoryTree_NestedFolder_SearchesEveryParentUpToTheRoot()
+        {
+            string root = Path.GetPathRoot(_baseDirPath)!;
+            string parent = Path.Combine(root, "a");
+            string dir = Path.Combine(parent, "b");
+            List<string> searched = [];
+
+            string? result = IOHelper.FindFilesInDirectoryTree(dir, _ => true, path => { searched.Add(path); return []; });
+
+            result.Should().BeNull();
+            searched.Should().Equal(dir, parent, root);
+        }
+
+        [Fact]
+        public void FindFilesInDirectoryTree_FileOnlyInRoot_ReturnsIt()
+        {
+            string root = Path.GetPathRoot(_baseDirPath)!;
+            string file = Path.Combine(root, "target.txt");
+
+            string? result = IOHelper.FindFilesInDirectoryTree(Path.Combine(root, "a", "b"), _ => true, path => path == root ? [file] : []);
+
+            result.Should().Be(file);
+        }
+
+        [Fact]
+        public void FindFilesInDirectoryTree_StartingFromRoot_SearchesIt()
+        {
+            string root = Path.GetPathRoot(_baseDirPath)!;
+            string file = Path.Combine(root, "target.txt");
+
+            string? result = IOHelper.FindFilesInDirectoryTree(root, _ => true, path => path == root ? [file] : []);
+
+            result.Should().Be(file);
+        }
+
+        [Fact]
+        public void FindFilesInDirectoryTree_UncPath_SearchesTheShareRootLast()
+        {
+            Assert.SkipUnless(OperatingSystem.IsWindows(), "UNC paths exist only on Windows");
+            List<string> searched = [];
+
+            IOHelper.FindFilesInDirectoryTree(@"\\server\share\a", _ => true, path => { searched.Add(path); return []; });
+
+            searched.Should().Equal(@"\\server\share\a", @"\\server\share");
         }
 
         [Fact]

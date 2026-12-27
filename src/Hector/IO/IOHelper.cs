@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -25,22 +26,20 @@ namespace Hector.IO
             }
         }
 
-        public static string? FindFilesInDirectoryTree(string dirPath, Func<string, bool> predicate)
-        {
-            DirectoryInfo di = new(dirPath);
+        public static string? FindFilesInDirectoryTree(string dirPath, Func<string, bool> predicate) =>
+            FindFilesInDirectoryTree(dirPath, predicate, Directory.EnumerateFiles);
 
-            while (di.Parent is not null)
+        // The file listing is a parameter so that tests can search a root without writing to it.
+        internal static string? FindFilesInDirectoryTree(string dirPath, Func<string, bool> predicate, Func<string, IEnumerable<string>> enumerateFiles)
+        {
+            for (DirectoryInfo? di = new(dirPath); di is not null; di = di.Parent)
             {
-                string? file = Directory
-                    .EnumerateFiles(di.FullName, "*", SearchOption.TopDirectoryOnly)
-                    .FirstOrDefault(predicate);
+                string? file = enumerateFiles(di.FullName).FirstOrDefault(predicate);
 
                 if (file is not null)
                 {
                     return file;
                 }
-
-                di = di.Parent;
             }
 
             return null;
