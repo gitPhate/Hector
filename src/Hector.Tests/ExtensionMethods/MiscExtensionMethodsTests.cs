@@ -188,6 +188,44 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Theory]
+        [InlineData("6")]
+        [InlineData("99")]
+        [InlineData(" -1")]
+        [InlineData("+6")]
+        public void ToEnum_Number_ReturnsNull(string s)
+        {
+            s.ToEnum<DriveType>().Should().BeNull();
+        }
+
+        [Fact]
+        public void ToEnum_NumberOfAMemberWithAllowNumbers_ReturnsValue()
+        {
+            "6".ToEnum<DriveType>(allowNumbers: true).Should().Be(DriveType.Ram);
+        }
+
+        [Theory]
+        [InlineData("99")]
+        [InlineData("-1")]
+        public void ToEnum_NumberOfNoMemberWithAllowNumbers_ReturnsNull(string s)
+        {
+            s.ToEnum<DriveType>(allowNumbers: true).Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData("99")]
+        [InlineData("-1")]
+        public void ToEnum_NumberOfNoMemberWithFailureValue_ReturnsFailureValue(string s)
+        {
+            s.ToEnum<DriveType>(failureValue: DriveType.Fixed, allowNumbers: true).Should().Be(DriveType.Fixed);
+        }
+
+        [Fact]
+        public void ToEnum_CommaSeparatedNamesWithoutFlags_ReturnsNull()
+        {
+            "Monday, Tuesday".ToEnum<DayOfWeek>().Should().BeNull();
+        }
+
+        [Theory]
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
@@ -226,7 +264,6 @@ namespace Hector.Tests.ExtensionMethods
         {
             s.TryParseToEnum(out DriveType value).Should().BeFalse();
             value.Should().Be(default(DriveType));
-            s.ToEnum<DriveType>().Should().BeNull();
         }
 
         [Fact]
@@ -234,7 +271,6 @@ namespace Hector.Tests.ExtensionMethods
         {
             "6".TryParseToEnum(out DriveType value, allowNumbers: true).Should().BeTrue();
             value.Should().Be(DriveType.Ram);
-            "6".ToEnum<DriveType>(allowNumbers: true).Should().Be(DriveType.Ram);
         }
 
         [Theory]
@@ -244,10 +280,6 @@ namespace Hector.Tests.ExtensionMethods
         {
             s.TryParseToEnum(out DriveType value, allowNumbers: true).Should().BeFalse();
             value.Should().Be(default(DriveType));
-            s.ToEnum<DriveType>(allowNumbers: true).Should().BeNull();
-            s.ToEnum<DriveType>(failureValue: DriveType.Fixed, allowNumbers: true).Should().Be(DriveType.Fixed);
-            s.TryParseToEnum(typeof(DriveType), out object? boxed, allowNumbers: true).Should().BeFalse();
-            boxed.Should().BeNull();
         }
 
         [Fact]
@@ -255,7 +287,6 @@ namespace Hector.Tests.ExtensionMethods
         {
             "Monday, Tuesday".TryParseToEnum(out DayOfWeek value).Should().BeFalse();
             value.Should().Be(default(DayOfWeek));
-            "Monday, Tuesday".ToEnum<DayOfWeek>().Should().BeNull();
         }
 
         [Theory]
@@ -361,6 +392,15 @@ namespace Hector.Tests.ExtensionMethods
         {
             "6".TryParseToEnum(typeof(DriveType), out object? value, allowNumbers: true).Should().BeTrue();
             value.Should().Be(DriveType.Ram);
+        }
+
+        [Theory]
+        [InlineData("99")]
+        [InlineData("-1")]
+        public void TryParseToEnum_RuntimeTypeNumberOfNoMemberWithAllowNumbers_ReturnsFalseAndNull(string s)
+        {
+            s.TryParseToEnum(typeof(DriveType), out object? value, allowNumbers: true).Should().BeFalse();
+            value.Should().BeNull();
         }
 
         [Fact]
