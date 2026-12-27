@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -150,6 +151,49 @@ namespace Hector.Tests.IO
             IOHelper.DeleteFolders(_baseDirPath.CombinePaths("keep", "root"), pathTokensToExclude: ["keep"]);
 
             Directory.Exists(dir).Should().BeFalse();
+        }
+
+        // Junctions need no privileges on Windows, unlike symbolic links.
+        private static void CreateDirLink(string link, string target)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Directory.CreateSymbolicLink(link, target);
+                return;
+            }
+
+            using Process process = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { RedirectStandardOutput = true })!;
+            process.WaitForExit();
+            process.ExitCode.Should().Be(0);
+        }
+
+        [Fact]
+        public void DeleteFolders_DirsToDelete_DoesNotFollowLinks()
+        {
+            string outside = CreateDir("shared", "bin");
+            string link = CreateDir("root", "project").CombinePaths("library");
+            CreateDirLink(link, _baseDirPath.CombinePaths("shared"));
+
+            IOHelper.DeleteFolders(_baseDirPath.CombinePaths("root"), ["bin"]);
+
+            Directory.Exists(outside).Should().BeTrue();
+            Directory.Exists(link).Should().BeTrue();
+
+            // In the test host the recursive delete of Dispose is denied on a junction, so remove it first.
+            Directory.Delete(link);
+        }
+
+        [Fact]
+        public void DeleteFolders_NoFilters_DeletesLinksButNotTheirTargets()
+        {
+            string outside = CreateDir("shared", "bin");
+            string link = CreateDir("root").CombinePaths("library");
+            CreateDirLink(link, _baseDirPath.CombinePaths("shared"));
+
+            IOHelper.DeleteFolders(_baseDirPath.CombinePaths("root"));
+
+            Directory.Exists(link).Should().BeFalse();
+            Directory.Exists(outside).Should().BeTrue();
         }
 
         [Fact]

@@ -77,7 +77,7 @@ namespace Hector.IO
                 {
                     dir.Delete(true);
                 }
-                else if (!IsLink(dir) || dir.ResolveLinkTarget(true) is { Exists: true })
+                else if (!IsLink(dir)) // Never entered: the target may be outside the path.
                 {
                     // A matching folder that has to stay still loses all its other subfolders.
                     DeleteSubfolders(dir, matches ? null : dirsToDelete, namesToExclude);
