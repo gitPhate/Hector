@@ -338,6 +338,39 @@ namespace Hector.Reflection.Tests
         public void CompareProperties_TypedAsObjectWithDifferentValues_ReturnsFalse() =>
             PropertiesComparer.CompareProperties<object, object>(new Basic { Id = 1 }, new Basic { Id = 2 }).Should().BeFalse();
 
+        public static TheoryData<object, object> EqualSimpleValues => new()
+        {
+            { 1, 1 },
+            { "ab", "ab" },
+            { 1.0m, 1.00m },
+            { new Guid("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10"), new Guid("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10") }
+        };
+
+        [Theory]
+        [MemberData(nameof(EqualSimpleValues))]
+        public void CompareProperties_EqualSimpleValues_ReturnsTrue(object x, object y) =>
+            PropertiesComparer.CompareProperties(x, y).Should().BeTrue();
+
+        public static TheoryData<object, object> DifferentSimpleValues => new()
+        {
+            { 1, 2 },
+            { 1, 1L },
+            { true, false },
+            { "ab", "cd" },
+            { 1.5m, 2.5m },
+            { DayOfWeek.Monday, DayOfWeek.Friday },
+            { new Guid("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10"), new Guid("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a11") }
+        };
+
+        [Theory]
+        [MemberData(nameof(DifferentSimpleValues))]
+        public void CompareProperties_DifferentSimpleValues_ReturnsFalse(object x, object y) =>
+            PropertiesComparer.CompareProperties(x, y).Should().BeFalse();
+
+        [Fact]
+        public void CompareProperties_SimpleValuesWithOrderedProperties_ComparesListedOnly() =>
+            PropertiesComparer.CompareProperties("ab", "cd", [nameof(string.Length)]).Should().BeTrue();
+
         [Fact]
         public void CompareProperties_TypedAsBaseClassWithEqualValues_ReturnsTrue() =>
             PropertiesComparer.CompareProperties<Basic, Basic>(new BasicDerived { Id = 1, Rank = 1 }, new BasicDerived { Id = 1, Rank = 1 }).Should().BeTrue();

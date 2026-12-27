@@ -23,10 +23,16 @@ namespace Hector.Reflection
             Type xType = x.GetType();
             Type yType = y.GetType();
 
+            IEnumerable<string>? properties = orderedProperties.ToNullIfEmpty();
+
+            // The members of a simple value don't expose the value itself (an int has none, a decimal only its scale)
+            if (properties is null && (IsSimpleValue(xType) || IsSimpleValue(yType)))
+            {
+                return x.Equals(y);
+            }
+
             Dictionary<string, (Type Type, Func<object?> Read)> xMembers = GetMembers(x, typeof(T));
             Dictionary<string, (Type Type, Func<object?> Read)> yMembers = GetMembers(y, typeof(R));
-
-            IEnumerable<string>? properties = orderedProperties.ToNullIfEmpty();
 
             if (properties is null)
             {
@@ -86,6 +92,9 @@ namespace Hector.Reflection
 
             return true;
         }
+
+        private static bool IsSimpleValue(Type type) =>
+            type.IsSimpleType() || type == typeof(Guid);
 
         private static Dictionary<string, (Type Type, Func<object?> Read)> GetMembers(object item, Type declaredType)
         {
