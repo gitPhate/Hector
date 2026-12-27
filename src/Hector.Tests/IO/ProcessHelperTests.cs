@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Hector.IO;
@@ -29,7 +30,7 @@ namespace Hector.Tests.IO
         {
             ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c echo lol");
 
-            result.Output.Should().Contain("lol");
+            result.Output.Should().Be("lol");
             result.Error.Should().BeEmpty();
         }
 
@@ -40,6 +41,38 @@ namespace Hector.Tests.IO
 
             result.Output.Should().BeEmpty();
             result.Error.Should().Be("oops");
+        }
+
+        [Fact]
+        public async Task RunAsync_BlankLinesOnStandardOutput_KeepsThem()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"echo.& echo a& echo.& echo.   & echo b\"");
+
+            result.Output.Should().Be(Lines("", "a", "", "   ", "b"));
+        }
+
+        [Fact]
+        public async Task RunAsync_BlankLinesOnStandardError_KeepsThem()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"(echo.& echo a& echo.& echo.   & echo b)>&2\"");
+
+            result.Error.Should().Be(Lines("", "a", "", "   ", "b"));
+        }
+
+        [Fact]
+        public async Task RunAsync_TrailingBlankLinesOnStandardOutput_KeepsThem()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"echo a& echo.& echo.\"");
+
+            result.Output.Should().Be(Lines("a", "", ""));
+        }
+
+        [Fact]
+        public async Task RunAsync_TrailingBlankLinesOnStandardError_KeepsThem()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"(echo a& echo.& echo.)>&2\"");
+
+            result.Error.Should().Be(Lines("a", "", ""));
         }
 
         [Fact]
@@ -75,6 +108,61 @@ namespace Hector.Tests.IO
             await act.Should().ThrowAsync<TimeoutException>();
 
             ProcessHelper.DetectRunningProcess(name).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task RunAsync_ProcessReadingStdInToTheEnd_ReceivesOnlyTheCommands()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("sort.exe", stdInCmdList: ["b", "a"], timeoutInMs: 10_000);
+
+            result.Output.Should().Be(Lines("a", "b"));
+        }
+
+        [Fact]
+        public async Task RunAsync_LastStdInCommandContainingExit_StillTerminates()
+        {
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/q", stdInCmdList: ["echo exit code ok"], timeoutInMs: 10_000);
+
+            result.Output.Should().Contain("exit code ok");
+        }
+
+        [Fact]
+        public async Task RunAsync_StdInCommandsWithLargeOutput_DoesNotDeadlock()
+        {
+            // Both the input and the output are far larger than a pipe buffer
+            string[] commands = Enumerable.Range(0, 2000).Select(i => $"echo {i} {new string('x', 200)}").ToArray();
+
+            ProcessResult result = await Task
+                .Run(() => ProcessHelper.RunAsync("cmd.exe", "/q", stdInCmdList: commands, timeoutInMs: 10_000))
+                .WaitAsync(TimeSpan.FromSeconds(20));
+
+            result.Output.Should().Contain("1999 xxx");
+        }
+
+        [Fact]
+        public async Task RunAsync_ProcessNotReadingStdIn_ThrowsTimeoutExceptionAndKillsTheProcess()
+        {
+            string name = CopyPingAs();
+            string[] commands = Enumerable.Repeat(new string('x', 1000), 1000).ToArray();
+
+            Func<Task> act = () => Task
+                .Run(() => ProcessHelper.RunAsync(Path.Combine(_tempDir, name + ".exe"), "-n 60 127.0.0.1", stdInCmdList: commands, timeoutInMs: 300))
+                .WaitAsync(TimeSpan.FromSeconds(20));
+
+            (await act.Should().ThrowAsync<TimeoutException>()).WithMessage("The process timed out and was killed*");
+            ProcessHelper.DetectRunningProcess(name).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task RunAsync_ProcessExitsBeforeReadingAllStdIn_ReturnsOutputAndExitCode()
+        {
+            // Far larger than a pipe buffer, so the process is gone before everything is written
+            string[] commands = Enumerable.Repeat(new string('x', 1000), 1000).ToArray();
+
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"echo hi& exit 3\"", stdInCmdList: commands, timeoutInMs: 10_000);
+
+            result.Output.Should().Be("hi");
+            result.ExitCode.Should().Be(3);
         }
 
         [Fact]
@@ -154,6 +242,8 @@ namespace Hector.Tests.IO
             await WaitUntilAsync(() => !ProcessHelper.DetectRunningProcess(name));
             ProcessHelper.DetectRunningProcess(name).Should().BeFalse();
         }
+
+        private static string Lines(params string[] lines) => string.Join(Environment.NewLine, lines);
 
         private string CopyPingAs()
         {

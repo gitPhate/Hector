@@ -10,6 +10,8 @@ namespace Hector
 {
     public static class StringsExtensionMethods
     {
+        private const NumberStyles DefaultNumberStyles = NumberStyles.Any & ~NumberStyles.AllowThousands;
+
         public static bool IsNullOrBlankString([NotNullWhen(false)] this string? s) => string.IsNullOrWhiteSpace(s);
         public static bool IsNotNullAndNotBlank([NotNullWhen(true)] this string? s) => !string.IsNullOrWhiteSpace(s);
         public static string StringJoin<T>(this IEnumerable<T> values, string separator) => string.Join(separator, values);
@@ -59,7 +61,7 @@ namespace Hector
             {
                 return string.Empty;
             }
-            if (startPos + len >= s.Length)
+            if (len >= s.Length - startPos)
             {
                 return s.Substring(startPos);
             }
@@ -67,15 +69,20 @@ namespace Hector
             return s.Substring(startPos, len);
         }
 
-        public static T? ToNumber<T>(this string? s, IFormatProvider? formatProvider = null, NumberStyles numberStyles = NumberStyles.Any) where T : struct =>
+        public static T? ToNumber<T>(this string? s, IFormatProvider? formatProvider = null, NumberStyles numberStyles = DefaultNumberStyles) where T : struct =>
             (T?)ToNumber(s, typeof(T), formatProvider, numberStyles);
 
-        public static object? ToNumber(this string? s, Type type, IFormatProvider? formatProvider = null, NumberStyles numberStyles = NumberStyles.Any)
+        public static object? ToNumber(this string? s, Type type, IFormatProvider? formatProvider = null, NumberStyles numberStyles = DefaultNumberStyles)
         {
-            static bool isNumericType(Type? type) => (uint)(Type.GetTypeCode(type) - 4) <= 11u;
+            if (s.IsNullOrBlankString() || type is null)
+            {
+                return null;
+            }
 
-            if (s.IsNullOrBlankString()
-                || (type is null || !isNumericType(type)))
+            type = Nullable.GetUnderlyingType(type) ?? type;
+
+            // The type code of an enum is the one of its underlying type
+            if (type.IsEnum)
             {
                 return null;
             }
@@ -103,10 +110,13 @@ namespace Hector
 
         public static async Task WriteStreamAsync(this string str, Stream stream, Encoding? encoding = null, int bufferSize = 4096)
         {
-            using StreamWriter writer = new(stream, encoding ?? Encoding.UTF8, bufferSize, true);
+            using StreamWriter writer = new(stream, encoding ?? new UTF8Encoding(false), bufferSize, true);
             await writer.WriteAsync(str).ConfigureAwait(false);
             await writer.FlushAsync().ConfigureAwait(false);
-            stream.Position = 0;
+            if (stream.CanSeek)
+            {
+                stream.Position = 0;
+            }
         }
 
         public static bool ContainsIgnoreCase(this string s, string token) => s.Contains(token, StringComparison.OrdinalIgnoreCase);

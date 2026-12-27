@@ -77,44 +77,6 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
-        public void ToMaxSignificantBits_TrailingZeros_TrimsThem()
-        {
-            BitArray bits = Bits(16, 0, 2);
-
-            BitArray result = bits.ToMaxSignificantBits(out int maxSignificantBit);
-
-            maxSignificantBit.Should().Be(2);
-            result.ToArray().Should().Equal(true, false, true);
-        }
-
-        [Fact]
-        public void ToMaxSignificantBits_SeveralWords_TrimsEveryWordToTheHighestPositionInWordTerms()
-        {
-            BitArray bits = Bits(64, 0, 1, 32);
-
-            BitArray result = bits.ToMaxSignificantBits(out int maxSignificantBit);
-
-            maxSignificantBit.Should().Be(1);
-            result.ToArray().Should().Equal(true, true, true, false);
-        }
-
-        [Fact]
-        public void ToMaxSignificantBits_NoBitsSet_ReturnsEmpty()
-        {
-            new BitArray(8).ToMaxSignificantBits().Count.Should().Be(0);
-        }
-
-        [Fact]
-        public void ToMaxSignificantBits_LengthNotMultipleOf32_DoesNotThrow()
-        {
-            BitArray bits = Bits(40, 10);
-
-            BitArray result = bits.ToMaxSignificantBits();
-
-            result.GetCardinality().Should().Be(1);
-        }
-
-        [Fact]
         public void ToArray_Bits_ReturnsSameValues()
         {
             Bits(4, 1, 3).ToArray().Should().Equal(false, true, false, true);

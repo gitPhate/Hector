@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
+using Hector.Testing.Support;
 
 namespace Hector.Excel.Tests;
 

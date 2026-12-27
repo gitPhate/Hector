@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -19,8 +20,17 @@ namespace Hector.IO
 
     public class ProcessHelper
     {
-        private static readonly string[] _newLines = ["\n", "\r\n"];
-
+        /// <summary>Runs a process without a window, captures its output and waits for it to exit.</summary>
+        /// <param name="application">The executable to run.</param>
+        /// <param name="commandLine">The arguments.</param>
+        /// <param name="workingDirectory">The working directory, the current one by default.</param>
+        /// <param name="stdInCmdList">The lines to write to standard input, which is closed after the last one.</param>
+        /// <param name="timeoutInMs">The time limit in milliseconds, 5 minutes by default.</param>
+        /// <remarks>
+        /// If the process stops reading its input before the end, for example because it exits, the remaining lines
+        /// are dropped without an error.
+        /// </remarks>
+        /// <exception cref="TimeoutException">The process did not exit in time and was killed with its children.</exception>
         public static async Task<ProcessResult> RunAsync(string application, string? commandLine = null, string? workingDirectory = null, string[]? stdInCmdList = null, int? timeoutInMs = null)
         {
             ProcessStartInfo startInfo = new()
@@ -71,57 +81,17 @@ namespace Hector.IO
 
             if (startInfo.RedirectStandardOutput)
             {
-                process.OutputDataReceived += process_OutputDataReceived;
+                process.OutputDataReceived += (_, e) => AppendLine(outputBuilder, e.Data);
             }
 
             if (startInfo.RedirectStandardError)
             {
-                process.ErrorDataReceived += process_ErrorDataReceived;
-            }
-
-            void process_OutputDataReceived(object sender, DataReceivedEventArgs e)
-            {
-                if (string.IsNullOrWhiteSpace(e.Data))
-                {
-                    return;
-                }
-
-                outputBuilder.AppendLine(e.Data);
-            }
-
-            void process_ErrorDataReceived(object sender, DataReceivedEventArgs e)
-            {
-                if (string.IsNullOrWhiteSpace(e.Data))
-                {
-                    return;
-                }
-
-                errorBuilder.AppendLine(e.Data);
+                process.ErrorDataReceived += (_, e) => AppendLine(errorBuilder, e.Data);
             }
 
             process.Start();
 
-            if (hasStdInCommands)
-            {
-                if (!process.StandardInput.BaseStream.CanWrite)
-                {
-                    throw new NotSupportedException("The standard input stream can't be written");
-                }
-
-                bool hasExitCmd = false;
-
-                foreach (string cmd in stdInCmdList!)
-                {
-                    await process.StandardInput.WriteLineAsync(cmd).ConfigureAwait(false);
-                    hasExitCmd = cmd.ContainsIgnoreCase("exit");
-                }
-
-                if (!hasExitCmd)
-                {
-                    await process.StandardInput.WriteLineAsync("exit").ConfigureAwait(false);
-                }
-            }
-
+            // Read before writing to stdin: a child blocked on a full output pipe stops accepting input
             if (startInfo.RedirectStandardOutput)
             {
                 process.BeginOutputReadLine();
@@ -135,6 +105,17 @@ namespace Hector.IO
             using CancellationTokenSource cts = new(timeoutInMs ?? 300000);
             try
             {
+                if (hasStdInCommands)
+                {
+                    Task writeTask = WriteStdInCommandsAsync(process.StandardInput, stdInCmdList!);
+
+                    // A blocked pipe write cannot be cancelled, so on timeout it is abandoned and fails once the process is killed.
+                    // Its exception is observed here to keep it away from TaskScheduler.UnobservedTaskException
+                    _ = writeTask.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
+                    await writeTask.WaitAsync(cts.Token).ConfigureAwait(false);
+                }
+
                 await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -151,14 +132,43 @@ namespace Hector.IO
                 throw new TimeoutException($"The process timed out and was killed: {startInfo.FileName} {startInfo.Arguments}");
             }
 
-            string errorMsg = errorBuilder.ToString();
-            if (!string.IsNullOrEmpty(errorMsg)
-                && _newLines.Contains(errorMsg.Substring(errorMsg.Length - 2, 2)))
+            return new ProcessResult(ToTextWithoutLastNewLine(outputBuilder), ToTextWithoutLastNewLine(errorBuilder), process.ExitCode);
+        }
+
+        private static void AppendLine(StringBuilder builder, string? line)
+        {
+            // A null line only marks the end of the stream
+            if (line is not null)
             {
-                errorMsg = errorMsg.Remove(errorMsg.Length - 2, 2);
+                builder.AppendLine(line);
+            }
+        }
+
+        // Every line was appended with a newline, so exactly the last one is removed and trailing blank lines stay
+        private static string ToTextWithoutLastNewLine(StringBuilder builder) =>
+            builder.Length == 0 ? string.Empty : builder.ToString(0, builder.Length - Environment.NewLine.Length);
+
+        private static async Task WriteStdInCommandsAsync(StreamWriter standardInput, string[] commands)
+        {
+            if (!standardInput.BaseStream.CanWrite)
+            {
+                throw new NotSupportedException("The standard input stream can't be written");
             }
 
-            return new ProcessResult(outputBuilder.ToString(), errorMsg, process.ExitCode);
+            try
+            {
+                foreach (string cmd in commands)
+                {
+                    await standardInput.WriteLineAsync(cmd).ConfigureAwait(false);
+                }
+
+                // The end of the input is what tells both shells and filters that there is nothing left to do
+                standardInput.Close();
+            }
+            catch (IOException)
+            {
+                // The process closed its input, usually by exiting: its output and exit code are still valid
+            }
         }
 
         public static bool DetectRunningProcess(string processName) => Process.GetProcessesByName(processName).Any(p => p.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
