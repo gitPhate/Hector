@@ -161,9 +161,9 @@ namespace Hector.Threading.Tests.Caching
 
             public bool Ran => _thread is not null;
 
-            public void Arm(int call, Action action)
+            public void Arm(int step, Action action)
             {
-                _remaining = call;
+                _remaining = step;
                 _action = action;
             }
 
@@ -204,7 +204,7 @@ namespace Hector.Threading.Tests.Caching
             public override bool Equals(object? obj) => ReferenceEquals(this, obj);
         }
 
-        private static async Task<bool> IsCachedAfterInvalidationDuringCreationAsync(int call, Action<MemoryCache<InterleavingKey, int>, InterleavingKey> invalidate)
+        private static async Task<bool> IsCachedAfterInvalidationDuringCreationAsync(int step, Action<MemoryCache<InterleavingKey, int>, InterleavingKey> invalidate)
         {
             Interleaving interleaving = new();
             InterleavingKey key = new(interleaving);
@@ -216,7 +216,7 @@ namespace Hector.Threading.Tests.Caching
             Task<int> waiter = cache.GetOrCreateAsync(key, factory.CreateAsync).AsTask();
             await factory.Started;
 
-            interleaving.Arm(call, () => invalidate(cache, key));
+            interleaving.Arm(step, () => invalidate(cache, key));
             factory.Release();
             await waiter;
             interleaving.Join();
@@ -275,7 +275,7 @@ namespace Hector.Threading.Tests.Caching
         [InlineData(2)]
         [InlineData(3)]
         [InlineData(4)]
-        public async Task GetOrCreateAsync_SecondCallArrivingDuringTheFirst_InvokesFactoryOnceAndSharesValue(int call)
+        public async Task GetOrCreateAsync_SecondCallArrivingDuringTheFirst_InvokesFactoryOnceAndSharesValue(int step)
         {
             Interleaving interleaving = new();
             InterleavingKey key = new(interleaving);
@@ -288,7 +288,7 @@ namespace Hector.Threading.Tests.Caching
             Task<int>? second = null;
 
             // The second call spins so that its thread only counts as blocked when the cache blocks it.
-            interleaving.Arm(call, () =>
+            interleaving.Arm(step, () =>
             {
                 second = cache.GetOrCreateAsync(key, Create).AsTask();
                 while (!second.IsCompleted)
@@ -687,9 +687,9 @@ namespace Hector.Threading.Tests.Caching
         [InlineData(3)]
         [InlineData(4)]
         [InlineData(5)]
-        public async Task TryRemove_WhileTheCreatedValueIsBeingCached_ValueDoesNotStayCached(int call)
+        public async Task TryRemove_WhileTheCreatedValueIsBeingCached_ValueDoesNotStayCached(int step)
         {
-            bool cached = await IsCachedAfterInvalidationDuringCreationAsync(call, (cache, key) => cache.TryRemove(key, out _));
+            bool cached = await IsCachedAfterInvalidationDuringCreationAsync(step, (cache, key) => cache.TryRemove(key, out _));
 
             cached.Should().BeFalse();
         }
@@ -1152,9 +1152,9 @@ namespace Hector.Threading.Tests.Caching
         [InlineData(3)]
         [InlineData(4)]
         [InlineData(5)]
-        public async Task Clear_WhileTheCreatedValueIsBeingCached_ValueDoesNotStayCached(int call)
+        public async Task Clear_WhileTheCreatedValueIsBeingCached_ValueDoesNotStayCached(int step)
         {
-            bool cached = await IsCachedAfterInvalidationDuringCreationAsync(call, (cache, _) => cache.Clear());
+            bool cached = await IsCachedAfterInvalidationDuringCreationAsync(step, (cache, _) => cache.Clear());
 
             cached.Should().BeFalse();
         }
