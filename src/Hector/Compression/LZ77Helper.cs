@@ -45,7 +45,8 @@ namespace Hector.Compression
         /// <remarks>
         /// Earlier versions returned the compressed bytes decoded with <paramref name="encoding"/> instead of Latin-1.
         /// Those strings still decompress if the encoding was Latin-1, or if it was ASCII compatible (as UTF-8 is)
-        /// and the text was pure ASCII. Any other string compressed by an earlier version is not supported.
+        /// and the text was pure ASCII. Any other string compressed by an earlier version is not supported:
+        /// it can decompress to a wrong text without an exception.
         /// </remarks>
         /// <exception cref="ArgumentException"><paramref name="data"/> contains a character above U+00FF, so it is not a compressed string.</exception>
         public static string DecompressStrings(string data, Encoding? encoding = null)
