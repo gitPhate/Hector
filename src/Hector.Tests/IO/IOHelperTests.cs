@@ -114,6 +114,45 @@ namespace Hector.Tests.IO
         }
 
         [Fact]
+        public void DeleteFolders_PathTokensToExclude_KeepsFoldersContainingExcludedOnes()
+        {
+            string excluded = CreateDir("a", "b", "keep");
+            string sibling = CreateDir("a", "other");
+
+            IOHelper.DeleteFolders(_baseDirPath, pathTokensToExclude: ["keep"]);
+
+            Directory.Exists(excluded).Should().BeTrue();
+            Directory.Exists(sibling).Should().BeFalse();
+        }
+
+        [Fact]
+        public void DeleteFolders_PathTokensToExclude_EmptiesMatchingFoldersContainingExcludedOnes()
+        {
+            string excluded = CreateDir("a", "deep", "keep");
+            string child = CreateDir("a", "other");
+            string grandchild = CreateDir("a", "deep", "other");
+            CreateDir("b", "keep");
+            string outsideMatching = CreateDir("b", "other");
+
+            IOHelper.DeleteFolders(_baseDirPath, ["a"], ["keep"]);
+
+            Directory.Exists(excluded).Should().BeTrue();
+            Directory.Exists(child).Should().BeFalse();
+            Directory.Exists(grandchild).Should().BeFalse();
+            Directory.Exists(outsideMatching).Should().BeTrue();
+        }
+
+        [Fact]
+        public void DeleteFolders_PathTokensToExclude_IgnoresFoldersAboveThePath()
+        {
+            string dir = CreateDir("keep", "root", "a");
+
+            IOHelper.DeleteFolders(_baseDirPath.CombinePaths("keep", "root"), pathTokensToExclude: ["keep"]);
+
+            Directory.Exists(dir).Should().BeFalse();
+        }
+
+        [Fact]
         public void DeleteFolders_DefaultDeleteFiles_KeepsFilesInTheBaseFolder()
         {
             string file = _baseDirPath.CombinePaths("a.txt");

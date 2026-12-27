@@ -12,20 +12,7 @@ namespace Hector.IO
 
         public static void DeleteFolders(string path, string[]? dirsToDelete = null, string[]? pathTokensToExclude = null, bool deleteFiles = false)
         {
-            foreach (string dir in Directory.EnumerateDirectories(path, "*", SearchOption.AllDirectories))
-            {
-                DirectoryInfo di = new(dir);
-                if (pathTokensToExclude is not null && FindDirectories(di, pathTokensToExclude))
-                {
-                    continue;
-                }
-
-                string dirName = di.Name;
-                if (dirsToDelete is null || dirsToDelete.Contains(dirName, StringComparer.OrdinalIgnoreCase))
-                {
-                    di.Delete(true);
-                }
-            }
+            DeleteSubfolders(new DirectoryInfo(path), dirsToDelete, pathTokensToExclude ?? []);
 
             if (!deleteFiles)
             {
@@ -76,19 +63,38 @@ namespace Hector.IO
             return revertBooleanLogic;
         }
 
-        private static bool FindDirectories(DirectoryInfo di, string[] directoryNames)
+        private static void DeleteSubfolders(DirectoryInfo parent, string[]? dirsToDelete, string[] namesToExclude)
         {
-            bool found = false;
-            while (di.Parent is not null)
+            foreach (DirectoryInfo dir in parent.GetDirectories())
             {
-                if (directoryNames.Contains(di.Name, StringComparer.OrdinalIgnoreCase))
+                if (namesToExclude.Contains(dir.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    found = true;
-                    break;
+                    continue;
                 }
-                di = di.Parent;
+
+                bool matches = dirsToDelete is null || dirsToDelete.Contains(dir.Name, StringComparer.OrdinalIgnoreCase);
+                if (matches && !ContainsFolder(dir, namesToExclude))
+                {
+                    dir.Delete(true);
+                }
+                else if (!IsLink(dir) || dir.ResolveLinkTarget(true) is { Exists: true })
+                {
+                    // A matching folder that has to stay still loses all its other subfolders.
+                    DeleteSubfolders(dir, matches ? null : dirsToDelete, namesToExclude);
+                }
             }
-            return found;
         }
+
+        // Folders behind a link need no protection: deleting the parent leaves the link target untouched.
+        private static bool ContainsFolder(DirectoryInfo parent, string[] names) =>
+            names.Length > 0
+            && !IsLink(parent)
+            && parent
+                .EnumerateDirectories()
+                .Any(dir => names.Contains(dir.Name, StringComparer.OrdinalIgnoreCase) || ContainsFolder(dir, names));
+
+        // LinkTarget reads from disk, so check the already loaded attributes first.
+        private static bool IsLink(DirectoryInfo di) =>
+            di.Attributes.HasFlag(FileAttributes.ReparsePoint) && di.LinkTarget is not null;
     }
 }
