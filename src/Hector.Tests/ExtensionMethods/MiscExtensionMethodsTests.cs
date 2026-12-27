@@ -58,7 +58,7 @@ namespace Hector.Tests.ExtensionMethods
         [Fact]
         public void ConvertTo_AssignableValue_ReturnsSameInstance()
         {
-            object guid = Guid.NewGuid();
+            object guid = new Guid("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10");
             object stream = new MemoryStream();
 
             guid.ConvertTo(typeof(object)).Should().BeSameAs(guid);
@@ -101,7 +101,7 @@ namespace Hector.Tests.ExtensionMethods
         [Fact]
         public void ConvertTo_String_ReturnsGuid()
         {
-            Guid guid = Guid.NewGuid();
+            Guid guid = new("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10");
             string text = guid.ToString();
 
             text.ConvertTo(typeof(Guid)).Should().Be(guid);

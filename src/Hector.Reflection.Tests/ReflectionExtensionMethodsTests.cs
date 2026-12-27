@@ -1064,7 +1064,7 @@ namespace Hector.Reflection.Tests
         [Fact]
         public void ToEntityList_StringIntoGuidProperties_ConvertsTheCell()
         {
-            Guid id = Guid.NewGuid();
+            Guid id = new("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10");
             DataTable table = new();
             table.Columns.Add("Id", typeof(string));
             table.Columns.Add("OptionalId", typeof(string));
@@ -1078,7 +1078,7 @@ namespace Hector.Reflection.Tests
         [Fact]
         public void ToEntityList_GuidIntoObjectProperty_SetsTheValue()
         {
-            Guid id = Guid.NewGuid();
+            Guid id = new("7d9f0c1e-3b0a-4f6e-9a55-2f1c8e4b6a10");
             DataTable table = new();
             table.Columns.Add("Payload", typeof(Guid));
             table.Rows.Add(id);
