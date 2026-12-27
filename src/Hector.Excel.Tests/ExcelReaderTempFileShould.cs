@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Hector.Testing.Support;
 
 namespace Hector.Excel.Tests;
 

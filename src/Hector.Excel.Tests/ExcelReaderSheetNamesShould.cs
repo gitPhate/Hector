@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using ClosedXML.Excel;
 using FluentAssertions;
+using Hector.Testing.Support;
 
 namespace Hector.Excel.Tests;
 

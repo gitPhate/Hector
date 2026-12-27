@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Hector.Testing.Support;
 
 namespace Hector.Tests.ExtensionMethods
 {
@@ -214,11 +215,12 @@ namespace Hector.Tests.ExtensionMethods
         [Fact]
         public async Task WriteStreamAsync_NonSeekableStream_WritesText()
         {
-            using NonSeekableStream stream = new();
+            using MemoryStream ms = new();
+            using NonSeekableStream stream = new(ms);
 
             await "{}".WriteStreamAsync(stream);
 
-            stream.ToArray().Should().Equal(0x7B, 0x7D);
+            ms.ToArray().Should().Equal(0x7B, 0x7D);
         }
 
         [Fact]
@@ -247,21 +249,6 @@ namespace Hector.Tests.ExtensionMethods
         public void ContainsIgnoreCase_Token_ReturnsExpected(string s, string token, bool expected)
         {
             s.ContainsIgnoreCase(token).Should().Be(expected);
-        }
-
-        private sealed class NonSeekableStream : MemoryStream
-        {
-            public override bool CanSeek => false;
-
-            public override long Position
-            {
-                get => throw new NotSupportedException();
-                set => throw new NotSupportedException();
-            }
-
-            public override long Seek(long offset, SeekOrigin loc) => throw new NotSupportedException();
-
-            public override void SetLength(long value) => throw new NotSupportedException();
         }
     }
 }

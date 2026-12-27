@@ -35,7 +35,7 @@ Out of scope:
 
 | Package | Contents | References |
 |---|---|---|
-| `Hector.Testing` | `TestTraits`, `Support/NoOpMemoryCache`, `Xunit/XunitReflectionSerializer` | `xunit.v3.extensibility.core`, `Microsoft.Extensions.Caching.Abstractions` |
+| `Hector.Testing` | `TestTraits`, `Support/NoOpMemoryCache`, `Support/NonSeekableStream`, `Xunit/XunitReflectionSerializer` | `xunit.v3.extensibility.core`, `Microsoft.Extensions.Caching.Abstractions` |
 | `Hector.Testing.Fixtures` | `ITestDatabaseProvider`, `IFixtureOwnedDatabaseProvider`, `TestDatabaseLease`, `TestContext`, `BaseTestFixture`, `BaseServiceFixture`, `BaseWebApiFixture<TProgram>` | `Hector.Testing`, `Hector.Data`; framework `Microsoft.AspNetCore.App`; `Microsoft.AspNetCore.Mvc.Testing` |
 | `Hector.Testing.Fixtures.PostgreSQL` | `PostgreSQLTestContainer`, `PostgreSQLDatabaseOptions`, `PostgreSQLFixtureRunner`, `DedicatedPostgreSQLDatabaseProvider`, `SharedPostgreSQLTestServer` | `Hector.Testing.Fixtures`, `Hector.Data.PostgreSQL`; `Testcontainers.PostgreSql` |
 | `Hector.Testing.Fixtures.SqlServer` | `SqlServerTestContainer`, `SqlServerDatabaseOptions`, `SqlServerFixtureRunner`, `DedicatedSqlServerDatabaseProvider`, `SharedSqlServerTestServer` | `Hector.Testing.Fixtures`, `Hector.Data.SqlServer`; `Testcontainers.MsSql` |
@@ -67,6 +67,7 @@ The base package for test libraries. New shared test utilities go here.
   `[Trait(TestTraits.Category, TestTraits.Categories.Integration)]` (decision 6).
 - `Support.NoOpMemoryCache`: an `IMemoryCache` that stores nothing. `TryGetValue` always returns `false`;
   `CreateEntry` returns an entry whose commit is a no-op. For tests that must not share cache state.
+- `Support.NonSeekableStream`: a forward-only view over another stream, for tests of code that must not seek.
 - `Xunit.XunitReflectionSerializer<T>(object instance)` and `Xunit.XunitSerializableBase<TSelf>`:
   `IXunitSerializable` by reflection over the public instance properties that are readable, writable and
   not indexers. Properties are processed in name order; when a derived type hides a property, the most
