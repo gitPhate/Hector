@@ -171,6 +171,36 @@ namespace Hector.Tests.ExtensionMethods
         }
 
         [Fact]
+        public async Task WriteStreamAsync_DefaultEncoding_WritesUtf8WithoutBom()
+        {
+            using MemoryStream ms = new();
+
+            await "{}".WriteStreamAsync(ms);
+
+            ms.ToArray().Should().Equal(0x7B, 0x7D);
+        }
+
+        [Fact]
+        public async Task WriteStreamAsync_Utf8Encoding_WritesBom()
+        {
+            using MemoryStream ms = new();
+
+            await "{}".WriteStreamAsync(ms, Encoding.UTF8);
+
+            ms.ToArray().Should().Equal(0xEF, 0xBB, 0xBF, 0x7B, 0x7D);
+        }
+
+        [Fact]
+        public async Task WriteStreamAsync_NonSeekableStream_WritesText()
+        {
+            using NonSeekableStream stream = new();
+
+            await "{}".WriteStreamAsync(stream);
+
+            stream.ToArray().Should().Equal(0x7B, 0x7D);
+        }
+
+        [Fact]
         public async Task WriteStreamAsync_CustomEncoding_UsesIt()
         {
             using MemoryStream ms = new();
@@ -196,6 +226,17 @@ namespace Hector.Tests.ExtensionMethods
         public void ContainsIgnoreCase_Token_ReturnsExpected(string s, string token, bool expected)
         {
             s.ContainsIgnoreCase(token).Should().Be(expected);
+        }
+
+        private sealed class NonSeekableStream : MemoryStream
+        {
+            public override bool CanSeek => false;
+
+            public override long Position
+            {
+                get => throw new NotSupportedException();
+                set => throw new NotSupportedException();
+            }
         }
     }
 }

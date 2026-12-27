@@ -103,10 +103,13 @@ namespace Hector
 
         public static async Task WriteStreamAsync(this string str, Stream stream, Encoding? encoding = null, int bufferSize = 4096)
         {
-            using StreamWriter writer = new(stream, encoding ?? Encoding.UTF8, bufferSize, true);
+            using StreamWriter writer = new(stream, encoding ?? new UTF8Encoding(false), bufferSize, true);
             await writer.WriteAsync(str).ConfigureAwait(false);
             await writer.FlushAsync().ConfigureAwait(false);
-            stream.Position = 0;
+            if (stream.CanSeek)
+            {
+                stream.Position = 0;
+            }
         }
 
         public static bool ContainsIgnoreCase(this string s, string token) => s.Contains(token, StringComparison.OrdinalIgnoreCase);
