@@ -47,8 +47,15 @@ namespace Hector.Compression
         /// Those strings still decompress if the encoding was Latin-1, or if it was ASCII compatible (as UTF-8 is)
         /// and the text was pure ASCII. Any other string compressed by an earlier version is not supported.
         /// </remarks>
+        /// <exception cref="ArgumentException"><paramref name="data"/> contains a character above U+00FF, so it is not a compressed string.</exception>
         public static string DecompressStrings(string data, Encoding? encoding = null)
         {
+            // Latin-1 would silently turn such a character into '?' and return a wrong text
+            if (data.AsSpan().ContainsAnyExceptInRange('\0', '\u00FF'))
+            {
+                throw new ArgumentException("A compressed string cannot contain characters above U+00FF.", nameof(data));
+            }
+
             encoding ??= Encoding.UTF8;
             byte[] inputData = Encoding.Latin1.GetBytes(data);
             byte[] decompressed = DecompressBytes(inputData);

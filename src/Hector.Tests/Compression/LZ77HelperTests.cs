@@ -111,5 +111,13 @@ namespace Hector.Tests.Compression
 
             LZ77Helper.DecompressStrings(compressed, Encoding.Latin1).Should().Be(input);
         }
+
+        [Fact]
+        public void DecompressStrings_CharacterAboveLatin1_ThrowsArgumentException()
+        {
+            Action act = () => LZ77Helper.DecompressStrings("hector\u0100");
+
+            act.Should().Throw<ArgumentException>().WithParameterName("data");
+        }
     }
 }
