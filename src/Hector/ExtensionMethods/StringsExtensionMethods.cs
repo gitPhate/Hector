@@ -74,8 +74,6 @@ namespace Hector
 
         public static object? ToNumber(this string? s, Type type, IFormatProvider? formatProvider = null, NumberStyles numberStyles = DefaultNumberStyles)
         {
-            static bool isNumericType(Type type) => !type.IsEnum && (uint)(Type.GetTypeCode(type) - 4) <= 11u;
-
             if (s.IsNullOrBlankString() || type is null)
             {
                 return null;
@@ -83,7 +81,8 @@ namespace Hector
 
             type = Nullable.GetUnderlyingType(type) ?? type;
 
-            if (!isNumericType(type))
+            // The type code of an enum is the one of its underlying type
+            if (type.IsEnum)
             {
                 return null;
             }
