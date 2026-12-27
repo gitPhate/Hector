@@ -9,7 +9,7 @@ namespace Hector.Tests.Cryptography
     {
         private const string CharsForZero = "/[]{~)@#_,;:";
         private const string CharsForOne = "+-%?}<>(!";
-        private const string NoiseChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&|*^=";
+        private const string CharsForNoise = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&|*^=";
 
         [Theory]
         [InlineData("", 10)]
@@ -65,7 +65,7 @@ namespace Hector.Tests.Cryptography
             string encoded = NoisyEncryptor.Encode(new string('a', 20000), 100);
 
             encoded.Should().HaveLength(20000 * 8 * 2);
-            encoded.Where((_, i) => i % 2 == 1).Should().OnlyContain(c => NoiseChars.Contains(c));
+            encoded.Where((_, i) => i % 2 == 1).Should().OnlyContain(c => CharsForNoise.Contains(c));
         }
 
         [Fact]
@@ -150,6 +150,6 @@ namespace Hector.Tests.Cryptography
         }
 
         private static string ToBits(string encoded) =>
-            string.Concat(encoded.Where(c => !NoiseChars.Contains(c)).Select(c => CharsForZero.Contains(c) ? '0' : '1'));
+            string.Concat(encoded.Where(c => !CharsForNoise.Contains(c)).Select(c => CharsForZero.Contains(c) ? '0' : '1'));
     }
 }

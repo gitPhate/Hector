@@ -16,7 +16,7 @@ namespace Hector.Cryptography
     {
         private const string CharsForZero = "/[]{~)@#_,;:";
         private const string CharsForOne = "+-%?}<>(!";
-        private const string CharsInTheMiddle = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&|*^=";
+        private const string CharsForNoise = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&|*^=";
 
         private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -54,7 +54,7 @@ namespace Hector.Cryptography
 
                     if (Random.Shared.Next(100) < noisePercentage)
                     {
-                        buffer.Append(RandomChar(CharsInTheMiddle));
+                        buffer.Append(RandomChar(CharsForNoise));
                     }
                 }
             }
@@ -76,7 +76,7 @@ namespace Hector.Cryptography
             {
                 char c = value[i];
 
-                if (CharsInTheMiddle.Contains(c, StringComparison.Ordinal))
+                if (CharsForNoise.Contains(c, StringComparison.Ordinal))
                 {
                     continue;
                 }
