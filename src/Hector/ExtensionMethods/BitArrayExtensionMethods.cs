@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Reflection;
 
 namespace Hector
@@ -51,61 +50,6 @@ namespace Hector
             }
 
             return -1;
-        }
-
-        // Highest set bit position within a 32 bits word, taking the maximum across all the words.
-        //credits: https://stackoverflow.com/a/37072636/4499267
-        private static int IndexOfMaxSignificantBitInWord(this BitArray array)
-        {
-            int[] intArray = new int[(array.Length + 31) / 32];
-            array.CopyTo(intArray, 0);
-            int pos = -1;
-            int maxPos = -1;
-
-            for (int j = 0; j < intArray.Length; ++j)
-            {
-                var b = intArray[j];
-                if (b != 0)
-                {
-                    pos = 31;
-                    for (int bit = 31; bit >= 0; --bit)
-                    {
-                        if ((b & (1 << bit)) != 0)
-                        {
-                            break;
-                        }
-
-                        pos--;
-                    }
-                }
-
-                maxPos = Math.Max(maxPos, pos);
-            }
-
-            return maxPos;
-        }
-
-        public static BitArray ToMaxSignificantBits(this BitArray bitArray) =>
-            bitArray.ToMaxSignificantBits(out _);
-
-        /// <summary>Trims, in every 32 bits word, the bits above the highest one set in any word. <paramref name="maxSignificantBit"/> is that position within the word (0-31), not an index in the whole array.</summary>
-        public static BitArray ToMaxSignificantBits(this BitArray bitArray, out int maxSignificantBit)
-        {
-            maxSignificantBit = bitArray.IndexOfMaxSignificantBitInWord();
-            List<bool> list = new();
-
-            for (int j = 0; j < bitArray.Length; j += 32)
-            {
-                for (int i = j; i < (j + 32) && i < bitArray.Length; ++i)
-                {
-                    if (i <= (maxSignificantBit + j))
-                    {
-                        list.Add(bitArray[i]);
-                    }
-                }
-            }
-
-            return new BitArray(list.ToArray());
         }
 
         public static bool[] ToArray(this BitArray bitArray)

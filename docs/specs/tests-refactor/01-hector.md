@@ -15,7 +15,7 @@ Each one is fixed together with the tests that expose it.
 | # | Where | Behaviour today | Expected |
 |---|---|---|---|
 | 1 | `TimeExtensionMethods.Hours`, `Days` (int and double overloads) | Call `TimeSpan.FromMinutes`: `2.Hours()` is 2 minutes | `FromHours`, `FromDays`. The class has no tests. |
-| 2 | `BitArrayExtensionMethods.ToMaxSignificantBits` | Throws `ArgumentOutOfRangeException` when the length is not a multiple of 32 (e.g. 40 bits, bit 10 set) | Bound the inner loop by the array length |
+| 2 | `BitArrayExtensionMethods.ToMaxSignificantBits` | Throws `ArgumentOutOfRangeException` when the length is not a multiple of 32 (e.g. 40 bits, bit 10 set) | Bound the inner loop by the array length. The method was later removed, see *Decided* |
 | 3 | `LZWHelper.Compress("")` | Throws `FormatException`, because the maximum significant bit is -1 | Empty string round-trips |
 | 4 | `DictionaryExtensionMethods.MergeLeft` with several dictionaries | Checks the original dictionary instead of the one being built, so the last source wins on a key that is not in the start dictionary | The first dictionary that has the key wins |
 | 5 | `ProcessHelper.RunUserInteractiveProcessAsync` with a non-empty `stdInCmdList` | Sets `RedirectStandardInput = true` together with `UseShellExecute = true`, so `Process.Start` throws `InvalidOperationException` before the process starts | Reject the combination up front with `ArgumentException` (parameter `stdInCmdList`), keeping the signature. Confirmed by a test. |
@@ -30,7 +30,7 @@ Behaviours to pin. "Failure paths" means invalid and null input, empty input, an
 | `AsyncLazy`, `Singleton` | Factory runs once and only on first `Value` access, also under concurrent access. A failed task rethrows on every `await` without re-running the factory. `Singleton.Instance` is the same object on every access, one instance per type. Generic and non-generic `AsyncLazy`. `AsyncLazy` now lives in `src/Hector.Threading` (namespace `Hector.Threading`), its tests in `src/Hector.Threading.Tests/AsyncLazyTests.cs` (#57). |
 | `TimeExtensionMethods` | Every method, all overloads. |
 | `TasksExtensionMethods` | `WhenAllAsync` (including a null input and a task that faults), `AsResultTask`, `AsValueTask`. |
-| `BitArrayExtensionMethods` | `GetCardinality`, `IndexOfMaxSignificantBit`, `ToMaxSignificantBits`, `ToByteArray`, `ToIntArray`, `ToArray`. Edge cases at 0, 32 and 33 bits, lengths that are not a multiple of 32, empty array. This is the riskiest untested logic. |
+| `BitArrayExtensionMethods` | `GetCardinality`, `IndexOfMaxSignificantBit`, `ToByteArray`, `ToIntArray`, `ToArray`. Edge cases at 0, 32 and 33 bits, lengths that are not a multiple of 32, empty array. This is the riskiest untested logic. |
 | `HashHelper` | `ComputeGenericHash` with a custom encoding, in addition to the known-value tests that exist. |
 | `GZipHelper` | Stream and byte overloads, round trip on empty, non-ASCII and large input, invalid input to decompress. |
 | `LZ77Helper` | `CompressBytes`, `DecompressBytes`, `windowLength`, in addition to the string round trip. |
@@ -113,7 +113,7 @@ until decided.
 - **`CollectionsExtensionMethods.AsArray(size: 0)`**: returns an empty array instead of throwing `IndexOutOfRangeException`.
 - **`LZWHelper` with characters above 255** (e.g. `€`): `Compress` throws `ArgumentException` (parameter `input`) instead of the accidental `KeyNotFoundException`. The format stays unchanged, so data already compressed still decompresses. The dictionary starts with one entry per byte value, so the helper only handles Latin-1; UTF-8 conversion or a 65536-entry dictionary would both break existing data. Tests: characters above 255 throw, U+00FF still round-trips.
 - **`RunUserInteractiveProcessAsync` with `stdInCmdList`** (bug 5): reject with `ArgumentException` instead of dropping the parameter, so the signature does not change for callers. Passing stdin commands cannot work with `UseShellExecute = true`.
-- **`IndexOfMaxSignificantBit`** returned the position inside the 32-bit word, not the index in the whole array (40 bits with only bit 40 set gave 8). It must return the index of the highest set bit in the whole `BitArray`, or -1 if no bit is set. `ToMaxSignificantBits` keeps the per-word behaviour, because `LZWHelper` uses its `out maxSignificantBit` as the width of each 32-bit block and stores it in one byte. Move the per-word logic to a private helper used only by `ToMaxSignificantBits`, and document it. Test `IndexOfMaxSignificantBit` on several words (bits 31, 32, 40, 63, 95), on lengths that are not a multiple of 32, and on an empty array; add a test that pins the per-word behaviour of `ToMaxSignificantBits`.
+- **`IndexOfMaxSignificantBit`** returned the position inside the 32-bit word, not the index in the whole array (40 bits with only bit 40 set gave 8). It must return the index of the highest set bit in the whole `BitArray`, or -1 if no bit is set. Test `IndexOfMaxSignificantBit` on several words (bits 31, 32, 40, 63, 95), on lengths that are not a multiple of 32, and on an empty array. `ToMaxSignificantBits`, which worked per word, is removed: `LZWHelper` was its only caller and no longer needs it (#71).
 
 ## Acceptance criteria
 
