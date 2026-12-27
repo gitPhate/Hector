@@ -101,14 +101,14 @@ until decided.
 
 | Behaviour | Question |
 |---|---|
-| `WriteStreamAsync` with UTF-8 writes the BOM (`EF BB BF`) at the start of the stream | Keep, or write without BOM? Until decided, test by reading the text back with `StreamReader`, which skips the BOM. |
-| `HasNetworkDrive` with a UNC path throws `ArgumentException` | Return `false` instead? |
-| `ProcessHelper` strips the last newline of stderr by comparing the last 2 characters with `"\n"`, which does not work on Linux | Make it platform-independent? |
-| `FindFilesInDirectoryTree` stops before the disk root, so files in the root are never found | Intended? |
 | `ProcessHelperTests` use `cmd.exe` and `ping.exe`, so they are Windows-only | Accept, or make the suite cross-platform? |
 
 ### Decided
 
+- **`WriteStreamAsync`**: writes UTF-8 without a BOM by default; an explicit `Encoding.UTF8` still writes it. The stream is rewound only when `CanSeek` is `true`.
+- **`HasNetworkDrive`**: returns `false` for UNC, relative and empty paths. `IsNetworkPath` covers UNC paths and mapped drives.
+- **`ProcessHelper` output**: `Output` and `Error` keep blank lines and drop only the final newline, on every platform.
+- **`FindFilesInDirectoryTree`**: searches the root last, including the root of a UNC share.
 - **`GZipHelper.CompressAsync` / `DecompressAsync`**: leave the caller's streams open (`GZipStream` with `leaveOpen: true`), as `WriteStreamAsync` does. The GZip footer is still written when the `GZipStream` is disposed. Callers that relied on the helper closing their stream must now dispose it. Tests: both streams stay open, and the compressed output is complete.
 - **`CollectionsExtensionMethods.AsArray(size: 0)`**: returns an empty array instead of throwing `IndexOutOfRangeException`.
 - **`LZWHelper` with characters above 255** (e.g. `€`): `Compress` throws `ArgumentException` (parameter `input`) instead of the accidental `KeyNotFoundException`. The format stays unchanged, so data already compressed still decompresses. The dictionary starts with one entry per byte value, so the helper only handles Latin-1; UTF-8 conversion or a 65536-entry dictionary would both break existing data. Tests: characters above 255 throw, U+00FF still round-trips.
