@@ -72,6 +72,24 @@ namespace Hector.Threading.Tests.Caching
             return new WeakReference(value);
         }
 
+        // Not inlined, so that only the cache keeps the running factory, and what it holds, alive.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static WeakReference StartTrackedFactory(MemoryCache<string, object> cache, TaskCompletionSource started)
+        {
+            object state = new();
+            TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            async ValueTask<object> Create(CancellationToken token)
+            {
+                token.Register(() => throw new InvalidOperationException("boom"));
+                started.SetResult();
+                await never.Task;
+                return state;
+            }
+
+            _ = cache.GetOrCreateAsync("running", Create);
+            return new WeakReference(state);
+        }
+
         // A clock whose wall time can be corrected without any time elapsing.
         private sealed class CorrectableClock : TimeProvider
         {
@@ -1509,6 +1527,26 @@ namespace Hector.Threading.Tests.Caching
             clock.TimerDisposed.Should().BeTrue();
             release.SetResult();
             await waiter;
+        }
+
+        [Fact]
+        public async Task Dispose_CancellationCallbackThrows_ReleasesTheRunningFactory()
+        {
+            MemoryCache<string, object> cache = new(new MemoryCacheOptions(TimeToLive: TimeToLive, EvictionInterval: NoSweep, TimeProvider: new FakeTimeProvider()));
+            TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            WeakReference factoryState = StartTrackedFactory(cache, started);
+            await started.Task;
+
+            Action act = cache.Dispose;
+
+            act.Should().Throw<AggregateException>();
+            // The factory's thread may still be on its way to the await: collect until it has let go.
+            await WaitUntilAsync(() =>
+            {
+                GC.Collect();
+                return !factoryState.IsAlive;
+            });
+            GC.KeepAlive(cache);
         }
 
         [Fact]
