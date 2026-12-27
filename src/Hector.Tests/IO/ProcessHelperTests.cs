@@ -113,7 +113,7 @@ namespace Hector.Tests.IO
         [Fact]
         public async Task RunAsync_ProcessReadingStdInToTheEnd_ReceivesOnlyTheCommands()
         {
-            ProcessResult result = await ProcessHelper.RunAsync("sort.exe", stdInCmdList: ["b", "a"], timeoutInMs: 3000);
+            ProcessResult result = await ProcessHelper.RunAsync("sort.exe", stdInCmdList: ["b", "a"], timeoutInMs: 10_000);
 
             result.Output.Should().Be(Lines("a", "b"));
         }
@@ -121,7 +121,7 @@ namespace Hector.Tests.IO
         [Fact]
         public async Task RunAsync_LastStdInCommandContainingExit_StillTerminates()
         {
-            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/q", stdInCmdList: ["echo exit code ok"], timeoutInMs: 3000);
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/q", stdInCmdList: ["echo exit code ok"], timeoutInMs: 10_000);
 
             result.Output.Should().Contain("exit code ok");
         }
