@@ -20,6 +20,17 @@ namespace Hector.IO
 
     public class ProcessHelper
     {
+        /// <summary>Runs a process without a window, captures its output and waits for it to exit.</summary>
+        /// <param name="application">The executable to run.</param>
+        /// <param name="commandLine">The arguments.</param>
+        /// <param name="workingDirectory">The working directory, the current one by default.</param>
+        /// <param name="stdInCmdList">The lines to write to standard input, which is closed after the last one.</param>
+        /// <param name="timeoutInMs">The time limit in milliseconds, 5 minutes by default.</param>
+        /// <remarks>
+        /// If the process stops reading its input before the end, for example because it exits, the remaining lines
+        /// are dropped without an error.
+        /// </remarks>
+        /// <exception cref="TimeoutException">The process did not exit in time and was killed with its children.</exception>
         public static async Task<ProcessResult> RunAsync(string application, string? commandLine = null, string? workingDirectory = null, string[]? stdInCmdList = null, int? timeoutInMs = null)
         {
             ProcessStartInfo startInfo = new()
@@ -144,13 +155,20 @@ namespace Hector.IO
                 throw new NotSupportedException("The standard input stream can't be written");
             }
 
-            foreach (string cmd in commands)
+            try
             {
-                await standardInput.WriteLineAsync(cmd).ConfigureAwait(false);
-            }
+                foreach (string cmd in commands)
+                {
+                    await standardInput.WriteLineAsync(cmd).ConfigureAwait(false);
+                }
 
-            // The end of the input is what tells both shells and filters that there is nothing left to do
-            standardInput.Close();
+                // The end of the input is what tells both shells and filters that there is nothing left to do
+                standardInput.Close();
+            }
+            catch (IOException)
+            {
+                // The process closed its input, usually by exiting: its output and exit code are still valid
+            }
         }
 
         public static bool DetectRunningProcess(string processName) => Process.GetProcessesByName(processName).Any(p => p.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));

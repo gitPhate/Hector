@@ -154,6 +154,18 @@ namespace Hector.Tests.IO
         }
 
         [Fact]
+        public async Task RunAsync_ProcessExitsBeforeReadingAllStdIn_ReturnsOutputAndExitCode()
+        {
+            // Far larger than a pipe buffer, so the process is gone before everything is written
+            string[] commands = Enumerable.Repeat(new string('x', 1000), 1000).ToArray();
+
+            ProcessResult result = await ProcessHelper.RunAsync("cmd.exe", "/c \"echo hi& exit 3\"", stdInCmdList: commands, timeoutInMs: 10_000);
+
+            result.Output.Should().Be("hi");
+            result.ExitCode.Should().Be(3);
+        }
+
+        [Fact]
         public async Task RunAsync_ProcessExits_ReturnsExitCode()
         {
             ProcessResult success = await ProcessHelper.RunAsync("cmd.exe", "/c exit 0");
