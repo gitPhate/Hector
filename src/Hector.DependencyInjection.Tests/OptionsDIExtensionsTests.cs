@@ -26,6 +26,11 @@ namespace Hector.DependencyInjection.Tests
             public int Port { get; set; }
         }
 
+        public class GenericOptions<T>
+        {
+            public T? Value { get; set; }
+        }
+
         public interface IGreeter
         {
             string Message { get; }
@@ -328,6 +333,85 @@ namespace Hector.DependencyInjection.Tests
 
             act.Should().Throw<InvalidOperationException>()
                 .WithMessage("Configuration section 'TimeSpan' is missing or empty.");
+        }
+
+        [Fact]
+        public void GetRequiredOption_SectionValueNotBindable_ThrowsNamingSectionAndType()
+        {
+            IConfiguration configuration = CreateConfiguration(new() { ["Custom"] = "garbage" });
+
+            Action act = () => configuration.GetRequiredOption<ServerOptions>("Custom");
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'Custom' exists but cannot be bound to 'ServerOptions'.");
+        }
+
+        [Fact]
+        public void GetRequiredOption_EmptySectionValue_ThrowsMissingOrEmpty()
+        {
+            IConfiguration configuration = CreateConfiguration(new() { ["Custom"] = "" });
+
+            Action act = () => configuration.GetRequiredOption<ServerOptions>("Custom");
+
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("Configuration section 'Custom' is missing or empty.");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void GetOption_GenericOrArrayTypeWithoutSectionName_ThrowsAskingForOne(string? sectionName)
+        {
+            IConfiguration configuration = CreateConfiguration(new());
+            using ServiceProvider provider = CreateProvider(configuration);
+
+            Action[] generic =
+            [
+                () => configuration.GetOption<GenericOptions<int>>(sectionName),
+                () => configuration.GetRequiredOption<GenericOptions<int>>(sectionName),
+                () => provider.GetOption<GenericOptions<int>>(sectionName),
+                () => provider.GetRequiredOption<GenericOptions<int>>(sectionName),
+            ];
+            Action[] array =
+            [
+                () => configuration.GetOption<ServerOptions[]>(sectionName),
+                () => configuration.GetRequiredOption<ServerOptions[]>(sectionName),
+                () => provider.GetOption<ServerOptions[]>(sectionName),
+                () => provider.GetRequiredOption<ServerOptions[]>(sectionName),
+            ];
+
+            foreach (Action act in generic)
+            {
+                act.Should().Throw<ArgumentException>()
+                    .WithMessage("An explicit sectionName is required for type 'GenericOptions`1'.*");
+            }
+
+            foreach (Action act in array)
+            {
+                act.Should().Throw<ArgumentException>()
+                    .WithMessage("An explicit sectionName is required for type 'ServerOptions[]'.*");
+            }
+        }
+
+        [Fact]
+        public void GetOption_GenericTypeWithSectionName_BindsThatSection()
+        {
+            IConfiguration configuration = CreateConfiguration(new() { ["Custom:Value"] = "1" });
+            GenericOptions<int> expected = new() { Value = 1 };
+
+            configuration.GetOption<GenericOptions<int>>("Custom").Should().BeEquivalentTo(expected);
+            configuration.GetRequiredOption<GenericOptions<int>>("Custom").Should().BeEquivalentTo(expected);
+        }
+
+        [Fact]
+        public void GetOption_ArrayTypeWithSectionName_BindsThatSection()
+        {
+            IConfiguration configuration = CreateConfiguration(new() { ["Custom:0:Port"] = "8080" });
+            ServerOptions[] expected = [new() { Port = 8080 }];
+
+            configuration.GetOption<ServerOptions[]>("Custom").Should().BeEquivalentTo(expected);
+            configuration.GetRequiredOption<ServerOptions[]>("Custom").Should().BeEquivalentTo(expected);
         }
 
         // AddSingletonOption<T>
