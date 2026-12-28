@@ -45,12 +45,18 @@ SQL that names it keeps working. With one schema per Lease the name would change
 
 ## `OracleFixtureRunner`
 
-Same outcome as the other runners: the rows go in with no trigger or foreign key firing, and a failing file leaves
-no row behind. Oracle needs two differences:
+Same outcome as the other runners: the rows go in with no trigger or foreign key firing, and a failing statement
+leaves no row behind. Oracle needs two differences:
 
 - **DDL commits implicitly.** Disabling triggers and constraints inside the transaction would commit it, so they are
   disabled before it and enabled again after it, **also when the file fails**.
 - **A statement is sent without its final `;`**, which the driver rejects.
+
+**Accepted limit: inconsistent data.** A file whose statements all succeed but whose rows break a constraint (a child
+without its parent) fails only when the constraints are enabled again. SQL Server rolls everything back at that point;
+on Oracle the rows are already committed. The runner enables everything else, then throws: the rows stay and the broken
+constraint stays disabled. The error still fails the fixture, and the Test Database is a private copy, dropped with its
+Lease.
 
 ## Tests
 
@@ -60,7 +66,7 @@ no row behind. Oracle needs two differences:
 |---|---|
 | `SharedOracleTestServerIntegrationTests` | With every place taken, `AcquireAsync` completes once a Lease is released; a cancelled wait throws `OperationCanceledException` and loses no place. |
 | `OracleDumpRestoreIntegrationTests` | A dump whose schema differs from `Schema` is restored into `Schema`. |
-| `OracleFixtureRunnerIntegrationTests` | A failing file leaves no row and the constraints enabled. A trigger does not fire during the file and fires again afterwards. |
+| `OracleFixtureRunnerIntegrationTests` | A failing statement leaves no row and the constraints enabled. A file whose rows break a foreign key throws. A trigger does not fire during the file and fires again afterwards. |
 
 `FixtureRunnerTestsBase` needs a change: it expects the suspend and resume statements inside the one
 `ExecuteInTransactionAsync`, nothing on the outer DAO, and each statement with its `;`. That holds for SQL Server and
