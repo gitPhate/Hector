@@ -5,6 +5,8 @@
         private int _index = 0;
         private readonly T[] _items = values;
 
+        public override object GetValue(int i) => _typeAccessor[_currentObject, _indexedMembers[i].Name];
+
         public override bool Read()
         {
             bool result = _index < _items.Length;

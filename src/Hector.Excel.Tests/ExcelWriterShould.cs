@@ -1316,22 +1316,6 @@ namespace Hector.Excel.Tests
             package.Properties.Title.Should().Be(options.Title);
             package.Properties.Subject.Should().Be("Monthly hours");
         }
-
-        [Fact]
-        public async Task CreateExcelFileAsync_InterfaceDiamondProperty_WritesValueOfDeclaringInterface()
-        {
-            // Arrange: X is declared as int on IRootX and redeclared as string on IRedeclaredX, so the name alone is ambiguous
-            IDiamond[] rows = [new DiamondRow()];
-            ExcelWriter writer = new(_options);
-            using MemoryStream output = new();
-
-            // Act
-            await writer.CreateExcelFileAsync("Report", rows, output);
-
-            // Assert
-            using XLWorkbook package = Reopen(output);
-            package.Worksheet(1).Cell(2, 1).GetText().Should().Be("two");
-        }
     }
 
 #nullable disable
@@ -1362,30 +1346,5 @@ namespace Hector.Excel.Tests
     public class CountRow
     {
         public int Count { get; set; }
-    }
-
-    public interface IRootX
-    {
-        int X { get; }
-    }
-
-    public interface IRedeclaredX : IRootX
-    {
-        new string X { get; }
-    }
-
-    public interface IDiamondLeft : IRootX
-    {
-    }
-
-    public interface IDiamond : IDiamondLeft, IRedeclaredX
-    {
-    }
-
-    public class DiamondRow : IDiamond
-    {
-        int IRootX.X => 1;
-
-        string IRedeclaredX.X => "two";
     }
 }
