@@ -84,6 +84,12 @@ public class ExcelNumberPrecisionShould
         AssertNumericRoundTripAsync(value);
 
     [Theory]
+    [InlineData(9_223_372_036_854_780_000UL)]
+    [InlineData(18_446_744_073_709_500_000UL)]
+    public Task CreateExcelFileAsync_ULongAboveLongMaxValueWithinLimit_WritesNumber(ulong value) =>
+        AssertNumericRoundTripAsync(value);
+
+    [Theory]
     [MemberData(nameof(DecimalsBeyondLimit))]
     public Task CreateExcelFileAsync_DecimalBeyondLimit_WritesTextWhenEnabled(string value) =>
         AssertTextRoundTripAsync(Parse(value));

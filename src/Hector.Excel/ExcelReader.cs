@@ -404,6 +404,14 @@ namespace Hector.Excel
         {
             const long MaxExactWholeNumber = 1L << 53;
 
+            // Beyond long.MaxValue the whole number comes back as a double
+            if (cellValue is double large && large >= long.MaxValue && large <= ulong.MaxValue)
+            {
+                decimal roundedLarge = (decimal)large;
+
+                return roundedLarge <= ulong.MaxValue && (double)roundedLarge == large ? (ulong)roundedLarge : cellValue;
+            }
+
             if (cellValue is not long number || (number <= MaxExactWholeNumber && number >= -MaxExactWholeNumber))
             {
                 return cellValue;
