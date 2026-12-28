@@ -1,9 +1,9 @@
+using ClosedXML.Excel;
+using FluentAssertions;
 using System;
 using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
-using ClosedXML.Excel;
-using FluentAssertions;
 using static Hector.Excel.Tests.Fixtures.Workbooks;
 
 namespace Hector.Excel.Tests;

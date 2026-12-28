@@ -1,8 +1,8 @@
-using System;
-using System.IO;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Testing.Support;
+using System;
+using System.IO;
 
 namespace Hector.Excel.Tests;
 

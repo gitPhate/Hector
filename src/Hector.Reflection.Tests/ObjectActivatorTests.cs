@@ -1,303 +1,301 @@
+using FluentAssertions;
 using System;
 using System.Reflection.Emit;
-using FluentAssertions;
-using Hector.Reflection;
 
-namespace Hector.Reflection.Tests
+namespace Hector.Reflection.Tests;
+
+public class ObjectActivatorTests
 {
-    public class ObjectActivatorTests
+    public readonly struct Pair
     {
-        public readonly struct Pair
+        public Pair(int number, string text)
         {
-            public Pair(int number, string text)
-            {
-                Number = number;
-                Text = text;
-            }
-
-            public int Number { get; }
-            public string Text { get; }
+            Number = number;
+            Text = text;
         }
 
-        public readonly struct Initialized
-        {
-            public Initialized()
-            {
-                Source = "constructed";
-            }
+        public int Number { get; }
+        public string Text { get; }
+    }
 
-            public string Source { get; }
+    public readonly struct Initialized
+    {
+        public Initialized()
+        {
+            Source = "constructed";
         }
 
-        public class MultipleConstructors
+        public string Source { get; }
+    }
+
+    public class MultipleConstructors
+    {
+        public MultipleConstructors()
         {
-            public MultipleConstructors()
-            {
-                Source = "empty";
-            }
-
-            public MultipleConstructors(int value)
-            {
-                Source = $"int:{value}";
-            }
-
-            public MultipleConstructors(string value)
-            {
-                Source = $"string:{value}";
-            }
-
-            public string Source { get; }
+            Source = "empty";
         }
 
-        private static readonly DateTime SampleDate = new(2024, 5, 17);
-
-        private static readonly Entity4 ExpectedEntity4 = new(50, "Drug Z", "Problem Z", SampleDate);
-
-        private static readonly object?[] Entity4Args = [50, "Drug Z", "Problem Z", SampleDate];
-
-        [Fact]
-        public void CreateILConstructorDelegate_TypeWithoutParameterlessConstructor_ThrowsNotSupportedException()
+        public MultipleConstructors(int value)
         {
-            Action act = () => ObjectActivator.CreateILConstructorDelegate(typeof(Entity4));
-
-            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Entity4).FullName}*");
+            Source = $"int:{value}";
         }
 
-        [Fact]
-        public void CreateExpressionConstructorDelegate_TypeWithoutParameterlessConstructor_ThrowsNotSupportedException()
+        public MultipleConstructors(string value)
         {
-            Action act = () => ObjectActivator.CreateExpressionConstructorDelegate(typeof(Entity4));
-
-            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Entity4).FullName}*");
+            Source = $"string:{value}";
         }
 
-        [Fact]
-        public void CreateILConstructorDelegate_EachCall_ReturnsNewInstance()
-        {
-            ObjectConstructor constructor = ObjectActivator.CreateILConstructorDelegate(typeof(Entity));
+        public string Source { get; }
+    }
 
-            object first = constructor();
-            object second = constructor();
+    private static readonly DateTime SampleDate = new(2024, 5, 17);
 
-            first.Should().BeOfType<Entity>();
-            second.Should().BeOfType<Entity>().And.NotBeSameAs(first);
-        }
+    private static readonly Entity4 ExpectedEntity4 = new(50, "Drug Z", "Problem Z", SampleDate);
 
-        [Fact]
-        public void CreateExpressionConstructorDelegate_EachCall_ReturnsNewInstance()
-        {
-            Func<object> constructor = ObjectActivator.CreateExpressionConstructorDelegate(typeof(Entity));
+    private static readonly object?[] Entity4Args = [50, "Drug Z", "Problem Z", SampleDate];
 
-            object first = constructor();
-            object second = constructor();
+    [Fact]
+    public void CreateILConstructorDelegate_TypeWithoutParameterlessConstructor_ThrowsNotSupportedException()
+    {
+        Action act = () => ObjectActivator.CreateILConstructorDelegate(typeof(Entity4));
 
-            first.Should().BeOfType<Entity>();
-            second.Should().BeOfType<Entity>().And.NotBeSameAs(first);
-        }
+        act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Entity4).FullName}*");
+    }
 
-        [Fact]
-        public void CreateInstanceIL_Type_ReturnsInstanceOfType() =>
-            ObjectActivator.CreateInstanceIL(typeof(Entity)).Should().BeOfType<Entity>();
+    [Fact]
+    public void CreateExpressionConstructorDelegate_TypeWithoutParameterlessConstructor_ThrowsNotSupportedException()
+    {
+        Action act = () => ObjectActivator.CreateExpressionConstructorDelegate(typeof(Entity4));
 
-        [Fact]
-        public void CreateInstanceIL_Generic_ReturnsInstanceOfType() =>
-            ObjectActivator.CreateInstanceIL<Entity>().Should().BeOfType<Entity>();
+        act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Entity4).FullName}*");
+    }
 
-        [Fact]
-        public void CreateInstanceExpression_Type_ReturnsInstanceOfType() =>
-            ObjectActivator.CreateInstanceExpression(typeof(Entity)).Should().BeOfType<Entity>();
+    [Fact]
+    public void CreateILConstructorDelegate_EachCall_ReturnsNewInstance()
+    {
+        ObjectConstructor constructor = ObjectActivator.CreateILConstructorDelegate(typeof(Entity));
 
-        [Fact]
-        public void CreateInstanceExpression_Generic_ReturnsInstanceOfType() =>
-            ObjectActivator.CreateInstanceExpression<Entity>().Should().BeOfType<Entity>();
+        object first = constructor();
+        object second = constructor();
 
-        [Fact]
-        public void CreateILConstructorDelegate_Struct_ReturnsBoxedStruct() =>
-            ObjectActivator.CreateILConstructorDelegate(typeof(Initialized))()
-                .Should().BeOfType<Initialized>().Which.Source.Should().Be("constructed");
+        first.Should().BeOfType<Entity>();
+        second.Should().BeOfType<Entity>().And.NotBeSameAs(first);
+    }
 
-        [Fact]
-        public void CreateExpressionConstructorDelegate_Struct_ReturnsBoxedStruct() =>
-            ObjectActivator.CreateExpressionConstructorDelegate(typeof(Initialized))()
-                .Should().BeOfType<Initialized>().Which.Source.Should().Be("constructed");
+    [Fact]
+    public void CreateExpressionConstructorDelegate_EachCall_ReturnsNewInstance()
+    {
+        Func<object> constructor = ObjectActivator.CreateExpressionConstructorDelegate(typeof(Entity));
 
-        [Fact]
-        public void CreateInstanceIL_GenericStruct_RunsConstructor() =>
-            ObjectActivator.CreateInstanceIL<Initialized>().Source.Should().Be("constructed");
+        object first = constructor();
+        object second = constructor();
 
-        [Fact]
-        public void CreateInstanceExpression_GenericStruct_RunsConstructor() =>
-            ObjectActivator.CreateInstanceExpression<Initialized>().Source.Should().Be("constructed");
+        first.Should().BeOfType<Entity>();
+        second.Should().BeOfType<Entity>().And.NotBeSameAs(first);
+    }
 
-        [Fact]
-        public void CreateILConstructorDelegate_StructWithoutParameterlessConstructor_ThrowsNotSupportedException()
-        {
-            Action act = () => ObjectActivator.CreateILConstructorDelegate(typeof(Pair));
+    [Fact]
+    public void CreateInstanceIL_Type_ReturnsInstanceOfType() =>
+        ObjectActivator.CreateInstanceIL(typeof(Entity)).Should().BeOfType<Entity>();
 
-            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Pair).FullName}*");
-        }
+    [Fact]
+    public void CreateInstanceIL_Generic_ReturnsInstanceOfType() =>
+        ObjectActivator.CreateInstanceIL<Entity>().Should().BeOfType<Entity>();
 
-        [Fact]
-        public void CreateExpressionConstructorDelegate_StructWithoutParameterlessConstructor_ThrowsNotSupportedException()
-        {
-            Action act = () => ObjectActivator.CreateExpressionConstructorDelegate(typeof(Pair));
+    [Fact]
+    public void CreateInstanceExpression_Type_ReturnsInstanceOfType() =>
+        ObjectActivator.CreateInstanceExpression(typeof(Entity)).Should().BeOfType<Entity>();
 
-            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Pair).FullName}*");
-        }
+    [Fact]
+    public void CreateInstanceExpression_Generic_ReturnsInstanceOfType() =>
+        ObjectActivator.CreateInstanceExpression<Entity>().Should().BeOfType<Entity>();
 
-        [Fact]
-        public void CreateConstructorDelegate_SingleConstructor_PassesReferenceAndValueTypeArguments()
-        {
-            Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(Entity4));
+    [Fact]
+    public void CreateILConstructorDelegate_Struct_ReturnsBoxedStruct() =>
+        ObjectActivator.CreateILConstructorDelegate(typeof(Initialized))()
+            .Should().BeOfType<Initialized>().Which.Source.Should().Be("constructed");
 
-            object result = constructor(Entity4Args!);
+    [Fact]
+    public void CreateExpressionConstructorDelegate_Struct_ReturnsBoxedStruct() =>
+        ObjectActivator.CreateExpressionConstructorDelegate(typeof(Initialized))()
+            .Should().BeOfType<Initialized>().Which.Source.Should().Be("constructed");
 
-            result.Should().BeOfType<Entity4>().Which.Should().BeEquivalentTo(ExpectedEntity4);
-        }
+    [Fact]
+    public void CreateInstanceIL_GenericStruct_RunsConstructor() =>
+        ObjectActivator.CreateInstanceIL<Initialized>().Source.Should().Be("constructed");
 
-        [Fact]
-        public void CreateConstructorDelegate_EachCall_ReturnsNewInstance()
-        {
-            Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(Entity4));
+    [Fact]
+    public void CreateInstanceExpression_GenericStruct_RunsConstructor() =>
+        ObjectActivator.CreateInstanceExpression<Initialized>().Source.Should().Be("constructed");
 
-            object first = constructor(Entity4Args!);
-            object second = constructor(Entity4Args!);
+    [Fact]
+    public void CreateILConstructorDelegate_StructWithoutParameterlessConstructor_ThrowsNotSupportedException()
+    {
+        Action act = () => ObjectActivator.CreateILConstructorDelegate(typeof(Pair));
 
-            second.Should().NotBeSameAs(first);
-        }
+        act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Pair).FullName}*");
+    }
 
-        [Fact]
-        public void CreateConstructorDelegate_NullForNullableParameter_PassesNull()
-        {
-            Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(Entity4));
+    [Fact]
+    public void CreateExpressionConstructorDelegate_StructWithoutParameterlessConstructor_ThrowsNotSupportedException()
+    {
+        Action act = () => ObjectActivator.CreateExpressionConstructorDelegate(typeof(Pair));
 
-            object result = constructor([1, "a", "b", null!]);
+        act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(Pair).FullName}*");
+    }
 
-            result.Should().BeOfType<Entity4>().Which.Date.Should().BeNull();
-        }
+    [Fact]
+    public void CreateConstructorDelegate_SingleConstructor_PassesReferenceAndValueTypeArguments()
+    {
+        Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(Entity4));
 
-        [Fact]
-        public void CreateConstructorDelegate_Struct_ReturnsBoxedStruct()
-        {
-            Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(Pair));
+        object result = constructor(Entity4Args!);
 
-            object result = constructor([7, "seven"]);
+        result.Should().BeOfType<Entity4>().Which.Should().BeEquivalentTo(ExpectedEntity4);
+    }
 
-            result.Should().BeOfType<Pair>().Which.Should().BeEquivalentTo(new Pair(7, "seven"));
-        }
+    [Fact]
+    public void CreateConstructorDelegate_EachCall_ReturnsNewInstance()
+    {
+        Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(Entity4));
 
-        [Fact]
-        public void CreateConstructorDelegate_SeveralConstructors_ThrowsNotSupportedException()
-        {
-            Action act = () => ObjectActivator.CreateConstructorDelegate(typeof(MultipleConstructors));
+        object first = constructor(Entity4Args!);
+        object second = constructor(Entity4Args!);
 
-            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
-        }
+        second.Should().NotBeSameAs(first);
+    }
 
-        [Fact]
-        public void CreateConstructorDelegate_WithSignature_PicksMatchingConstructor()
-        {
-            Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(MultipleConstructors), [typeof(string)]);
+    [Fact]
+    public void CreateConstructorDelegate_NullForNullableParameter_PassesNull()
+    {
+        Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(Entity4));
 
-            object result = constructor(["x"]);
+        object result = constructor([1, "a", "b", null!]);
 
-            result.Should().BeOfType<MultipleConstructors>().Which.Source.Should().Be("string:x");
-        }
+        result.Should().BeOfType<Entity4>().Which.Date.Should().BeNull();
+    }
 
-        [Fact]
-        public void CreateConstructorDelegate_WithEmptySignature_PicksParameterlessConstructor()
-        {
-            Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(MultipleConstructors), Type.EmptyTypes);
+    [Fact]
+    public void CreateConstructorDelegate_Struct_ReturnsBoxedStruct()
+    {
+        Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(Pair));
 
-            object result = constructor([]);
+        object result = constructor([7, "seven"]);
 
-            result.Should().BeOfType<MultipleConstructors>().Which.Source.Should().Be("empty");
-        }
+        result.Should().BeOfType<Pair>().Which.Should().BeEquivalentTo(new Pair(7, "seven"));
+    }
 
-        [Fact]
-        public void CreateConstructorDelegate_SignatureWithoutMatch_ThrowsNotSupportedException()
-        {
-            Action act = () => ObjectActivator.CreateConstructorDelegate(typeof(MultipleConstructors), [typeof(DateTime)]);
+    [Fact]
+    public void CreateConstructorDelegate_SeveralConstructors_ThrowsNotSupportedException()
+    {
+        Action act = () => ObjectActivator.CreateConstructorDelegate(typeof(MultipleConstructors));
 
-            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
-        }
+        act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
+    }
 
-        [Fact]
-        public void CreateDynamicConstructor_SingleConstructor_BuildsInstance()
-        {
-            DynamicMethod constructor = ObjectActivator.CreateDynamicConstructor(typeof(Entity4));
+    [Fact]
+    public void CreateConstructorDelegate_WithSignature_PicksMatchingConstructor()
+    {
+        Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(MultipleConstructors), [typeof(string)]);
 
-            object? result = constructor.Invoke(null, Entity4Args);
+        object result = constructor(["x"]);
 
-            result.Should().BeOfType<Entity4>().Which.Should().BeEquivalentTo(ExpectedEntity4);
-        }
+        result.Should().BeOfType<MultipleConstructors>().Which.Source.Should().Be("string:x");
+    }
 
-        [Fact]
-        public void CreateDynamicConstructor_NullForNullableParameter_PassesNull()
-        {
-            DynamicMethod constructor = ObjectActivator.CreateDynamicConstructor(typeof(Entity4));
+    [Fact]
+    public void CreateConstructorDelegate_WithEmptySignature_PicksParameterlessConstructor()
+    {
+        Func<object[], object> constructor = ObjectActivator.CreateConstructorDelegate(typeof(MultipleConstructors), Type.EmptyTypes);
 
-            object? result = constructor.Invoke(null, [1, "a", "b", null]);
+        object result = constructor([]);
 
-            result.Should().BeOfType<Entity4>().Which.Date.Should().BeNull();
-        }
+        result.Should().BeOfType<MultipleConstructors>().Which.Source.Should().Be("empty");
+    }
 
-        [Fact]
-        public void CreateDynamicConstructor_SeveralConstructors_ThrowsNotSupportedException()
-        {
-            Action act = () => ObjectActivator.CreateDynamicConstructor(typeof(MultipleConstructors));
+    [Fact]
+    public void CreateConstructorDelegate_SignatureWithoutMatch_ThrowsNotSupportedException()
+    {
+        Action act = () => ObjectActivator.CreateConstructorDelegate(typeof(MultipleConstructors), [typeof(DateTime)]);
 
-            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
-        }
+        act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
+    }
 
-        [Fact]
-        public void CreateDynamicConstructor_WithSignature_PicksMatchingConstructor()
-        {
-            DynamicMethod constructor = ObjectActivator.CreateDynamicConstructor(typeof(MultipleConstructors), [typeof(int)]);
+    [Fact]
+    public void CreateDynamicConstructor_SingleConstructor_BuildsInstance()
+    {
+        DynamicMethod constructor = ObjectActivator.CreateDynamicConstructor(typeof(Entity4));
 
-            object? result = constructor.Invoke(null, [3]);
+        object? result = constructor.Invoke(null, Entity4Args);
 
-            result.Should().BeOfType<MultipleConstructors>().Which.Source.Should().Be("int:3");
-        }
+        result.Should().BeOfType<Entity4>().Which.Should().BeEquivalentTo(ExpectedEntity4);
+    }
 
-        [Fact]
-        public void CreateDynamicConstructor_SignatureWithoutMatch_ThrowsNotSupportedException()
-        {
-            Action act = () => ObjectActivator.CreateDynamicConstructor(typeof(MultipleConstructors), [typeof(DateTime)]);
+    [Fact]
+    public void CreateDynamicConstructor_NullForNullableParameter_PassesNull()
+    {
+        DynamicMethod constructor = ObjectActivator.CreateDynamicConstructor(typeof(Entity4));
 
-            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
-        }
+        object? result = constructor.Invoke(null, [1, "a", "b", null]);
 
-        [Fact]
-        public void CreateInstance_SingleConstructor_BuildsInstanceWithArguments()
-        {
-            object? result = ObjectActivator.CreateInstance(typeof(Entity4), Entity4Args!);
+        result.Should().BeOfType<Entity4>().Which.Date.Should().BeNull();
+    }
 
-            result.Should().BeOfType<Entity4>().Which.Should().BeEquivalentTo(ExpectedEntity4);
-        }
+    [Fact]
+    public void CreateDynamicConstructor_SeveralConstructors_ThrowsNotSupportedException()
+    {
+        Action act = () => ObjectActivator.CreateDynamicConstructor(typeof(MultipleConstructors));
 
-        [Fact]
-        public void CreateInstance_NullForNullableParameter_PassesNull()
-        {
-            object? result = ObjectActivator.CreateInstance(typeof(Entity4), [1, "a", "b", null!]);
+        act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
+    }
 
-            result.Should().BeOfType<Entity4>().Which.Date.Should().BeNull();
-        }
+    [Fact]
+    public void CreateDynamicConstructor_WithSignature_PicksMatchingConstructor()
+    {
+        DynamicMethod constructor = ObjectActivator.CreateDynamicConstructor(typeof(MultipleConstructors), [typeof(int)]);
 
-        [Fact]
-        public void CreateInstance_SeveralConstructors_ThrowsNotSupportedException()
-        {
-            Action act = () => ObjectActivator.CreateInstance(typeof(MultipleConstructors), []);
+        object? result = constructor.Invoke(null, [3]);
 
-            act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
-        }
+        result.Should().BeOfType<MultipleConstructors>().Which.Source.Should().Be("int:3");
+    }
 
-        [Fact]
-        public void CreateInstance_WithSignature_PicksMatchingConstructor()
-        {
-            object? result = ObjectActivator.CreateInstance(typeof(MultipleConstructors), [typeof(string)], ["y"]);
+    [Fact]
+    public void CreateDynamicConstructor_SignatureWithoutMatch_ThrowsNotSupportedException()
+    {
+        Action act = () => ObjectActivator.CreateDynamicConstructor(typeof(MultipleConstructors), [typeof(DateTime)]);
 
-            result.Should().BeOfType<MultipleConstructors>().Which.Source.Should().Be("string:y");
-        }
+        act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
+    }
+
+    [Fact]
+    public void CreateInstance_SingleConstructor_BuildsInstanceWithArguments()
+    {
+        object? result = ObjectActivator.CreateInstance(typeof(Entity4), Entity4Args!);
+
+        result.Should().BeOfType<Entity4>().Which.Should().BeEquivalentTo(ExpectedEntity4);
+    }
+
+    [Fact]
+    public void CreateInstance_NullForNullableParameter_PassesNull()
+    {
+        object? result = ObjectActivator.CreateInstance(typeof(Entity4), [1, "a", "b", null!]);
+
+        result.Should().BeOfType<Entity4>().Which.Date.Should().BeNull();
+    }
+
+    [Fact]
+    public void CreateInstance_SeveralConstructors_ThrowsNotSupportedException()
+    {
+        Action act = () => ObjectActivator.CreateInstance(typeof(MultipleConstructors), []);
+
+        act.Should().Throw<NotSupportedException>().WithMessage($"*{typeof(MultipleConstructors).FullName}*");
+    }
+
+    [Fact]
+    public void CreateInstance_WithSignature_PicksMatchingConstructor()
+    {
+        object? result = ObjectActivator.CreateInstance(typeof(MultipleConstructors), [typeof(string)], ["y"]);
+
+        result.Should().BeOfType<MultipleConstructors>().Which.Source.Should().Be("string:y");
     }
 }

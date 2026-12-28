@@ -5,131 +5,130 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Hector.Testing.Fixtures.Tests
+namespace Hector.Testing.Fixtures.Tests;
+
+public class BaseTestFixtureTests
 {
-    public class BaseTestFixtureTests
+    private readonly FakeDatabase<ITestDatabaseProvider> _database = new();
+
+    private PlainTestFixture NewFixture() => new(new TestContext(), _database.Provider);
+
+    [Fact]
+    public async Task SetupAsync_Seeding_SeesTheLeasedConnectionString()
     {
-        private readonly FakeDatabase<ITestDatabaseProvider> _database = new();
+        await using PlainTestFixture fixture = NewFixture();
 
-        private PlainTestFixture NewFixture() => new(new TestContext(), _database.Provider);
+        await fixture.SetupAsync(Scopes.NewScope);
 
-        [Fact]
-        public async Task SetupAsync_Seeding_SeesTheLeasedConnectionString()
-        {
-            await using PlainTestFixture fixture = NewFixture();
+        fixture.ConnectionStringSeenBySeed.Should().Be(FakeDatabase<ITestDatabaseProvider>.ConnectionString);
+    }
 
-            await fixture.SetupAsync(Scopes.NewScope);
+    [Fact]
+    public async Task SetupAsync_Hooks_SeedRunsBeforeSetup()
+    {
+        await using PlainTestFixture fixture = NewFixture();
 
-            fixture.ConnectionStringSeenBySeed.Should().Be(FakeDatabase<ITestDatabaseProvider>.ConnectionString);
-        }
+        await fixture.SetupAsync(Scopes.NewScope);
 
-        [Fact]
-        public async Task SetupAsync_Hooks_SeedRunsBeforeSetup()
-        {
-            await using PlainTestFixture fixture = NewFixture();
+        fixture.Hooks.Should().Equal("seed", "setup");
+    }
 
-            await fixture.SetupAsync(Scopes.NewScope);
+    [Fact]
+    public async Task SetupAsync_SecondCall_ThrowsInvalidOperationExceptionAndLeasesOnce()
+    {
+        await using PlainTestFixture fixture = NewFixture();
+        await fixture.SetupAsync(Scopes.NewScope);
 
-            fixture.Hooks.Should().Equal("seed", "setup");
-        }
+        Func<Task> act = async () => await fixture.SetupAsync(Scopes.NewScope);
 
-        [Fact]
-        public async Task SetupAsync_SecondCall_ThrowsInvalidOperationExceptionAndLeasesOnce()
-        {
-            await using PlainTestFixture fixture = NewFixture();
-            await fixture.SetupAsync(Scopes.NewScope);
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        await _database.Provider.Received(1).AcquireAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
 
-            Func<Task> act = async () => await fixture.SetupAsync(Scopes.NewScope);
+    [Fact]
+    public async Task SetupAsync_AfterAFailedCall_ThrowsInvalidOperationExceptionAndDisposeReleasesTheLease()
+    {
+        PlainTestFixture fixture = new(new TestContext(), _database.Provider) { FailSeeding = true };
+        Func<Task> act = async () => await fixture.SetupAsync(Scopes.NewScope);
+        await act.Should().ThrowAsync<NotSupportedException>();
 
-            await act.Should().ThrowAsync<InvalidOperationException>();
-            await _database.Provider.Received(1).AcquireAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
-        }
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        await fixture.DisposeAsync();
 
-        [Fact]
-        public async Task SetupAsync_AfterAFailedCall_ThrowsInvalidOperationExceptionAndDisposeReleasesTheLease()
-        {
-            PlainTestFixture fixture = new(new TestContext(), _database.Provider) { FailSeeding = true };
-            Func<Task> act = async () => await fixture.SetupAsync(Scopes.NewScope);
-            await act.Should().ThrowAsync<NotSupportedException>();
+        await _database.Provider.Received(1).AcquireAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        _database.Events.Should().Equal(FakeDatabase<ITestDatabaseProvider>.LeaseReleased);
+    }
 
-            await act.Should().ThrowAsync<InvalidOperationException>();
-            await fixture.DisposeAsync();
+    [Fact]
+    public async Task BuildAppConfigurations_ExtraKey_OverridesTheContextValue()
+    {
+        await using PlainTestFixture fixture = NewFixture();
+        fixture.Context.Configuration["kept"] = "context";
+        fixture.Context.Configuration["overridden"] = "context";
+        fixture.Extra["overridden"] = "extra";
 
-            await _database.Provider.Received(1).AcquireAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
-            _database.Events.Should().Equal(FakeDatabase<ITestDatabaseProvider>.LeaseReleased);
-        }
+        fixture.AppConfigurations.Should().Equal(new Dictionary<string, string?> { ["kept"] = "context", ["overridden"] = "extra" });
+    }
 
-        [Fact]
-        public async Task BuildAppConfigurations_ExtraKey_OverridesTheContextValue()
-        {
-            await using PlainTestFixture fixture = NewFixture();
-            fixture.Context.Configuration["kept"] = "context";
-            fixture.Context.Configuration["overridden"] = "context";
-            fixture.Extra["overridden"] = "extra";
+    [Fact]
+    public async Task DisposeAsync_CalledTwice_ReleasesTheLeaseOnce()
+    {
+        PlainTestFixture fixture = NewFixture();
+        await fixture.SetupAsync(Scopes.NewScope);
 
-            fixture.AppConfigurations.Should().Equal(new Dictionary<string, string?> { ["kept"] = "context", ["overridden"] = "extra" });
-        }
+        await fixture.DisposeAsync();
+        await fixture.DisposeAsync();
 
-        [Fact]
-        public async Task DisposeAsync_CalledTwice_ReleasesTheLeaseOnce()
-        {
-            PlainTestFixture fixture = NewFixture();
-            await fixture.SetupAsync(Scopes.NewScope);
+        _database.Events.Should().Equal(FakeDatabase<ITestDatabaseProvider>.LeaseReleased);
+    }
 
-            await fixture.DisposeAsync();
-            await fixture.DisposeAsync();
+    [Fact]
+    public async Task DisposeAsync_FixtureOwnedProvider_DisposesIt()
+    {
+        FakeDatabase<IFixtureOwnedDatabaseProvider> database = new();
+        PlainTestFixture fixture = new(new TestContext(), database.Provider);
+        await fixture.SetupAsync(Scopes.NewScope);
 
-            _database.Events.Should().Equal(FakeDatabase<ITestDatabaseProvider>.LeaseReleased);
-        }
+        await fixture.DisposeAsync();
 
-        [Fact]
-        public async Task DisposeAsync_FixtureOwnedProvider_DisposesIt()
-        {
-            FakeDatabase<IFixtureOwnedDatabaseProvider> database = new();
-            PlainTestFixture fixture = new(new TestContext(), database.Provider);
-            await fixture.SetupAsync(Scopes.NewScope);
+        await database.Provider.Received(1).DisposeAsync();
+    }
 
-            await fixture.DisposeAsync();
+    [Fact]
+    public async Task DisposeAsync_PlainAsyncDisposableProvider_LeavesItAlone()
+    {
+        FakeDatabase<ITestDatabaseProvider> database = new(typeof(IAsyncDisposable));
+        PlainTestFixture fixture = new(new TestContext(), database.Provider);
+        await fixture.SetupAsync(Scopes.NewScope);
 
-            await database.Provider.Received(1).DisposeAsync();
-        }
+        await fixture.DisposeAsync();
 
-        [Fact]
-        public async Task DisposeAsync_PlainAsyncDisposableProvider_LeavesItAlone()
-        {
-            FakeDatabase<ITestDatabaseProvider> database = new(typeof(IAsyncDisposable));
-            PlainTestFixture fixture = new(new TestContext(), database.Provider);
-            await fixture.SetupAsync(Scopes.NewScope);
+        await ((IAsyncDisposable)database.Provider).DidNotReceive().DisposeAsync();
+    }
 
-            await fixture.DisposeAsync();
+    [Fact]
+    public async Task DisposeAsync_BeforeSetup_DoesNotThrow()
+    {
+        PlainTestFixture fixture = NewFixture();
 
-            await ((IAsyncDisposable)database.Provider).DidNotReceive().DisposeAsync();
-        }
+        Func<Task> act = async () => await fixture.DisposeAsync();
 
-        [Fact]
-        public async Task DisposeAsync_BeforeSetup_DoesNotThrow()
-        {
-            PlainTestFixture fixture = NewFixture();
+        await act.Should().NotThrowAsync();
+    }
 
-            Func<Task> act = async () => await fixture.DisposeAsync();
+    [Fact]
+    public void Constructor_NullContext_ThrowsArgumentNullException()
+    {
+        Action act = () => _ = new PlainTestFixture(null!, _database.Provider);
 
-            await act.Should().NotThrowAsync();
-        }
+        act.Should().Throw<ArgumentNullException>().WithParameterName("context");
+    }
 
-        [Fact]
-        public void Constructor_NullContext_ThrowsArgumentNullException()
-        {
-            Action act = () => _ = new PlainTestFixture(null!, _database.Provider);
+    [Fact]
+    public void Constructor_NullProvider_ThrowsArgumentNullException()
+    {
+        Action act = () => _ = new PlainTestFixture(new TestContext(), null!);
 
-            act.Should().Throw<ArgumentNullException>().WithParameterName("context");
-        }
-
-        [Fact]
-        public void Constructor_NullProvider_ThrowsArgumentNullException()
-        {
-            Action act = () => _ = new PlainTestFixture(new TestContext(), null!);
-
-            act.Should().Throw<ArgumentNullException>().WithParameterName("databaseProvider");
-        }
+        act.Should().Throw<ArgumentNullException>().WithParameterName("databaseProvider");
     }
 }
