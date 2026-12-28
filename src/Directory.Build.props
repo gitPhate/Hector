@@ -5,4 +5,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <FluentAssertionsSkill>false</FluentAssertionsSkill>
+
 </Project>
