@@ -20,7 +20,7 @@ namespace Hector.Excel
     /// <remarks>
     /// Excel keeps only 15 significant digits in a numeric cell. A <c>decimal</c>, <c>long</c> or <c>ulong</c> with more of
     /// them is never written rounded: the write throws <see cref="InvalidOperationException"/>, unless
-    /// <see cref="ExcelWriterOptions.WriteLargeNumbersAsText"/> is set, in which case the value is written as text and
+    /// <see cref="ExcelWriterOptions.WriteHighPrecisionNumbersAsText"/> is set, in which case the value is written as text and
     /// <see cref="ExcelReader"/> reads it back unchanged. This also applies to computed values such as <c>1m / 3m</c>: round
     /// them before writing to keep them numeric. <c>float</c> and <c>double</c> values are not checked.
     /// <para>A write that throws may leave the destination stream partly written: discard what it holds.</para>
@@ -429,8 +429,8 @@ namespace Hector.Excel
         // Declared-type formats are precomputed per column. A column declared as object gets none, so its
         // format comes from each value's runtime type, as it did before the precompute.
         // A number written as text gets none either, so its column is measured on all its digits.
-        private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value, bool isLargeNumber) =>
-            isLargeNumber
+        private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value, bool isHighPrecision) =>
+            isHighPrecision
                 ? null
                 : numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _numberFormatMap));
 
@@ -448,8 +448,8 @@ namespace Hector.Excel
                     ExcelValueMapper.EnsureCellTextFits(text, columnNames[c], rowNumber);
                 }
 
-                bool isLargeNumber = ExcelValueMapper.ExceedsNumericPrecision(value);
-                string? numberFormat = ResolveNumberFormat(numberFormats, c, value, isLargeNumber);
+                bool isHighPrecision = ExcelValueMapper.ExceedsNumericPrecision(value);
+                string? numberFormat = ResolveNumberFormat(numberFormats, c, value, isHighPrecision);
                 ExcelStyle? cellStyle = ResolveCellStyle(rowStyle, rowNumber, c, values);
                 widthAccumulator?.Observe(c, value, numberFormat, cellStyle?.Bold ?? false);
 
@@ -461,8 +461,8 @@ namespace Hector.Excel
                 else
                 {
                     StyleId? cellStyleId = styleRegistry.GetOrAdd(cellStyle, numberFormat, isHyperlink: false);
-                    cells[c] = isLargeNumber
-                        ? ToLargeNumberCell(value!, columnNames[c], rowNumber, cellStyleId)
+                    cells[c] = isHighPrecision
+                        ? ToHighPrecisionCell(value!, columnNames[c], rowNumber, cellStyleId)
                         : ExcelValueMapper.ToCell(value, cellStyleId);
                 }
             }
@@ -470,12 +470,12 @@ namespace Hector.Excel
             return cells;
         }
 
-        private Cell ToLargeNumberCell(object value, string columnName, int rowNumber, StyleId? styleId)
+        private Cell ToHighPrecisionCell(object value, string columnName, int rowNumber, StyleId? styleId)
         {
-            if (!_options.WriteLargeNumbersAsText)
+            if (!_options.WriteHighPrecisionNumbersAsText)
             {
                 throw new InvalidOperationException(
-                    $"The number in column '{columnName}', row {rowNumber} has more than {ExcelValueMapper.MaxSignificantDigits} significant digits, which Excel cannot hold exactly. Round it, or set {nameof(ExcelWriterOptions.WriteLargeNumbersAsText)} to write it as text.");
+                    $"The number in column '{columnName}', row {rowNumber} has more than {ExcelValueMapper.MaxSignificantDigits} significant digits, which Excel cannot hold exactly. Round it, or set {nameof(ExcelWriterOptions.WriteHighPrecisionNumbersAsText)} to write it as text.");
             }
 
             return ExcelValueMapper.ToCell(Convert.ToString(value, CultureInfo.InvariantCulture), styleId);

@@ -24,7 +24,7 @@ namespace Hector.Excel
     /// the rows are read twice, so it may be called twice per cell) and must not keep the values array, which
     /// is reused between rows. The 4,000 distinct styles cap described for <paramref name="RowStyle"/> applies.
     /// </param>
-    /// <param name="WriteLargeNumbersAsText">
+    /// <param name="WriteHighPrecisionNumbersAsText">
     /// What to do with a <c>decimal</c>, <c>long</c> or <c>ulong</c> with more than 15 significant digits, which a numeric
     /// cell cannot hold exactly. When <c>false</c> the write throws; when <c>true</c> the value is written as text, with all
     /// its digits and without a number format: Excel does not treat that cell as a number (e.g. <c>SUM</c> skips it).
@@ -42,7 +42,7 @@ namespace Hector.Excel
         bool DetectHyperlinks = true,
         string? Subject = null,
         Func<int, int, object?[], ExcelStyle?>? CellStyle = null,
-        bool WriteLargeNumbersAsText = false);
+        bool WriteHighPrecisionNumbersAsText = false);
 
     public sealed record ExcelStyle(
         Color? BackgroundColor = null,

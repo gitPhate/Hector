@@ -58,7 +58,7 @@ public class ExcelNumberPrecisionShould
 
     static async Task AssertTextRoundTripAsync<T>(T value)
     {
-        using MemoryStream workbook = await WriteAsync(value, _options with { WriteLargeNumbersAsText = true });
+        using MemoryStream workbook = await WriteAsync(value, _options with { WriteHighPrecisionNumbersAsText = true });
 
         using (XLWorkbook written = new(workbook))
         {
@@ -105,7 +105,7 @@ public class ExcelNumberPrecisionShould
         table.Rows.Add(9_007_199_254_740_993L);
         using MemoryStream workbook = new();
 
-        await new ExcelWriter(_options with { WriteLargeNumbersAsText = true }).CreateExcelFileAsync("Report", table, workbook);
+        await new ExcelWriter(_options with { WriteHighPrecisionNumbersAsText = true }).CreateExcelFileAsync("Report", table, workbook);
 
         using XLWorkbook written = new(workbook);
         IXLCell cell = written.Worksheet(1).Cell(2, 1);
@@ -128,7 +128,7 @@ public class ExcelNumberPrecisionShould
     {
         Func<Task> act = () => WriteAsync(Parse(value), _options);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'Value', row 2*WriteLargeNumbersAsText*");
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'Value', row 2*WriteHighPrecisionNumbersAsText*");
     }
 
     [Theory]
@@ -137,7 +137,7 @@ public class ExcelNumberPrecisionShould
     {
         Func<Task> act = () => WriteAsync(value, _options);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'Value', row 2*WriteLargeNumbersAsText*");
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'Value', row 2*WriteHighPrecisionNumbersAsText*");
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public class ExcelNumberPrecisionShould
     [Fact]
     public async Task CreateExcelFileAsync_NumberWrittenAsText_FitsTheColumnToAllItsDigits()
     {
-        ExcelWriterOptions options = _options with { WriteLargeNumbersAsText = true, ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact) };
+        ExcelWriterOptions options = _options with { WriteHighPrecisionNumbersAsText = true, ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact) };
 
         using MemoryStream number = await WriteAsync(1m / 3m, options);
         using MemoryStream text = await WriteAsync((1m / 3m).ToString(CultureInfo.InvariantCulture), options);
