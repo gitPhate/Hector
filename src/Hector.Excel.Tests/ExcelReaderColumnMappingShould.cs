@@ -558,7 +558,11 @@ namespace Hector.Excel.Tests
             PlainRow[] rows = await Read<PlainRow>(workbook, headerMode);
 
             // Assert
-            rows.Select(r => r.Name).Should().Equal("Anna", "Bruno");
+            rows.Should().BeEquivalentTo(new PlainRow[]
+            {
+                new() { Name = "Anna", Age = 30, City = "Roma" },
+                new() { Name = "Bruno", Age = 41, City = "Milano" }
+            }, options => options.WithStrictOrdering());
         }
 
         // =====================================================================================================
