@@ -27,11 +27,11 @@ internal abstract class ExcelRowSource(string[] columnNames, string?[] numberFor
 
     public abstract IAsyncEnumerable<object?[]> ReadRowsAsync(CancellationToken ct);
 
-    protected static void ReadProperties(TypeAccessor[] accessors, PropertyInfo[] properties, object item, object?[] values)
+    protected static void ReadProperties(TypeAccessor accessor, PropertyInfo[] properties, object item, object?[] values)
     {
         for (int c = 0; c < properties.Length; ++c)
         {
-            values[c] = accessors[c][item, properties[c].Name];
+            values[c] = accessor[item, properties[c].Name];
         }
     }
 }
@@ -55,7 +55,7 @@ internal abstract class MaterialisedRowSource(string[] columnNames, string?[] nu
 #pragma warning restore CS1998
 }
 
-internal sealed class ArrayRowSource<T>(T[] data, PropertyInfo[] properties, TypeAccessor[] accessors, string[] columnNames, string?[] numberFormats)
+internal sealed class ArrayRowSource<T>(T[] data, PropertyInfo[] properties, TypeAccessor accessor, string[] columnNames, string?[] numberFormats)
     : MaterialisedRowSource(columnNames, numberFormats)
 {
     protected override IEnumerable<object?[]> ReadRows()
@@ -69,7 +69,7 @@ internal sealed class ArrayRowSource<T>(T[] data, PropertyInfo[] properties, Typ
                 continue;
             }
 
-            ReadProperties(accessors, properties, item, values);
+            ReadProperties(accessor, properties, item, values);
             yield return values;
         }
     }
@@ -100,7 +100,7 @@ internal sealed class DataTableRowSource(DataTable data, DataColumn[] columns, s
     }
 }
 
-internal sealed class AsyncRowSource<T>(IAsyncEnumerable<T> data, PropertyInfo[] properties, TypeAccessor[] accessors, string[] columnNames, string?[] numberFormats)
+internal sealed class AsyncRowSource<T>(IAsyncEnumerable<T> data, PropertyInfo[] properties, TypeAccessor accessor, string[] columnNames, string?[] numberFormats)
     : ExcelRowSource(columnNames, numberFormats)
 {
     public override bool CanEnumerateTwice => false;
@@ -116,7 +116,7 @@ internal sealed class AsyncRowSource<T>(IAsyncEnumerable<T> data, PropertyInfo[]
                 continue;
             }
 
-            ReadProperties(accessors, properties, item, values);
+            ReadProperties(accessor, properties, item, values);
             yield return values;
         }
     }

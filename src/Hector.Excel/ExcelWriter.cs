@@ -127,14 +127,14 @@ public class ExcelWriter(ExcelWriterOptions options)
 
     internal ExcelRowSource CreateArraySource<T>(T[] data, string[]? propertiesToExclude)
     {
-        (PropertyInfo[] properties, string[] columnNames, TypeAccessor[] accessors, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
-        return new ArrayRowSource<T>(data, properties, accessors, columnNames, numberFormats);
+        (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
+        return new ArrayRowSource<T>(data, properties, accessor, columnNames, numberFormats);
     }
 
     internal ExcelRowSource CreateAsyncSource<T>(IAsyncEnumerable<T> data, string[]? propertiesToExclude)
     {
-        (PropertyInfo[] properties, string[] columnNames, TypeAccessor[] accessors, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
-        return new AsyncRowSource<T>(data, properties, accessors, columnNames, numberFormats);
+        (PropertyInfo[] properties, string[] columnNames, TypeAccessor accessor, string?[] numberFormats) = PrepareColumns<T>(propertiesToExclude);
+        return new AsyncRowSource<T>(data, properties, accessor, columnNames, numberFormats);
     }
 
     internal ExcelRowSource CreateUntypedAsyncSource(string[] columnNames, IAsyncEnumerable<object?[]> rows) =>
@@ -357,7 +357,7 @@ public class ExcelWriter(ExcelWriterOptions options)
         }
     }
 
-    private (PropertyInfo[] Properties, string[] ColumnNames, TypeAccessor[] Accessors, string?[] NumberFormats) PrepareColumns<T>(string[]? propertiesToExclude)
+    private (PropertyInfo[] Properties, string[] ColumnNames, TypeAccessor Accessor, string?[] NumberFormats) PrepareColumns<T>(string[]? propertiesToExclude)
     {
         ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>(propertiesToExclude);
         PropertyInfo[] properties = columns.Select(c => c.Property).ToArray();
@@ -369,13 +369,13 @@ public class ExcelWriter(ExcelWriterOptions options)
         }
 
         string[] columnNames = columns.Select(c => c.ColumnName).ToArray();
-        TypeAccessor[] accessors = properties.Select(p => TypeAccessor.Create(p.DeclaringType!)).ToArray();
+        TypeAccessor accessor = TypeAccessor.Create(typeof(T));
 
         // The number format only depends on each column's declared property type, not on any row's
         // value, so it is computed once per column here rather than once per cell in each write pass.
         string?[] numberFormats = properties.Select(p => ExcelValueMapper.GetNumberFormat(p.PropertyType, _numberFormatMap)).ToArray();
 
-        return (properties, columnNames, accessors, numberFormats);
+        return (properties, columnNames, accessor, numberFormats);
     }
 
     private (DataColumn[] Columns, string[] ColumnNames, string?[] NumberFormats) PrepareColumns(DataTable data, string[]? propertiesToExclude)

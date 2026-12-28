@@ -16,12 +16,11 @@ namespace Hector.Data.DataReaders;
 
 public class EnumerableDbDataReader<T> : DbDataReader
 {
+    protected readonly TypeAccessor _typeAccessor;
     protected readonly IEnumerator _enumerator;
     protected readonly Type _type;
     protected readonly Dictionary<string, PropertyInfo> _members = [];
     protected readonly Dictionary<int, PropertyInfo> _indexedMembers = [];
-    private readonly Dictionary<string, TypeAccessor> _memberAccessors;
-    private readonly Dictionary<int, TypeAccessor> _indexedAccessors;
     protected readonly string[] _memberNames = [];
 
     protected bool _isClosed = false;
@@ -38,9 +37,7 @@ public class EnumerableDbDataReader<T> : DbDataReader
         _members = GetMembers();
         _indexedMembers = GetIndexedMembers();
         _memberNames = _members.Keys.ToArray();
-        // A name can match several declarations on an interface, so each column is read through the type that declares its property.
-        _memberAccessors = _members.ToDictionary(x => x.Key, x => TypeAccessor.Create(x.Value.DeclaringType!));
-        _indexedAccessors = _indexedMembers.ToDictionary(x => x.Key, x => TypeAccessor.Create(x.Value.DeclaringType!));
+        _typeAccessor = TypeAccessor.Create(_type);
         _enumerator = values.GetEnumerator();
     }
 
@@ -57,13 +54,13 @@ public class EnumerableDbDataReader<T> : DbDataReader
         return returnValue;
     }
 
-    public override object GetValue(int ordinal) => _indexedAccessors[ordinal][_currentObject, _indexedMembers[ordinal].Name];
+    public override object GetValue(int ordinal) => _typeAccessor[_currentObject, _indexedMembers[ordinal].Name];
 
     public override int FieldCount => _members.Count;
 
     public override object this[int ordinal] => GetValue(ordinal);
 
-    public override object this[string name] => _memberAccessors[name][_currentObject, _members[name].Name];
+    public override object this[string name] => _typeAccessor[_currentObject, _members[name].Name];
 
     public override int Depth => throw new NotSupportedException();
 
