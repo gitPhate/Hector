@@ -180,6 +180,10 @@ public class ExcelReaderCellConversionShould
     [InlineData(2.0, "2.00:00:00")]
     [InlineData(1.25, "1.06:00:00")]
     [InlineData(-0.5, "-12:00:00")]
+    // Not exact in binary: truncated instead of rounded, these come out short
+    [InlineData(23 / 1440.0, "00:23:00")]
+    [InlineData(-23 / 1440.0, "-00:23:00")]
+    [InlineData(40000 + (23 / 1440.0), "40000.00:23:00")]
     public async Task GetExcelWorksheetAsync_NumberCellForTimeSpan_ReadsNumberAsDays(double cell, string expected)
     {
         TimeSpan duration = TimeSpan.Parse(expected, CultureInfo.InvariantCulture);
@@ -284,4 +288,8 @@ public class ExcelReaderCellConversionShould
     [MemberData(nameof(TimeCells))]
     public async Task GetExcelWorksheetAsync_NumberTextOrTimeCellForTimeOnly_ReturnsTimeOfDay(object cell) =>
         (await ReadCell<TimeOnly>(cell)).Should().Be(new TimeOnly(12, 0, 0));
+
+    [Fact]
+    public async Task GetExcelWorksheetAsync_NumberCellNotExactInBinaryForTimeOnly_ReturnsWholeMinute() =>
+        (await ReadCell<TimeOnly>(23 / 1440.0)).Should().Be(new TimeOnly(0, 23, 0));
 }

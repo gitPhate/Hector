@@ -364,7 +364,7 @@ namespace Hector.Excel
                 {
                     ValueKind.TimeSpan => cellValue switch
                     {
-                        int or double => TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture)),
+                        int or double => FromExcelDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture)),
                         _ => TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                     },
                     ValueKind.DateTimeOffset => cellValue switch
@@ -384,7 +384,7 @@ namespace Hector.Excel
                     {
                         DateTime dateTime => TimeOnly.FromDateTime(dateTime),
                         TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
-                        int or double => TimeOnly.FromTimeSpan(TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
+                        int or double => TimeOnly.FromTimeSpan(FromExcelDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
                         _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                     },
                     ValueKind.Enum => Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty),
@@ -427,6 +427,11 @@ namespace Hector.Excel
 
             return DateTime.FromOADate(serial >= 1 && serial < 60 ? serial + 1 : serial);
         }
+
+        // TimeSpan.FromDays truncates, so many fractions of a day would come out a tick short, e.g. 00:12:59.9999999 for 13
+        // minutes. Rounded to the millisecond, like DateTime.FromOADate does.
+        private static TimeSpan FromExcelDays(double days) =>
+            TimeSpan.FromMilliseconds(Math.Round(days * TimeSpan.MillisecondsPerDay));
 
         private static (Stream Stream, bool OwnsStream) EnsureSeekable(Stream stream)
         {
