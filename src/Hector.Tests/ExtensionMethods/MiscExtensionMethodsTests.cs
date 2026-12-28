@@ -35,6 +35,7 @@ namespace Hector.Tests.ExtensionMethods
         public void ConvertTo_FormatProvider_UsesItsCulture()
         {
             "1,5".ConvertTo(typeof(double), new CultureInfo("it-IT")).Should().Be(1.5);
+            "1,5".ConvertTo<double>(new CultureInfo("it-IT")).Should().Be(1.5);
         }
 
         [Fact]

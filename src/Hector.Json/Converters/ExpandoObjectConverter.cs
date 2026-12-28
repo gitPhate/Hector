@@ -1,7 +1,7 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Dynamic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -38,7 +38,9 @@ namespace Hector.Json.Converters
                 JsonTokenType.True => true,
                 JsonTokenType.String => reader switch
                 {
-                    _ when reader.TryGetDateTime(out DateTime dateValue) => dateValue,
+                    // TryGetDateTime returns Local only for a numeric offset, after converting to the machine's time zone
+                    _ when reader.TryGetDateTime(out DateTime dateValue) && dateValue.Kind != DateTimeKind.Local => dateValue,
+                    _ when reader.TryGetDateTimeOffset(out DateTimeOffset dateOffsetValue) => dateOffsetValue,
                     _ when reader.TryGetGuid(out Guid guid) => guid,
                     _ => reader.GetString() ?? string.Empty
                 },
@@ -57,38 +59,89 @@ namespace Hector.Json.Converters
                 _ => throw new JsonException($"Unknown token {reader.TokenType}")
             };
 
-        private object ReadArray(ref Utf8JsonReader reader, JsonSerializerOptions options)
+        // Nested arrays are built only after the outermost one is read, as their type depends on the others at the same depth
+        private Array ReadArray(ref Utf8JsonReader reader, JsonSerializerOptions options)
         {
-            ArrayList list = [];
+            List<object?> elements = ReadElements(ref reader, options);
+
+            return BuildArray(elements, FindElementType([elements]));
+        }
+
+        private List<object?> ReadElements(ref Utf8JsonReader reader, JsonSerializerOptions options)
+        {
+            List<object?> elements = [];
             while (reader.Read())
             {
-                if (reader.TokenType == JsonTokenType.EndArray)
+                switch (reader.TokenType)
                 {
-                    return ToTypedArray(list);
+                    case JsonTokenType.EndArray:
+                        return elements;
+
+                    case JsonTokenType.StartArray:
+                        elements.Add(ReadElements(ref reader, options));
+                        break;
+
+                    case JsonTokenType.String:
+                        elements.Add(new StringElement(Read(ref reader, typeof(object), options), reader.GetString()!));
+                        break;
+
+                    default:
+                        elements.Add(Read(ref reader, typeof(object), options));
+                        break;
                 }
-                list.Add(Read(ref reader, typeof(object), options));
             }
             throw new JsonException();
         }
 
-        private static object ToTypedArray(ArrayList list)
+        // Takes all the arrays found at one depth and returns the element type they share
+        private static Type FindElementType(List<object?>[] arrays)
         {
-            if (list.Count == 0)
+            var elements = arrays.SelectMany(x => x).ToArray();
+
+            // Empty arrays have no type of their own
+            if (elements.Length == 0)
             {
-                return Array.Empty<object>();
+                return typeof(object);
             }
 
-            Type? elementType = list[0]?.GetType();
-            foreach (object? item in list)
+            if (elements.All(x => x is List<object?>))
             {
-                if (item?.GetType() != elementType || elementType is null)
-                {
-                    throw new JsonException("JSON arrays with mixed element types are not supported.");
-                }
+                return FindElementType(elements.Cast<List<object?>>().ToArray()).MakeArrayType();
             }
 
-            return list.ToArray(elementType!);
+            Type? elementType = GetDetectedType(elements[0]);
+            if (elementType is not null && elements.All(x => GetDetectedType(x) == elementType))
+            {
+                return elementType;
+            }
+
+            // Strings detected as different types are still all strings in the JSON
+            return elements.All(x => x is StringElement)
+                ? typeof(string)
+                : throw new JsonException("JSON arrays with mixed element types are not supported.");
         }
+
+        private static Type? GetDetectedType(object? element) =>
+            element is StringElement text ? text.Value.GetType() : element?.GetType();
+
+        private static Array BuildArray(List<object?> elements, Type elementType)
+        {
+            Array array = Array.CreateInstance(elementType, elements.Count);
+            for (int i = 0; i < elements.Count; i++)
+            {
+                object? value = elements[i] switch
+                {
+                    List<object?> nested => BuildArray(nested, elementType.GetElementType()!),
+                    StringElement text => elementType == typeof(string) ? text.Text : text.Value,
+                    _ => elements[i]
+                };
+                array.SetValue(value, i);
+            }
+
+            return array;
+        }
+
+        private sealed record StringElement(object Value, string Text);
 
         private IDictionary<string, object> ReadObject(ref Utf8JsonReader reader, JsonSerializerOptions options)
         {

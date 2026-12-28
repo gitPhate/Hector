@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
@@ -187,6 +188,52 @@ namespace Hector.Json.Tests.Converters
             string json = Write<StringToInt64Converter, long>(value);
 
             json.Should().Be(expected);
+        }
+
+        // Culture independence
+
+        private static void UnderCulture(string cultureName, Action assert)
+        {
+            CultureInfo previous = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+
+            try
+            {
+                assert();
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
+        }
+
+        [Theory]
+        [InlineData("sv-SE")]
+        [InlineData("fa-IR")]
+        public void Read_NegativeNumber_IgnoresCurrentCulture(string cultureName)
+        {
+            UnderCulture(cultureName, () =>
+            {
+                foreach (string json in new[] { "-42", "\"-42\"" })
+                {
+                    Read<StringToInt16Converter, short>(json).Should().Be(-42);
+                    Read<StringToInt32Converter, int>(json).Should().Be(-42);
+                    Read<StringToInt64Converter, long>(json).Should().Be(-42L);
+                }
+            });
+        }
+
+        [Theory]
+        [InlineData("sv-SE")]
+        [InlineData("fa-IR")]
+        public void Write_NegativeNumber_IgnoresCurrentCulture(string cultureName)
+        {
+            UnderCulture(cultureName, () =>
+            {
+                Write<StringToInt16Converter, short>(-42).Should().Be("-42");
+                Write<StringToInt32Converter, int>(-42).Should().Be("-42");
+                Write<StringToInt64Converter, long>(-42L).Should().Be("-42");
+            });
         }
     }
 }
