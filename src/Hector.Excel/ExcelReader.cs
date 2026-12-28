@@ -357,9 +357,9 @@ namespace Hector.Excel
                     return FromExcelSerial(oaDate, uses1904Dates);
                 }
 
-                // TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell) and are
-                // parsed explicitly: ConvertTo cannot convert to TimeSpan or DateTimeOffset, and for an enum it
-                // rejects numbers written as text, which is what a numeric cell becomes here.
+                // ExcelWriter writes TimeSpan, DateTimeOffset and enums as invariant text, parsed explicitly here: ConvertTo cannot
+                // convert to the first two, and for an enum it rejects numbers written as text, which is what a numeric cell
+                // becomes here. Files from other programs can also hold the first two as numbers: days and date serials.
                 return column.Kind switch
                 {
                     ValueKind.TimeSpan => cellValue switch
