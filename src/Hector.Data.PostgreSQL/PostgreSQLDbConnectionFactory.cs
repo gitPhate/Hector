@@ -1,10 +1,9 @@
 using Npgsql;
 using System.Data.Common;
 
-namespace Hector.Data.PostgreSQL
+namespace Hector.Data.PostgreSQL;
+
+public class PostgreSQLDbConnectionFactory(string connectionString) : BaseDbConnectionFactory(connectionString)
 {
-    public class PostgreSQLDbConnectionFactory(string connectionString) : BaseDbConnectionFactory(connectionString)
-    {
-        public override DbConnection NewDbConnection() => new NpgsqlConnection(ConnectionString);
-    }
+    public override DbConnection NewDbConnection() => new NpgsqlConnection(ConnectionString);
 }

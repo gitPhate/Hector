@@ -1,52 +1,51 @@
 ﻿using System;
 using System.Collections.Generic;
 
-namespace Hector.Collections
+namespace Hector.Collections;
+
+public class FuncEqualityComparer<T> : IEqualityComparer<T>
 {
-    public class FuncEqualityComparer<T> : IEqualityComparer<T>
+    private readonly Func<T, int> _getHashCodeFx;
+    private readonly Func<T?, T?, bool> _equalsFx;
+
+    public static FuncEqualityComparer<T> Create(Func<T, int> getHashCodeFx, Func<T?, T?, bool> equalsFx) =>
+        new(getHashCodeFx, equalsFx);
+
+    public static FuncEqualityComparer<T> ByProperty(Func<T, object?> propertyFx, bool nullValuesEqual = true)
     {
-        private readonly Func<T, int> _getHashCodeFx;
-        private readonly Func<T?, T?, bool> _equalsFx;
-
-        public static FuncEqualityComparer<T> Create(Func<T, int> getHashCodeFx, Func<T?, T?, bool> equalsFx) =>
-            new(getHashCodeFx, equalsFx);
-
-        public static FuncEqualityComparer<T> ByProperty(Func<T, object?> propertyFx, bool nullValuesEqual = true)
+        bool equalsFx(T? x, T? y)
         {
-            bool equalsFx(T? x, T? y)
+            object? xProp = x is null ? null : propertyFx(x);
+            object? yProp = y is null ? null : propertyFx(y);
+
+            if (xProp is null && yProp is null)
             {
-                object? xProp = x is null ? null : propertyFx(x);
-                object? yProp = y is null ? null : propertyFx(y);
-
-                if (xProp is null && yProp is null)
-                {
-                    return nullValuesEqual;
-                }
-                else if (xProp is null || yProp is null)
-                {
-                    return false;
-                }
-
-                return xProp.Equals(yProp);
+                return nullValuesEqual;
+            }
+            else if (xProp is null || yProp is null)
+            {
+                return false;
             }
 
-            int getHashCodeFx(T x)
-            {
-                object? prop = propertyFx(x);
-                return prop?.GetHashCode() ?? (nullValuesEqual ? 0 : x?.GetHashCode() ?? 0);
-            }
-
-            return Create(getHashCodeFx, equalsFx);
+            return xProp.Equals(yProp);
         }
 
-        private FuncEqualityComparer(Func<T, int> getHashCodeFx, Func<T?, T?, bool> equalsFx)
+        int getHashCodeFx(T x)
         {
-            _getHashCodeFx = getHashCodeFx;
-            _equalsFx = equalsFx;
+            object? prop = propertyFx(x);
+            return prop?.GetHashCode() ?? (nullValuesEqual ? 0 : x?.GetHashCode() ?? 0);
         }
 
-        public bool Equals(T? x, T? y) => _equalsFx(x, y);
-
-        public int GetHashCode(T obj) => _getHashCodeFx(obj);
+        return Create(getHashCodeFx, equalsFx);
     }
+
+    private FuncEqualityComparer(Func<T, int> getHashCodeFx, Func<T?, T?, bool> equalsFx)
+    {
+        _getHashCodeFx = getHashCodeFx;
+        _equalsFx = equalsFx;
+    }
+
+    public bool Equals(T? x, T? y) => _equalsFx(x, y);
+
+    public int GetHashCode(T obj) => _getHashCodeFx(obj);
 }

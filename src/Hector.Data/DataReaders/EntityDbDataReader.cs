@@ -6,100 +6,99 @@ using System.Data;
 using System.Linq;
 using System.Reflection;
 
-namespace Hector.Data.DataReaders
+namespace Hector.Data.DataReaders;
+
+public class EntityDbDataReader<T> : EnumerableDbDataReader<T>
+    where T : IBaseEntity
 {
-    public class EntityDbDataReader<T> : EnumerableDbDataReader<T>
-        where T : IBaseEntity
+    private readonly EntityPropertyInfo[] _propertyInfoList;
+    private Func<EntityPropertyInfo, (int? Precision, int? Scale)> RetrieveNumberPrecision { get; }
+    private readonly Dictionary<string, int> _ordinalDict = [];
+
+    public EntityDbDataReader(IEnumerable<T> values, Func<EntityPropertyInfo, (int? Precision, int? Scale)> retrieveNumberPrecision)
+        : base(values)
     {
-        private readonly EntityPropertyInfo[] _propertyInfoList;
-        private Func<EntityPropertyInfo, (int? Precision, int? Scale)> RetrieveNumberPrecision { get; }
-        private readonly Dictionary<string, int> _ordinalDict = [];
+        _propertyInfoList = GetEntityPropertyInfoList(_type);
 
-        public EntityDbDataReader(IEnumerable<T> values, Func<EntityPropertyInfo, (int? Precision, int? Scale)> retrieveNumberPrecision)
-            : base(values)
+        RetrieveNumberPrecision = retrieveNumberPrecision;
+
+        _ordinalDict =
+            _propertyInfoList
+                .Select((x, i) => (Index: i, Name: x.ColumnName))
+                .Union
+                (
+                    _propertyInfoList
+                        .Select((x, i) => (Index: i, Name: x.PropertyName))
+                )
+                .ToDictionary(x => x.Name, x => x.Index);
+    }
+
+    private static EntityPropertyInfo[] GetEntityPropertyInfoList(Type type) =>
+        EntityHelper
+            .GetEntityPropertyInfoList(type)
+            .OrderBy(x => x.ColumnOrder)
+            .ToArray();
+
+    protected override Dictionary<string, PropertyInfo> GetMembers() =>
+        GetEntityPropertyInfoList(_type)
+            ?.ToDictionary(x => x.PropertyName, x => x.PropertyInfo) ?? [];
+
+    public override int GetOrdinal(string name)
+    {
+        if (_ordinalDict.TryGetValue(name, out int i))
         {
-            _propertyInfoList = GetEntityPropertyInfoList(_type);
-
-            RetrieveNumberPrecision = retrieveNumberPrecision;
-
-            _ordinalDict =
-                _propertyInfoList
-                    .Select((x, i) => (Index: i, Name: x.ColumnName))
-                    .Union
-                    (
-                        _propertyInfoList
-                            .Select((x, i) => (Index: i, Name: x.PropertyName))
-                    )
-                    .ToDictionary(x => x.Name, x => x.Index);
+            return i;
         }
 
-        private static EntityPropertyInfo[] GetEntityPropertyInfoList(Type type) =>
-            EntityHelper
-                .GetEntityPropertyInfoList(type)
-                .OrderBy(x => x.ColumnOrder)
-                .ToArray();
+        throw new ArgumentOutOfRangeException($"No field or property named '{name}' found");
+    }
 
-        protected override Dictionary<string, PropertyInfo> GetMembers() =>
-            GetEntityPropertyInfoList(_type)
-                ?.ToDictionary(x => x.PropertyName, x => x.PropertyInfo) ?? [];
+    public override DataTable GetSchemaTable()
+    {
+        SchemaDataTable dt = new();
+        dt.BeginLoadData();
 
-        public override int GetOrdinal(string name)
+        for (int i = 0; i < FieldCount; ++i)
         {
-            if (_ordinalDict.TryGetValue(name, out int i))
-            {
-                return i;
-            }
+            DataRow row = dt.NewRow();
+            EntityPropertyInfo fieldAttribute = _propertyInfoList[i];
 
-            throw new ArgumentOutOfRangeException($"No field or property named '{name}' found");
-        }
+            row[dt.ColumnNameColumn] = fieldAttribute.PropertyName;
+            row[dt.ColumnOrdinalColumn] = i;
 
-        public override DataTable GetSchemaTable()
-        {
-            SchemaDataTable dt = new();
-            dt.BeginLoadData();
-
-            for (int i = 0; i < FieldCount; ++i)
-            {
-                DataRow row = dt.NewRow();
-                EntityPropertyInfo fieldAttribute = _propertyInfoList[i];
-
-                row[dt.ColumnNameColumn] = fieldAttribute.PropertyName;
-                row[dt.ColumnOrdinalColumn] = i;
-
-                bool isNullable =
+            bool isNullable =
+                fieldAttribute
+                ?.IsNullable
+                ?? (
+                    fieldAttribute!
+                        .Type
+                        .IsNullableType()
+                    ||
                     fieldAttribute
-                    ?.IsNullable
-                    ?? (
-                        fieldAttribute!
-                            .Type
-                            .IsNullableType()
-                        ||
-                        fieldAttribute
-                            .Type
-                            .IsClass
-                    );
+                        .Type
+                        .IsClass
+                );
 
-                row[dt.AllowDBNullColumn] = isNullable;
-                row[dt.IsKeyColumn] = fieldAttribute?.IsPrimaryKey ?? false;
-                row[dt.DataTypeColumn] = GetFieldType(i);
-                row[dt.ColumnSizeColumn] = fieldAttribute?.MaxLength ?? -1;
+            row[dt.AllowDBNullColumn] = isNullable;
+            row[dt.IsKeyColumn] = fieldAttribute?.IsPrimaryKey ?? false;
+            row[dt.DataTypeColumn] = GetFieldType(i);
+            row[dt.ColumnSizeColumn] = fieldAttribute?.MaxLength ?? -1;
 
-                (int? precision, int? scale) =
-                    fieldAttribute is null ?
-                    (null, null)
-                    : RetrieveNumberPrecision(fieldAttribute);
+            (int? precision, int? scale) =
+                fieldAttribute is null ?
+                (null, null)
+                : RetrieveNumberPrecision(fieldAttribute);
 
-                row[dt.NumericPrecisionColumn] = !precision.HasValue ? DBNull.Value : precision;
-                row[dt.NumericScaleColumn] = !scale.HasValue ? DBNull.Value : scale;
+            row[dt.NumericPrecisionColumn] = !precision.HasValue ? DBNull.Value : precision;
+            row[dt.NumericScaleColumn] = !scale.HasValue ? DBNull.Value : scale;
 
-                dt.Rows.Add(row);
-            }
-
-            dt.AcceptChanges();
-            dt.EndLoadData();
-
-            return dt;
+            dt.Rows.Add(row);
         }
+
+        dt.AcceptChanges();
+        dt.EndLoadData();
+
+        return dt;
     }
 }
 

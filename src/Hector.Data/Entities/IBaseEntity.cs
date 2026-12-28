@@ -1,6 +1,5 @@
-﻿namespace Hector.Data.Entities
+﻿namespace Hector.Data.Entities;
+
+public interface IBaseEntity
 {
-    public interface IBaseEntity
-    {
-    }
 }
