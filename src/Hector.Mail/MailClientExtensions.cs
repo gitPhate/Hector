@@ -18,7 +18,7 @@ namespace Hector.Mail
 
         public static async Task SendMailAsync(this IMailClient client, bool containsHtml, string subject, string body, string? footer, string? sender, string[] toAddressList, CancellationToken cancellationToken = default)
         {
-            using MailModel model = new(containsHtml, sender, subject, body, footer, toAddressList);
+            MailModel model = new(containsHtml, sender, subject, body, footer, toAddressList);
             await client.SendMailAsync(model, cancellationToken).ConfigureAwait(false);
         }
     }
