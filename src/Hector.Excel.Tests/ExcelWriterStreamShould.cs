@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Testing.Support;
+using static Hector.Excel.Tests.Fixtures.Workbooks;
 
 namespace Hector.Excel.Tests;
 
@@ -22,7 +23,7 @@ public class ExcelWriterStreamShould
 
     static string[] FirstColumn(MemoryStream written)
     {
-        using XLWorkbook package = new(new MemoryStream(written.ToArray()));
+        using XLWorkbook package = Reopen(written);
         return package.Worksheet(1).RowsUsed().Select(row => row.Cell(1).GetText()).ToArray();
     }
 

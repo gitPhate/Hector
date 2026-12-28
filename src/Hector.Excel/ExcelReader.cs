@@ -23,6 +23,16 @@ namespace Hector.Excel
         const double OADateExclusiveMin = -657435.0;
         const double OADateExclusiveMax = 2958466.0;
 
+        // Days between the OLE Automation epoch and 1 January 1904, where the 1904 date system starts counting.
+        const double Date1904Offset = 1462;
+
+        // Sylvan detects which date system a workbook uses, whatever its format, but does not expose it.
+        private static readonly FieldInfo _dateModeField = typeof(ExcelDataReader).GetField("dateMode", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(nameof(ExcelDataReader), "dateMode");
+
+        // Parsed rather than compared by name on each read, so that a renamed member throws instead of reading as 1900.
+        private static readonly object _mode1904 = Enum.Parse(_dateModeField.FieldType, "Mode1904");
+
         // .xls files declare a Windows code page (usually 1252), which .NET only knows once this provider is registered.
         static ExcelReader() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -145,16 +155,11 @@ namespace Hector.Excel
         {
             OpenSheet(reader, worksheet.SheetIndex, worksheet.SheetName);
 
-            // Without a header nothing is expected from a sheet that has no cell at all, such as the one written for an empty
-            // source. With one, the missing header is reported: it is usually the wrong file or sheet.
-            if (worksheet.HeaderMode == HeaderMode.NoHeader && reader.FieldCount == 0 && !HasAnyCell(reader))
-            {
-                yield break;
-            }
-
             ColumnReader[] columnReaders = BuildColumnReaders(BuildPropertyByOrdinalMap<T>(reader, worksheet.HeaderMode));
+            bool uses1904Dates = _mode1904.Equals(_dateModeField.GetValue(reader));
             TypeAccessor typeAccessor = TypeAccessor.Create(typeof(T));
-            ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate(typeof(T));
+            ObjectConstructor typeConstructorDelegate = ObjectActivator.CreateILConstructorDelegate<T>();
+            bool hasCells = reader.FieldCount > 0;
 
             while (reader.Read())
             {
@@ -163,29 +168,33 @@ namespace Hector.Excel
                     continue;
                 }
 
+                hasCells = true;
                 T item = (T)typeConstructorDelegate();
 
                 foreach (ColumnReader column in columnReaders)
                 {
-                    object? value = ReadValue(reader, column);
-                    typeAccessor[item!, column.Property.Name] = value;
+                    object? value = ReadValue(reader, column, uses1904Dates);
+
+                    // FastMember cannot assign a property that has no getter at all
+                    if (column.Property.CanRead)
+                    {
+                        typeAccessor[item!, column.Property.Name] = value;
+                    }
+                    else
+                    {
+                        column.Property.SetValue(item, value);
+                    }
                 }
 
                 yield return item;
             }
-        }
 
-        private static bool HasAnyCell(ExcelDataReader reader)
-        {
-            while (reader.Read())
+            // Without a header nothing is expected from a sheet that has no cell at all, such as the one written for an empty
+            // source. With one to skip, its absence is reported: it is usually the wrong file or sheet.
+            if (worksheet.HeaderMode == HeaderMode.SkipHeader && !hasCells)
             {
-                if (reader.RowFieldCount > 0)
-                {
-                    return true;
-                }
+                throw new NotSupportedException("The worksheet has no header row to skip: it has no cell at all");
             }
-
-            return false;
         }
 
         private static void OpenSheet(ExcelDataReader reader, int? requestedSheetIndex, string? sheetName)
@@ -219,7 +228,9 @@ namespace Hector.Excel
         }
 
         // The layout gives every column a name and a position (see ExcelFieldLayout). With a header the worksheet header
-        // must have each column's name at its position; without one (or when the header row is skipped) the layout is trusted.
+        // must have each column's name at its position; without one (or when the header row is skipped) the layout is trusted:
+        // FieldCount is then only the width of the first row, so a column beyond it is still read, and is empty in the rows
+        // that do not reach it.
         private static Dictionary<int, PropertyInfo> BuildPropertyByOrdinalMap<T>(ExcelDataReader reader, HeaderMode headerMode)
         {
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>();
@@ -233,22 +244,19 @@ namespace Hector.Excel
 
                 // A get-only property is never read. Its column is required only when the property itself carries [ExcelField],
                 // which makes it part of the contract.
-                bool isRequired = column.Property.SetMethod?.IsPublic == true || (column.IsAttributed && headerMode == HeaderMode.HasHeader);
+                bool isRequired = column.Property.SetMethod?.IsPublic == true || column.IsAttributed;
 
-                if (isRequired)
+                if (headerMode == HeaderMode.HasHeader && isRequired)
                 {
                     if (position >= fieldCount)
                     {
                         throw new NotSupportedException($"Property '{column.Property.Name}'{(column.Order is ushort order ? $" (Order = {order})" : string.Empty)} has no worksheet column left to read: the worksheet has only {fieldCount} column(s)");
                     }
 
-                    if (headerMode == HeaderMode.HasHeader)
+                    string headerName = reader.GetName(position) ?? string.Empty;
+                    if (!string.Equals(headerName, column.ColumnName, StringComparison.OrdinalIgnoreCase))
                     {
-                        string headerName = reader.GetName(position) ?? string.Empty;
-                        if (!string.Equals(headerName, column.ColumnName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            throw new NotSupportedException($"Worksheet column {position + 1} should be '{column.ColumnName}' (property '{column.Property.Name}') but its header is '{headerName}'");
-                        }
+                        throw new NotSupportedException($"Worksheet column {position + 1} should be '{column.ColumnName}' (property '{column.Property.Name}') but its header is '{headerName}'");
                     }
                 }
 
@@ -311,7 +319,7 @@ namespace Hector.Excel
             return underlyingType.IsEnum ? ValueKind.Enum : ValueKind.Convert;
         }
 
-        private object? ReadValue(ExcelDataReader reader, ColumnReader column)
+        private object? ReadValue(ExcelDataReader reader, ColumnReader column, bool uses1904Dates)
         {
             int ordinal = column.Ordinal;
             PropertyInfo property = column.Property;
@@ -333,7 +341,7 @@ namespace Hector.Excel
 
                 if (isDateTimeProperty && reader.GetExcelDataType(ordinal) == ExcelDataType.Numeric)
                 {
-                    return FromExcelSerial(reader.GetDouble(ordinal));
+                    return FromExcelSerial(reader.GetDouble(ordinal), uses1904Dates);
                 }
 
                 object cellValue = reader.GetValue(ordinal);
@@ -346,32 +354,41 @@ namespace Hector.Excel
                     && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double oaDate)
                     && oaDate > OADateExclusiveMin && oaDate < OADateExclusiveMax)
                 {
-                    return FromExcelSerial(oaDate);
+                    return FromExcelSerial(oaDate, uses1904Dates);
                 }
 
-                // TimeSpan/DateTimeOffset/enum are written as invariant text (ExcelValueMapper.ToCell) and are
-                // parsed explicitly: ConvertTo cannot convert to TimeSpan or DateTimeOffset, and for an enum it
-                // rejects numbers written as text, which is what a numeric cell becomes here.
+                // ExcelWriter writes TimeSpan, DateTimeOffset and enums as invariant text, parsed explicitly here: ConvertTo cannot
+                // convert to the first two, and for an enum it rejects numbers written as text, which is what a numeric cell
+                // becomes here. Files from other programs can also hold the first two as numbers: days and date serials.
                 return column.Kind switch
                 {
-                    ValueKind.TimeSpan => TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture),
-                    ValueKind.DateTimeOffset => DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture),
+                    ValueKind.TimeSpan => cellValue switch
+                    {
+                        int or double => FromExcelDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture)),
+                        _ => TimeSpan.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    },
+                    ValueKind.DateTimeOffset => cellValue switch
+                    {
+                        // A date serial has no offset: it takes the local one, like a date cell or a text without offset
+                        int or double => new DateTimeOffset(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture), uses1904Dates)),
+                        _ => DateTimeOffset.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
+                    },
                     ValueKind.DateOnly => cellValue switch
                     {
                         DateTime dateTime => DateOnly.FromDateTime(dateTime),
                         // Sylvan returns a whole number as an int, not as a double
-                        int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
+                        int or double => DateOnly.FromDateTime(FromExcelSerial(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture), uses1904Dates)),
                         _ => DateOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                     },
                     ValueKind.TimeOnly => cellValue switch
                     {
                         DateTime dateTime => TimeOnly.FromDateTime(dateTime),
                         TimeSpan timeSpan => TimeOnly.FromTimeSpan(timeSpan),
-                        int or double => TimeOnly.FromTimeSpan(TimeSpan.FromDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
+                        int or double => TimeOnly.FromTimeSpan(FromExcelDays(Convert.ToDouble(cellValue, CultureInfo.InvariantCulture))),
                         _ => TimeOnly.Parse(Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty, CultureInfo.InvariantCulture)
                     },
                     ValueKind.Enum => Enum.Parse(underlyingType, Convert.ToString(cellValue, CultureInfo.InvariantCulture) ?? string.Empty),
-                    _ => cellValue.ConvertTo(propertyType, CultureInfo.InvariantCulture),
+                    _ => RestoreWholeNumber(cellValue).ConvertTo(propertyType, CultureInfo.InvariantCulture),
                 };
             }
             catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException or ExcelFormulaException)
@@ -380,10 +397,49 @@ namespace Hector.Excel
             }
         }
 
-        // Excel counts a 29 February 1900 (serial 60) that never existed, so from 1 January to 28 February 1900 its serials
-        // are one lower than the OLE Automation dates DateTime.FromOADate expects.
-        private static DateTime FromExcelSerial(double serial) =>
-            DateTime.FromOADate(serial >= 1 && serial < 60 ? serial + 1 : serial);
+        // A numeric cell is a double, and a whole one comes back as the long nearest to it: above 2^53 that can differ from
+        // the number that was written, e.g. 123456789012344992 for 123456789012345000. The 15 digit form (what a double to
+        // decimal conversion gives) replaces it only when it is the same double.
+        private static object RestoreWholeNumber(object cellValue)
+        {
+            const long MaxExactWholeNumber = 1L << 53;
+
+            // Beyond long.MaxValue the whole number comes back as a double
+            if (cellValue is double large && large >= long.MaxValue && large <= ulong.MaxValue)
+            {
+                decimal roundedLarge = (decimal)large;
+
+                return roundedLarge <= ulong.MaxValue && (double)roundedLarge == large ? (ulong)roundedLarge : cellValue;
+            }
+
+            if (cellValue is not long number || (number <= MaxExactWholeNumber && number >= -MaxExactWholeNumber))
+            {
+                return cellValue;
+            }
+
+            decimal rounded = (decimal)(double)number;
+
+            return rounded >= long.MinValue && rounded <= long.MaxValue && (double)rounded == number
+                ? (long)rounded
+                : cellValue;
+        }
+
+        // In the 1900 date system Excel counts a 29 February 1900 (serial 60) that never existed, so from 1 January to
+        // 28 February 1900 its serials are one lower than the OLE Automation dates DateTime.FromOADate expects.
+        private static DateTime FromExcelSerial(double serial, bool uses1904Dates)
+        {
+            if (uses1904Dates)
+            {
+                return DateTime.FromOADate(serial + Date1904Offset);
+            }
+
+            return DateTime.FromOADate(serial >= 1 && serial < 60 ? serial + 1 : serial);
+        }
+
+        // TimeSpan.FromDays truncates, so many fractions of a day would come out a tick short, e.g. 00:12:59.9999999 for 13
+        // minutes. Rounded to the millisecond, like DateTime.FromOADate does.
+        private static TimeSpan FromExcelDays(double days) =>
+            TimeSpan.FromMilliseconds(Math.Round(days * TimeSpan.MillisecondsPerDay));
 
         private static (Stream Stream, bool OwnsStream) EnsureSeekable(Stream stream)
         {

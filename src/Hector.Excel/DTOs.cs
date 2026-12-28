@@ -10,6 +10,11 @@ namespace Hector.Excel
     /// alternated for banding): a workbook keeps at most 4,000 distinct cell styles, and any further new style is
     /// silently ignored (the cell keeps its number format and link look only).
     /// </param>
+    /// <param name="NumberFormatMap">
+    /// Excel number format codes (e.g. <c>#,##0.00</c>), not .NET format strings, by value type. They override the default
+    /// formats. They have no visible effect on types written as text (e.g. <c>TimeSpan</c>, <c>DateTimeOffset</c>,
+    /// <c>Guid</c>, enums).
+    /// </param>
     /// <param name="CellStyle">
     /// Style for a single cell, as (row number, 0-based column index, the row's values); numbering as in
     /// <paramref name="RowStyle"/>. Also called for the header row, where the values are the column names.
@@ -19,6 +24,11 @@ namespace Hector.Excel
     /// the rows are read twice, so it may be called twice per cell) and must not keep the values array, which
     /// is reused between rows. The 4,000 distinct styles cap described for <paramref name="RowStyle"/> applies.
     /// </param>
+    /// <param name="WriteHighPrecisionNumbersAsText">
+    /// What to do with a <c>decimal</c>, <c>long</c> or <c>ulong</c> with more than 15 significant digits, which a numeric
+    /// cell cannot hold exactly. When <c>false</c> the write throws; when <c>true</c> the value is written as text, with all
+    /// its digits and without a number format: Excel does not treat that cell as a number (e.g. <c>SUM</c> skips it).
+    /// </param>
     public sealed record ExcelWriterOptions(
         string Author,
         string Title,
@@ -27,11 +37,12 @@ namespace Hector.Excel
         bool AutoFilterHeader = true,
         ExcelStyle? HeaderStyle = null,
         Func<int, ExcelStyle?>? RowStyle = null,
-        Dictionary<Type, string>? TypeFormatMap = null,
+        Dictionary<Type, string>? NumberFormatMap = null,
         ColumnWidthOptions? ColumnWidths = null,
         bool DetectHyperlinks = true,
         string? Subject = null,
-        Func<int, int, object?[], ExcelStyle?>? CellStyle = null);
+        Func<int, int, object?[], ExcelStyle?>? CellStyle = null,
+        bool WriteHighPrecisionNumbersAsText = false);
 
     public sealed record ExcelStyle(
         Color? BackgroundColor = null,

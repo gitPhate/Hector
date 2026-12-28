@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Hector.Excel;
+using static Hector.Excel.Tests.Fixtures.Workbooks;
 
 namespace Hector.Excel.Tests
 {
@@ -29,8 +30,6 @@ namespace Hector.Excel.Tests
                 yield return row;
             }
         }
-
-        static XLWorkbook Reopen(MemoryStream written) => new(new MemoryStream(written.ToArray()));
 
         static int Argb(string hex) => ExcelColor.FromHex(hex).ToArgb();
 
@@ -102,6 +101,58 @@ namespace Hector.Excel.Tests
         }
 
         [Fact]
+        public async Task CreateExcelFileAsync_PrivateGetter_ThrowsNamingThePropertyBeforeWriting()
+        {
+            // Arrange
+            PrivateGetterRow[] rows = [new() { Visible = 1, Secret = 2 }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            await writing.Should().ThrowAsync<NotSupportedException>().WithMessage("*'Secret'*public getter*");
+            output.Length.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_SetOnlyProperty_ThrowsNamingThePropertyBeforeWriting()
+        {
+            // Arrange
+            SetOnlyRow[] rows = [new() { Visible = 1, Secret = 2 }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            Func<Task> writing = () => writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            await writing.Should().ThrowAsync<NotSupportedException>().WithMessage("*'Secret'*public getter*");
+            output.Length.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_ExcludedPropertyWithoutPublicGetter_WritesTheOthers()
+        {
+            // Arrange
+            SetOnlyRow[] rows = [new() { Visible = 1, Secret = 2 }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output, propertiesToExclude: [nameof(SetOnlyRow.Secret)]);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+
+            sheet.Cell(1, 1).GetText().Should().Be("Visible");
+            sheet.Cell(2, 1).GetValue<int>().Should().Be(1);
+            sheet.LastColumnUsed()!.ColumnNumber().Should().Be(1);
+        }
+
+        [Fact]
         public async Task CreateExcelFileAsync_DuplicateOrder_Throws()
         {
             // Arrange
@@ -145,7 +196,7 @@ namespace Hector.Excel.Tests
             // Arrange: "dd/mm/yyyy" is rejected by DateOnly.ToString and "h:mm AM/PM" by TimeOnly.ToString
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateOnly), dayFormat }, { typeof(TimeOnly), timeFormat } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateOnly), dayFormat }, { typeof(TimeOnly), timeFormat } }
             };
             DateAndTimeRow[] rows = [new() { Day = new DateOnly(2026, 3, 15), Time = new TimeOnly(12, 0, 0) }];
             ExcelWriter writer = new(options);
@@ -167,7 +218,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" } }
             };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
@@ -194,7 +245,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "0.0000" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "0.0000" } }
             };
             NullableRow[] rows = [new() { Day = new DateTime(2026, 3, 15), Amount = 1.5m }];
             ExcelWriter writer = new(options);
@@ -232,7 +283,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
             };
             DataTable table = new();
             table.Columns.Add("Amount", typeof(object));
@@ -263,7 +314,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
             };
             ObjectRow[] rows =
             [
@@ -291,7 +342,7 @@ namespace Hector.Excel.Tests
             // Arrange
             ExcelWriterOptions options = _options with
             {
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(DateTime), "dd/MM/yyyy" }, { typeof(decimal), "#,##0.00" } }
             };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
@@ -391,6 +442,70 @@ namespace Hector.Excel.Tests
             {
                 cell.FormulaA1.Should().BeEmpty();
             }
+        }
+
+        [Theory]
+        [InlineData("https://example.com/my file.pdf")]
+        [InlineData("https://example.com/\"quoted\"")]
+        [InlineData("https://example.com/a|b")]
+        [InlineData("https://example.com/{a")]
+        [InlineData("https://example.com/a}")]
+        [InlineData("https://example.com/a\\b")]
+        [InlineData("https://example.com/100%")]
+        public async Task CreateExcelFileAsync_MalformedUrl_WritesPlainText(string url)
+        {
+            // Arrange
+            LinkRow[] rows = [new() { Link = url }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.FormulaA1.Should().BeEmpty();
+            cell.GetText().Should().Be(url);
+        }
+
+        // Each "à" takes one character in the cell and six once percent-encoded: these URLs are 255 and 256 characters long then.
+        [Fact]
+        public async Task CreateExcelFileAsync_UrlAtHyperlinkLimitOnceEncoded_WritesHyperlink()
+        {
+            // Arrange
+            string url = "https://www.remira.com/" + new string('à', 38) + new string('a', 4);
+            LinkRow[] rows = [new() { Link = url }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.GetFormattedString().Should().Be(url);
+            cell.FormulaA1.Should().StartWith("HYPERLINK(\"https://www.remira.com/%C3%A0");
+        }
+
+        [Fact]
+        public async Task CreateExcelFileAsync_UrlOverHyperlinkLimitOnceEncoded_WritesPlainText()
+        {
+            // Arrange
+            string url = "https://www.remira.com/" + new string('à', 38) + new string('a', 5);
+            LinkRow[] rows = [new() { Link = url }];
+            ExcelWriter writer = new(_options);
+            using MemoryStream output = new();
+
+            // Act
+            await writer.CreateExcelFileAsync("Report", rows, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLCell cell = package.Worksheet(1).Cell(2, 1);
+            cell.GetFormattedString().Should().Be(url);
+            cell.FormulaA1.Should().BeEmpty();
         }
 
         const int MaxDistinctStyles = 4_000;
@@ -782,7 +897,7 @@ namespace Hector.Excel.Tests
             ExcelWriterOptions options = _options with
             {
                 FormatIntegerValues = true,
-                TypeFormatMap = new Dictionary<Type, string> { [typeof(int)] = "0000" }
+                NumberFormatMap = new Dictionary<Type, string> { [typeof(int)] = "0000" }
             };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
@@ -799,13 +914,13 @@ namespace Hector.Excel.Tests
         [Fact]
         public async Task CreateExcelFileAsync_RowStyleAndNumberFormat_MergesIntoSameCellStyle()
         {
-            // Arrange: row 2 is banded by RowStyle *and* its Hours column carries a custom TypeFormatMap format -
+            // Arrange: row 2 is banded by RowStyle *and* its Hours column carries a custom NumberFormatMap format -
             // both effects must land on the same written cell, proving the two inputs merge into one cell style
             ExcelStyle bandStyle = new(BackgroundColor: ExcelColor.FromHex("#CCFFCC"));
             ExcelWriterOptions options = _options with
             {
                 RowStyle = row => row == 2 ? bandStyle : null,
-                TypeFormatMap = new Dictionary<Type, string> { { typeof(decimal), "0.0000" } }
+                NumberFormatMap = new Dictionary<Type, string> { { typeof(decimal), "0.0000" } }
             };
             ExcelWriter writer = new(options);
             using MemoryStream output = new();
@@ -1142,6 +1257,32 @@ namespace Hector.Excel.Tests
             // Assert
             using XLWorkbook package = Reopen(output);
             package.Worksheet(1).Cell(2, 2).IsEmpty().Should().BeTrue();
+        }
+
+        [Theory]
+        [InlineData(AutoFitMode.None)]
+        [InlineData(AutoFitMode.Sample)]
+        [InlineData(AutoFitMode.Exact)]
+        public async Task CreateExcelFileAsync_DataTableDeletedRow_WritesRemainingRows(AutoFitMode mode)
+        {
+            // Arrange: the first row is deleted but not yet accepted, so it is still in Rows
+            DataTable table = new();
+            table.Columns.Add("Name", typeof(string));
+            table.Rows.Add("Anna");
+            table.Rows.Add("Bruno");
+            table.AcceptChanges();
+            table.Rows[0].Delete();
+            ExcelWriterOptions options = _options with { ColumnWidths = new ColumnWidthOptions(Mode: mode) };
+            using MemoryStream output = new();
+
+            // Act
+            await new ExcelWriter(options).CreateExcelFileAsync("Report", table, output);
+
+            // Assert
+            using XLWorkbook package = Reopen(output);
+            IXLWorksheet sheet = package.Worksheet(1);
+            sheet.LastRowUsed()!.RowNumber().Should().Be(2);
+            sheet.Cell(2, 1).GetText().Should().Be("Bruno");
         }
 
         [Fact]

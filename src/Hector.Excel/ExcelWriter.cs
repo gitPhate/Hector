@@ -7,6 +7,7 @@ using SpreadCheetah.Worksheets;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -15,10 +16,19 @@ using System.Threading.Tasks;
 
 namespace Hector.Excel
 {
+    /// <summary>Writes rows into an xlsx workbook.</summary>
+    /// <remarks>
+    /// Excel keeps only 15 significant digits in a numeric cell. A <c>decimal</c>, <c>long</c> or <c>ulong</c> with more of
+    /// them is never written rounded: the write throws <see cref="InvalidOperationException"/>, unless
+    /// <see cref="ExcelWriterOptions.WriteHighPrecisionNumbersAsText"/> is set, in which case the value is written as text and
+    /// <see cref="ExcelReader"/> reads it back unchanged. This also applies to computed values such as <c>1m / 3m</c>: round
+    /// them before writing to keep them numeric. <c>float</c> and <c>double</c> values are not checked.
+    /// <para>A write that throws may leave the destination stream partly written: discard what it holds.</para>
+    /// </remarks>
     public class ExcelWriter(ExcelWriterOptions options)
     {
         private readonly ExcelWriterOptions _options = options ?? throw new ArgumentNullException(nameof(options));
-        private readonly Dictionary<Type, string> _typeFormatMap = BuildTypeFormatMap(options);
+        private readonly Dictionary<Type, string> _numberFormatMap = BuildNumberFormatMap(options);
         private readonly ColumnWidthOptions _columnWidthOptions = ValidateColumnWidths(options.ColumnWidths ?? new ColumnWidthOptions());
 
         /// <remarks>
@@ -94,6 +104,11 @@ namespace Hector.Excel
 
             ExcelRowSource[] sources = sheets.Select(s => s.CreateSource(this)).ToArray();
 
+            for (int i = 0; i < sources.Length; ++i)
+            {
+                EnsureColumnsFit(sources[i].ColumnCount, sheetNames[i]);
+            }
+
             if (sources.Any(source => NeedsDeferredExactWidths(source, _columnWidthOptions)))
             {
                 await WriteWithExactWidthsAsync(sheetNames, sources, stream, _columnWidthOptions, ct).ConfigureAwait(false);
@@ -130,6 +145,26 @@ namespace Hector.Excel
         {
             (DataColumn[] columns, string[] columnNames, string?[] numberFormats) = PrepareColumns(data, propertiesToExclude);
             return new DataTableRowSource(data, columns, columnNames, numberFormats);
+        }
+
+        // The size of a worksheet. A larger one falls outside the format, and SpreadCheetah writes it without complaint.
+        private const int MaxRows = 1_048_576;
+        private const int MaxColumns = 16_384;
+
+        private static void EnsureColumnsFit(int columnCount, string sheetName)
+        {
+            if (columnCount > MaxColumns)
+            {
+                throw new InvalidOperationException($"Sheet '{sheetName}' has {columnCount} columns; Excel allows at most {MaxColumns}.");
+            }
+        }
+
+        private static void EnsureRowFits(int rowNumber, string sheetName)
+        {
+            if (rowNumber > MaxRows)
+            {
+                throw new InvalidOperationException($"Sheet '{sheetName}' has too many rows; Excel allows at most {MaxRows}, header row included.");
+            }
         }
 
         // A source that cannot be read twice can only get exact widths from a finished temp file, whose <cols> is patched in afterwards.
@@ -169,7 +204,7 @@ namespace Hector.Excel
             await spreadsheet.StartWorksheetAsync(sheetName, worksheetOptions, ct).ConfigureAwait(false);
 
             int rowNumber = await WriteHeaderIfNeededAsync(spreadsheet, styleRegistry, source.ColumnNames, ct).ConfigureAwait(false);
-            await WriteRowsAsync(spreadsheet, styleRegistry, source, rowNumber, widthAccumulator, ct).ConfigureAwait(false);
+            await WriteRowsAsync(spreadsheet, styleRegistry, sheetName, source, rowNumber, widthAccumulator, ct).ConfigureAwait(false);
         }
 
         private async Task WriteWithExactWidthsAsync(
@@ -283,7 +318,7 @@ namespace Hector.Excel
 
             await foreach (object?[] values in source.ReadRowsAsync(ct).ConfigureAwait(false))
             {
-                rowNumber++;
+                EnsureRowFits(++rowNumber, sheetName);
                 Cell[] cells = BuildRow(values, source.ColumnNames, source.NumberFormats, styleRegistry, rowNumber, started ? null : accumulator);
 
                 if (started)
@@ -309,6 +344,7 @@ namespace Hector.Excel
         private async Task WriteRowsAsync(
             Spreadsheet spreadsheet,
             ExcelStyleRegistry styleRegistry,
+            string sheetName,
             ExcelRowSource source,
             int rowNumber,
             ColumnWidthAccumulator? widthAccumulator,
@@ -316,7 +352,7 @@ namespace Hector.Excel
         {
             await foreach (object?[] values in source.ReadRowsAsync(ct).ConfigureAwait(false))
             {
-                rowNumber++;
+                EnsureRowFits(++rowNumber, sheetName);
                 Cell[] cells = BuildRow(values, source.ColumnNames, source.NumberFormats, styleRegistry, rowNumber, widthAccumulator);
                 await spreadsheet.AddRowAsync(cells, ct).ConfigureAwait(false);
             }
@@ -326,12 +362,19 @@ namespace Hector.Excel
         {
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>(propertiesToExclude);
             PropertyInfo[] properties = columns.Select(c => c.Property).ToArray();
+
+            PropertyInfo? unreadable = properties.FirstOrDefault(p => p.GetMethod?.IsPublic != true);
+            if (unreadable is not null)
+            {
+                throw new NotSupportedException($"Property '{unreadable.Name}' has no public getter, so it cannot be written: leave it out with {nameof(propertiesToExclude)}");
+            }
+
             string[] columnNames = columns.Select(c => c.ColumnName).ToArray();
             TypeAccessor[] accessors = properties.Select(p => TypeAccessor.Create(p.DeclaringType!)).ToArray();
 
             // The number format only depends on each column's declared property type, not on any row's
             // value, so it is computed once per column here rather than once per cell in each write pass.
-            string?[] numberFormats = properties.Select(p => ExcelValueMapper.GetNumberFormat(p.PropertyType, _typeFormatMap)).ToArray();
+            string?[] numberFormats = properties.Select(p => ExcelValueMapper.GetNumberFormat(p.PropertyType, _numberFormatMap)).ToArray();
 
             return (properties, columnNames, accessors, numberFormats);
         }
@@ -344,7 +387,7 @@ namespace Hector.Excel
             // DataColumn.DataType is never Nullable<T> itself - DataTable represents nullability via
             // AllowDBNull/DBNull.Value - so GetNumberFormat's Nullable<T>-unwrapping fallback is simply
             // never exercised on this path, which is fine: it is a no-op, not a conflict.
-            string?[] numberFormats = columns.Select(c => ExcelValueMapper.GetNumberFormat(c.DataType, _typeFormatMap)).ToArray();
+            string?[] numberFormats = columns.Select(c => ExcelValueMapper.GetNumberFormat(c.DataType, _numberFormatMap)).ToArray();
 
             return (columns, columnNames, numberFormats);
         }
@@ -385,8 +428,11 @@ namespace Hector.Excel
 
         // Declared-type formats are precomputed per column. A column declared as object gets none, so its
         // format comes from each value's runtime type, as it did before the precompute.
-        private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value) =>
-            numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _typeFormatMap));
+        // A number written as text gets none either, so its column is measured on all its digits.
+        private string? ResolveNumberFormat(string?[] numberFormats, int column, object? value, bool isHighPrecision) =>
+            isHighPrecision
+                ? null
+                : numberFormats[column] ?? (value is null ? null : ExcelValueMapper.GetNumberFormat(value.GetType(), _numberFormatMap));
 
         private Cell[] BuildRow(object?[] values, string[] columnNames, string?[] numberFormats, ExcelStyleRegistry styleRegistry, int rowNumber, ColumnWidthAccumulator? widthAccumulator)
         {
@@ -402,7 +448,8 @@ namespace Hector.Excel
                     ExcelValueMapper.EnsureCellTextFits(text, columnNames[c], rowNumber);
                 }
 
-                string? numberFormat = ResolveNumberFormat(numberFormats, c, value);
+                bool isHighPrecision = ExcelValueMapper.ExceedsNumericPrecision(value);
+                string? numberFormat = ResolveNumberFormat(numberFormats, c, value, isHighPrecision);
                 ExcelStyle? cellStyle = ResolveCellStyle(rowStyle, rowNumber, c, values);
                 widthAccumulator?.Observe(c, value, numberFormat, cellStyle?.Bold ?? false);
 
@@ -414,11 +461,24 @@ namespace Hector.Excel
                 else
                 {
                     StyleId? cellStyleId = styleRegistry.GetOrAdd(cellStyle, numberFormat, isHyperlink: false);
-                    cells[c] = ExcelValueMapper.ToCell(value, cellStyleId);
+                    cells[c] = isHighPrecision
+                        ? ToHighPrecisionCell(value!, columnNames[c], rowNumber, cellStyleId)
+                        : ExcelValueMapper.ToCell(value, cellStyleId);
                 }
             }
 
             return cells;
+        }
+
+        private Cell ToHighPrecisionCell(object value, string columnName, int rowNumber, StyleId? styleId)
+        {
+            if (!_options.WriteHighPrecisionNumbersAsText)
+            {
+                throw new InvalidOperationException(
+                    $"The number in column '{columnName}', row {rowNumber} has more than {ExcelValueMapper.MaxSignificantDigits} significant digits, which Excel cannot hold exactly. Round it, or set {nameof(ExcelWriterOptions.WriteHighPrecisionNumbersAsText)} to write it as text.");
+            }
+
+            return ExcelValueMapper.ToCell(Convert.ToString(value, CultureInfo.InvariantCulture), styleId);
         }
 
         private ColumnWidthAccumulator CreateAccumulator(ExcelRowSource source, ColumnWidthOptions columnWidthOptions)
@@ -474,7 +534,7 @@ namespace Hector.Excel
                 for (int c = 0; c < values.Length; ++c)
                 {
                     bool bold = ResolveCellStyle(rowStyle, rowNumber, c, values)?.Bold ?? false;
-                    accumulator.Observe(c, values[c], ResolveNumberFormat(source.NumberFormats, c, values[c]), bold);
+                    accumulator.Observe(c, values[c], ResolveNumberFormat(source.NumberFormats, c, values[c], ExcelValueMapper.ExceedsNumericPrecision(values[c])), bold);
                 }
             }
 
@@ -536,7 +596,7 @@ namespace Hector.Excel
                 HorizontalAlignment: rowStyle.HorizontalAlignment ?? headerStyle.HorizontalAlignment);
         }
 
-        private static readonly Dictionary<Type, string> DefaultTypeFormatMap =
+        private static readonly Dictionary<Type, string> DefaultNumberFormatMap =
             new()
             {
                 { typeof(decimal), "#,##0.00" },
@@ -585,16 +645,16 @@ namespace Hector.Excel
             return options;
         }
 
-        private static Dictionary<Type, string> BuildTypeFormatMap(ExcelWriterOptions options)
+        private static Dictionary<Type, string> BuildNumberFormatMap(ExcelWriterOptions options)
         {
-            Dictionary<Type, string> map = DefaultTypeFormatMap.MergeRight(options.TypeFormatMap ?? []);
+            Dictionary<Type, string> map = DefaultNumberFormatMap.MergeRight(options.NumberFormatMap ?? []);
 
             if (options.FormatIntegerValues)
             {
-                // An explicit TypeFormatMap entry is more specific than the global flag, so it wins
+                // An explicit NumberFormatMap entry is more specific than the global flag, so it wins
                 foreach (Type integerType in IntegerTypes)
                 {
-                    if (options.TypeFormatMap?.ContainsKey(integerType) != true)
+                    if (options.NumberFormatMap?.ContainsKey(integerType) != true)
                     {
                         map[integerType] = IntegerFormat;
                     }

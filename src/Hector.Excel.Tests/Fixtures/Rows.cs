@@ -29,6 +29,14 @@ public class LinkRow
     public string Link { get; set; }
 }
 
+public class PrivateGetterRow
+{
+    public int Visible { get; set; }
+    public int Secret { private get; set; }
+
+    public int ReadSecret() => Secret;
+}
+
 public class Person
 {
     public string Name { get; set; }
@@ -47,6 +55,16 @@ public class ReportRow
 public class SequenceRow
 {
     public string Label { get; set; }
+}
+
+public class SetOnlyRow
+{
+    private int _secret;
+
+    public int Visible { get; set; }
+    public int Secret { set => _secret = value; }
+
+    public int ReadSecret() => _secret;
 }
 
 public class WidthRow

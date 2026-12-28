@@ -402,29 +402,35 @@ namespace Hector.Excel.Tests
         [Theory]
         [InlineData(HeaderMode.SkipHeader)]
         [InlineData(HeaderMode.NoHeader)]
-        public async Task GetExcelWorksheetAsync_MorePropertiesThanColumns_ThrowsNamingProperty(HeaderMode headerMode)
+        public async Task GetExcelWorksheetAsync_MorePropertiesThanColumns_ReadsMissingCellsAsEmpty(HeaderMode headerMode)
         {
             // Arrange
             using MemoryStream workbook = headerMode == HeaderMode.SkipHeader
                 ? Sheet(["x", "y"], ["Anna", 30])
                 : Sheet(null, ["Anna", 30]);
 
-            // Act and Assert
-            await AssertReadFails<PlainRow>(workbook, headerMode, "*'City'*has only 2 column(s)*");
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PlainRow[] { new() { Name = "Anna", Age = 30, City = null } });
         }
 
         [Theory]
         [InlineData(HeaderMode.SkipHeader)]
         [InlineData(HeaderMode.NoHeader)]
-        public async Task GetExcelWorksheetAsync_NarrowerSheetThanAttributedClass_ThrowsNamingPropertyAndOrder(HeaderMode headerMode)
+        public async Task GetExcelWorksheetAsync_NarrowerSheetThanAttributedClass_ReadsMissingCellsAsEmpty(HeaderMode headerMode)
         {
             // Arrange
             using MemoryStream workbook = headerMode == HeaderMode.SkipHeader
                 ? Sheet(["x"], ["a"])
                 : Sheet(null, ["a"]);
 
-            // Act and Assert
-            await AssertReadFails<NameAndOrderRow>(workbook, headerMode, "*'Second' (Order = 2)*has only 1 column(s)*");
+            // Act
+            NameAndOrderRow[] rows = await Read<NameAndOrderRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new NameAndOrderRow[] { new() { First = "a", Second = null } });
         }
 
         [Theory]
@@ -458,6 +464,22 @@ namespace Hector.Excel.Tests
             // Assert
             plain.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Amount = 5, Label = "five", Doubled = 10 });
             attributed.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Amount = 5, Doubled = 10 });
+        }
+
+        [Fact]
+        public async Task GetExcelWorksheetAsync_PropertyWithoutPublicGetter_IsStillAssigned()
+        {
+            // Arrange
+            using MemoryStream privateGetterSheet = Sheet(["Visible", "Secret"], [1, 2]);
+            using MemoryStream setOnlySheet = Sheet(["Visible", "Secret"], [3, 4]);
+
+            // Act
+            PrivateGetterRow[] privateGetter = await Read<PrivateGetterRow>(privateGetterSheet, HeaderMode.HasHeader);
+            SetOnlyRow[] setOnly = await Read<SetOnlyRow>(setOnlySheet, HeaderMode.HasHeader);
+
+            // Assert
+            privateGetter.Should().ContainSingle().Which.ReadSecret().Should().Be(2);
+            setOnly.Should().ContainSingle().Which.ReadSecret().Should().Be(4);
         }
 
         [Fact]
@@ -500,6 +522,46 @@ namespace Hector.Excel.Tests
             {
                 new() { Name = "Name", Age = 0, City = "City" },
                 new() { Name = "Anna", Age = 30, City = "Roma" }
+            }, options => options.WithStrictOrdering());
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task GetExcelWorksheetAsync_FirstRowShorterThanTheOthers_ReadsMissingCellsAsEmpty(HeaderMode headerMode)
+        {
+            // Arrange: SkipHeader gets a one-cell title above the rows
+            using MemoryStream workbook = headerMode == HeaderMode.SkipHeader
+                ? Sheet(["Title"], ["Anna"], ["Bruno", 41, "Milano"])
+                : Sheet(null, ["Anna"], ["Bruno", 41, "Milano"]);
+
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PlainRow[]
+            {
+                new() { Name = "Anna", Age = 0, City = null },
+                new() { Name = "Bruno", Age = 41, City = "Milano" }
+            }, options => options.WithStrictOrdering());
+        }
+
+        [Theory]
+        [InlineData(HeaderMode.SkipHeader)]
+        [InlineData(HeaderMode.NoHeader)]
+        public async Task GetExcelWorksheetAsync_BlankFirstRow_ReadsEveryFollowingRow(HeaderMode headerMode)
+        {
+            // Arrange
+            using MemoryStream workbook = Sheet([], ["Anna", 30, "Roma"], ["Bruno", 41, "Milano"]);
+
+            // Act
+            PlainRow[] rows = await Read<PlainRow>(workbook, headerMode);
+
+            // Assert
+            rows.Should().BeEquivalentTo(new PlainRow[]
+            {
+                new() { Name = "Anna", Age = 30, City = "Roma" },
+                new() { Name = "Bruno", Age = 41, City = "Milano" }
             }, options => options.WithStrictOrdering());
         }
 

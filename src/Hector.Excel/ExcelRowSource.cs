@@ -84,6 +84,12 @@ namespace Hector.Excel
 
             foreach (DataRow row in data.Rows)
             {
+                // A deleted row stays in Rows until AcceptChanges, but its values cannot be read
+                if (row.RowState == DataRowState.Deleted)
+                {
+                    continue;
+                }
+
                 for (int c = 0; c < columns.Length; ++c)
                 {
                     values[c] = row[columns[c]];

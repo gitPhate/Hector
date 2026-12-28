@@ -1,5 +1,7 @@
 using System;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 
@@ -121,6 +123,56 @@ public class ExcelRoundTripShould
 
         // Act and Assert
         (await RoundTripAsync(rows)).Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+    }
+
+    class OffsetRow
+    {
+        public DateTimeOffset Moment { get; set; }
+        public DateTimeOffset? OptionalMoment { get; set; }
+    }
+
+    [Theory]
+    [InlineData("2026-01-02T03:04:05.678+02:00")]
+    [InlineData("2026-01-02T03:04:05.1234567-05:30")]
+    [InlineData("2026-01-02T03:04:05+00:00")]
+    [InlineData("0001-01-01T00:00:00.001+00:00")]
+    public async Task GetExcelWorksheetAsync_DateTimeOffset_KeepsFractionsOfSecondAndOffset(string value)
+    {
+        // Arrange
+        DateTimeOffset moment = DateTimeOffset.Parse(value, CultureInfo.InvariantCulture);
+
+        // Act
+        OffsetRow[] readBack = await RoundTripAsync<OffsetRow>([new() { Moment = moment, OptionalMoment = moment }]);
+
+        // Assert
+        OffsetRow row = readBack.Single();
+        row.Moment.Should().BeExactly(moment);
+        row.OptionalMoment!.Value.Should().BeExactly(moment);
+    }
+
+    class TwoTextRow
+    {
+        public string? A { get; set; }
+        public string? B { get; set; }
+    }
+
+    [Theory]
+    [InlineData(HeaderMode.NoHeader, 0)]
+    [InlineData(HeaderMode.SkipHeader, 1)]
+    public async Task GetExcelWorksheetAsync_HeaderlessFileWithShortFirstRow_GivesBackWrittenValues(HeaderMode headerMode, int skippedRows)
+    {
+        // Arrange: the writer leaves the last cell of the first row out, since its value is null
+        TwoTextRow[] rows = [new() { A = "a", B = null }, new() { A = "b", B = "c" }];
+        using MemoryStream workbook = new();
+        ExcelWriter writer = new(new ExcelWriterOptions("REMIRA Italia SRL", "Excel report", CreateHeaderRow: false));
+        await writer.CreateExcelFileAsync("Report", rows, workbook);
+        workbook.Position = 0;
+
+        // Act
+        TwoTextRow[] readBack = await new ExcelReader().GetExcelWorksheetAsync<TwoTextRow>(workbook, new ExcelWorksheetReadOptions { HeaderMode = headerMode });
+
+        // Assert
+        readBack.Should().BeEquivalentTo(rows.Skip(skippedRows), options => options.WithStrictOrdering());
     }
 
     class AttributedRow

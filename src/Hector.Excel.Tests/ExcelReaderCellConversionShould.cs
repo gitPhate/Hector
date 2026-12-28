@@ -162,6 +162,11 @@ public class ExcelReaderCellConversionShould
         (await ReadCell<DateTimeOffset?>("2026-01-10T10:00:00+01:00")).Should().Be(expected);
     }
 
+    // Files written before fractions of a second were kept
+    [Fact]
+    public async Task GetExcelWorksheetAsync_TextCellWrittenWithoutFractionsForDateTimeOffset_ReturnsValueWithOffset() =>
+        (await ReadCell<DateTimeOffset>("01/02/2026 03:04:05 +02:00")).Should().BeExactly(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.FromHours(2)));
+
     [Fact]
     public async Task GetExcelWorksheetAsync_UnparseableCellForDateTimeOffset_ReturnsDefault() =>
         (await ReadCell<DateTimeOffset>("not-a-date")).Should().Be(default(DateTimeOffset));
@@ -169,6 +174,46 @@ public class ExcelReaderCellConversionShould
     [Fact]
     public async Task GetExcelWorksheetAsync_UnparseableCellForNullableDateTimeOffset_ReturnsNull() =>
         (await ReadCell<DateTimeOffset?>("not-a-date")).Should().BeNull();
+
+    [Theory]
+    [InlineData(0.5, "12:00:00")]
+    [InlineData(2.0, "2.00:00:00")]
+    [InlineData(1.25, "1.06:00:00")]
+    [InlineData(-0.5, "-12:00:00")]
+    // Not exact in binary: truncated instead of rounded, these come out short
+    [InlineData(23 / 1440.0, "00:23:00")]
+    [InlineData(-23 / 1440.0, "-00:23:00")]
+    [InlineData(40000 + (23 / 1440.0), "40000.00:23:00")]
+    public async Task GetExcelWorksheetAsync_NumberCellForTimeSpan_ReadsNumberAsDays(double cell, string expected)
+    {
+        TimeSpan duration = TimeSpan.Parse(expected, CultureInfo.InvariantCulture);
+
+        (await ReadCell<TimeSpan>(cell)).Should().Be(duration);
+        (await ReadCell<TimeSpan?>(cell)).Should().Be(duration);
+    }
+
+    [Theory]
+    [InlineData(46096.0, "2026-03-15T00:00:00")]
+    [InlineData(46096.5, "2026-03-15T12:00:00")]
+    public async Task GetExcelWorksheetAsync_NumberCellForDateTimeOffset_ReadsDateSerialAsLocalTime(double cell, string expected)
+    {
+        DateTimeOffset date = new(DateTime.Parse(expected, CultureInfo.InvariantCulture));
+
+        (await ReadCell<DateTimeOffset>(cell)).Should().BeExactly(date);
+        (await ReadCell<DateTimeOffset?>(cell)).Should().Be(date);
+    }
+
+    [Fact]
+    public async Task GetExcelWorksheetAsync_TimeCellForTimeSpan_ReturnsDuration() =>
+        (await ReadCell<TimeSpan>(TimeSpan.FromHours(12))).Should().Be(TimeSpan.FromHours(12));
+
+    [Fact]
+    public async Task GetExcelWorksheetAsync_DateCellForDateTimeOffset_ReturnsLocalTime()
+    {
+        DateTime date = new(2026, 3, 15, 12, 0, 0);
+
+        (await ReadCell<DateTimeOffset>(date)).Should().BeExactly(new DateTimeOffset(date));
+    }
 
     // ---- enums ----
 
@@ -243,4 +288,8 @@ public class ExcelReaderCellConversionShould
     [MemberData(nameof(TimeCells))]
     public async Task GetExcelWorksheetAsync_NumberTextOrTimeCellForTimeOnly_ReturnsTimeOfDay(object cell) =>
         (await ReadCell<TimeOnly>(cell)).Should().Be(new TimeOnly(12, 0, 0));
+
+    [Fact]
+    public async Task GetExcelWorksheetAsync_NumberCellNotExactInBinaryForTimeOnly_ReturnsWholeMinute() =>
+        (await ReadCell<TimeOnly>(23 / 1440.0)).Should().Be(new TimeOnly(0, 23, 0));
 }

@@ -100,6 +100,9 @@ namespace Hector.Excel
             {
                 case null or DBNull:
                     return "";
+                // Written as text, so the number format does not apply
+                case Enum or Guid or TimeSpan or DateTimeOffset:
+                    return ExcelValueMapper.GetTextForm(value) ?? "";
                 case IFormattable formattable when numberFormat is not null:
                     try
                     {

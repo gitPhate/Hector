@@ -31,7 +31,7 @@ namespace Hector.Excel
             bool attributed = properties.Any(p => p.IsDefined(typeof(ExcelFieldAttribute), false));
 
             (PropertyInfo Property, ExcelFieldAttribute? Attribute)[] candidates = properties
-                .Select(p => (p, Attribute: (ExcelFieldAttribute?)p.GetCustomAttribute<ExcelFieldAttribute>()))
+                .Select(p => (p, Attribute: p.GetCustomAttribute<ExcelFieldAttribute>()))
                 .Where(x => !attributed || x.Attribute is not null)
                 .ToArray();
 
