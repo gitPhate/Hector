@@ -151,20 +151,24 @@ namespace Hector.Excel
                     return new Cell((long)ui, styleId);
                 case ulong ul:
                     return new Cell((decimal)ul, styleId);
-                case Enum e:
-                    return new Cell(e.ToString(), styleId);
-                case Guid g:
-                    return new Cell(g.ToString(), styleId);
-                case TimeSpan ts:
-                    return new Cell(ts.ToString(null, CultureInfo.InvariantCulture), styleId);
-                case DateTimeOffset dto:
-                    // The default invariant format plus the fractions of a second, which it drops
-                    return new Cell(dto.ToString("MM/dd/yyyy HH:mm:ss.FFFFFFF zzz", CultureInfo.InvariantCulture), styleId);
                 case char c:
                     return new Cell(c.ToString(), styleId);
                 default:
-                    return new Cell(Convert.ToString(value, CultureInfo.InvariantCulture), styleId);
+                    return new Cell(GetTextForm(value) ?? Convert.ToString(value, CultureInfo.InvariantCulture), styleId);
             }
         }
+
+        // The text written for the types that Excel has no cell type for, whatever their number format; null for any other
+        // value.
+        public static string? GetTextForm(object? value) =>
+            value switch
+            {
+                Enum e => e.ToString(),
+                Guid g => g.ToString(),
+                TimeSpan ts => ts.ToString(null, CultureInfo.InvariantCulture),
+                // The default invariant format plus the fractions of a second, which it drops
+                DateTimeOffset dto => dto.ToString("MM/dd/yyyy HH:mm:ss.FFFFFFF zzz", CultureInfo.InvariantCulture),
+                _ => null
+            };
     }
 }

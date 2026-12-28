@@ -459,13 +459,14 @@ namespace Hector.Excel.Tests
         // ------------------------------------------- What the measure sees
 
         // No clamping and no padding, so the column width is the raw measured width of the one cell
-        static async Task<double> MeasureSingleCellAsync(object value, bool header = false, bool bold = false)
+        static async Task<double> MeasureSingleCellAsync(object value, bool header = false, bool bold = false, Dictionary<Type, string>? numberFormatMap = null)
         {
             ExcelWriterOptions options = _options with
             {
                 CreateHeaderRow = header,
                 AutoFilterHeader = false,
                 HeaderStyle = new ExcelStyle(Bold: bold),
+                NumberFormatMap = numberFormatMap,
                 ColumnWidths = new ColumnWidthOptions(Mode: AutoFitMode.Exact, MinWidth: 0, MaxWidth: 255, Padding: 0)
             };
             object?[][] rows = header ? [] : [[value]];
@@ -506,6 +507,25 @@ namespace Hector.Excel.Tests
         public async Task CreateExcelFileAsync_BooleanValue_MeasuredAsExcelShowsIt(bool value, string displayed)
         {
             (await MeasureSingleCellAsync(value)).Should().Be(await MeasureSingleCellAsync(displayed));
+        }
+
+        public static TheoryData<object, string, string> ValuesWrittenAsText => new()
+        {
+            { new DateTimeOffset(2026, 1, 2, 3, 4, 5, 678, TimeSpan.FromHours(2)), "yyyy-MM-dd", "01/02/2026 03:04:05.678 +02:00" },
+            { new TimeSpan(1, 2, 3, 4), "hh", "1.02:03:04" },
+            { new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"), "N", "0f8fad5b-d9cb-469f-a165-70867728950e" },
+            { DayOfWeek.Wednesday, "D", "Wednesday" }
+        };
+
+        [Theory]
+        [MemberData(nameof(ValuesWrittenAsText))]
+        public async Task CreateExcelFileAsync_ValueWrittenAsText_MeasuredAsItsCellText(object value, string numberFormat, string cellText)
+        {
+            Dictionary<Type, string> numberFormatMap = new() { [value.GetType()] = numberFormat };
+            double expected = await MeasureSingleCellAsync(cellText);
+
+            (await MeasureSingleCellAsync(value)).Should().Be(expected);
+            (await MeasureSingleCellAsync(value, numberFormatMap: numberFormatMap)).Should().Be(expected, because: "the number format has no effect on a text cell");
         }
 
         class NamedWidthRow
