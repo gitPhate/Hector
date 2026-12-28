@@ -1,7 +1,7 @@
+using FluentAssertions;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
 
 namespace Hector.Threading.Tests;
 

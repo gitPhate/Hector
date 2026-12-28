@@ -1,6 +1,6 @@
+using FluentAssertions;
 using System;
 using System.Text.Json;
-using FluentAssertions;
 
 namespace Hector.Json.Tests;
 

@@ -1,8 +1,8 @@
-﻿using System;
+﻿using FluentAssertions;
+using System;
 using System.IO;
 using System.IO.Compression;
 using System.Threading.Tasks;
-using FluentAssertions;
 
 namespace Hector.Mail.Tests;
 

@@ -1,12 +1,12 @@
-﻿using System;
+﻿using FluentAssertions;
+using Hector.Threading.Caching;
+using Microsoft.Extensions.Time.Testing;
+using System;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
-using Hector.Threading.Caching;
-using Microsoft.Extensions.Time.Testing;
 
 namespace Hector.Threading.Tests.Caching;
 

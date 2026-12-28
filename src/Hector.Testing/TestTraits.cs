@@ -1,4 +1,4 @@
- namespace Hector.Testing;
+namespace Hector.Testing;
 
 public static class TestTraits
 {

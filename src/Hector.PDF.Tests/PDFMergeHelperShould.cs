@@ -1,10 +1,9 @@
+using FluentAssertions;
 using System;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using FluentAssertions;
-using Hector.PDF;
 using UglyToad.PdfPig.Core;
 
 namespace Hector.PDF.Tests;

@@ -1,7 +1,7 @@
-using System;
-using System.Collections.Generic;
 using FluentAssertions;
 using Hector.Collections;
+using System;
+using System.Collections.Generic;
 
 namespace Hector.Tests.Collections;
 

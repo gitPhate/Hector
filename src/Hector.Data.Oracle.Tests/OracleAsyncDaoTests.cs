@@ -1,6 +1,4 @@
 using FluentAssertions;
-using Hector.Data;
-using Hector.Data.Oracle;
 
 namespace Hector.Data.Oracle.Tests;
 

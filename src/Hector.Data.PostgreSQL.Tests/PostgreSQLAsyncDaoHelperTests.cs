@@ -1,8 +1,6 @@
 using FluentAssertions;
-using Hector.Data;
 using Hector.Data.Entities;
 using Hector.Data.Entities.Attributes;
-using Hector.Data.PostgreSQL;
 
 namespace Hector.Data.PostgreSQL.Tests;
 

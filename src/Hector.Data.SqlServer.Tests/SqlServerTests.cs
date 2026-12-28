@@ -1,6 +1,4 @@
 using FluentAssertions;
-using Hector.Data;
-using Hector.Data.SqlServer;
 
 namespace Hector.Data.SqlServer.Tests;
 

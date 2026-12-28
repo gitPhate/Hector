@@ -1,10 +1,10 @@
+using FluentAssertions;
+using Hector.Threading.Collections;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
-using Hector.Threading.Collections;
 
 namespace Hector.Threading.Tests.Collections;
 

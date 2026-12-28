@@ -1,10 +1,9 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using FastMember;
 using FluentAssertions;
 using Hector;
-using Hector.Reflection;
+using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace Hector.Reflection.Tests;
 

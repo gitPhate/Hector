@@ -1,12 +1,9 @@
-using System.Linq;
 using FluentAssertions;
-using Hector.Data;
 using Hector.Data.Entities;
-using Hector.Data.Entities.Attributes;
-using Hector.Data.PostgreSQL;
 using Hector.Data.Queries;
 using Npgsql;
 using NpgsqlTypes;
+using System.Linq;
 
 namespace Hector.Data.PostgreSQL.Tests;
 

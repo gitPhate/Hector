@@ -1,5 +1,4 @@
 using FastMember;
-using Hector.Collections;
 using SpreadCheetah;
 using SpreadCheetah.Metadata;
 using SpreadCheetah.Styling;

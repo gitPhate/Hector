@@ -1,7 +1,7 @@
 using FluentAssertions;
 using Hector.Data;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Threading.Tasks;
 

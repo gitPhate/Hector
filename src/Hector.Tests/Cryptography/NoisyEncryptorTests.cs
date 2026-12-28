@@ -1,7 +1,7 @@
-using System;
-using System.Linq;
 using FluentAssertions;
 using Hector.Cryptography;
+using System;
+using System.Linq;
 
 namespace Hector.Tests.Cryptography;
 

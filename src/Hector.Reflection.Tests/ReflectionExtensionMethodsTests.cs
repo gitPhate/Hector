@@ -1,13 +1,12 @@
-﻿using System;
+﻿using FluentAssertions;
+using Hector;
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json.Serialization;
-using FluentAssertions;
-using Hector;
-using Hector.Reflection;
 
 namespace Hector.Reflection.Tests;
 

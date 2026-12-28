@@ -1,6 +1,6 @@
-﻿using System;
+﻿using FastMember;
+using System;
 using System.Text.Json.Serialization;
-using FastMember;
 
 namespace Hector.Reflection.Tests;
 

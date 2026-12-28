@@ -1,11 +1,11 @@
+using FluentAssertions;
+using Hector.Testing.Support;
 using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using FluentAssertions;
-using Hector.Testing.Support;
 
 namespace Hector.Tests.ExtensionMethods;
 

@@ -1,8 +1,8 @@
+using FluentAssertions;
+using Hector.Compression;
 using System;
 using System.Linq;
 using System.Text;
-using FluentAssertions;
-using Hector.Compression;
 
 namespace Hector.Tests.Compression;
 

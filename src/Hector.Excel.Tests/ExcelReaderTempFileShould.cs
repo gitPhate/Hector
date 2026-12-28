@@ -1,9 +1,8 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Threading.Tasks;
 using FluentAssertions;
 using Hector.Testing.Support;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Hector.Excel.Tests;
 

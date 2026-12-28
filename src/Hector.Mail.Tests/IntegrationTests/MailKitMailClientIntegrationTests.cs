@@ -1,10 +1,10 @@
-﻿using Hector.Testing;
+﻿using FluentAssertions;
+using Hector.Testing;
 using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
 
 namespace Hector.Mail.Tests.IntegrationTests;
 

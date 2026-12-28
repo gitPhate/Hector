@@ -1,8 +1,6 @@
+using FluentAssertions;
 using System;
 using System.Threading.Tasks;
-using FluentAssertions;
-using Hector.Data;
-using Hector.Data.PostgreSQL;
 
 namespace Hector.Data.PostgreSQL.Tests;
 

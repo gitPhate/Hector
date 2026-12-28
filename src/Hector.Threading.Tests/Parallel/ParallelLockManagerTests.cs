@@ -1,9 +1,9 @@
-﻿using System;
+﻿using FluentAssertions;
+using Hector.Threading.Parallel;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
-using Hector.Threading.Parallel;
 
 namespace Hector.Threading.Tests.Parallel;
 

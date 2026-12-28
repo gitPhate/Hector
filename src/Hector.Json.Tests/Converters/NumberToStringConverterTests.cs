@@ -1,9 +1,9 @@
+using FluentAssertions;
+using Hector.Json.Converters;
 using System;
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
-using Hector.Json.Converters;
 
 namespace Hector.Json.Tests.Converters;
 

@@ -1,10 +1,10 @@
+using FluentAssertions;
+using Hector.IO;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
-using FluentAssertions;
-using Hector.IO;
 
 namespace Hector.Tests.IO;
 

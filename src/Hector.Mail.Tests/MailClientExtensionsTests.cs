@@ -1,7 +1,7 @@
-using System.Threading;
-using System.Threading.Tasks;
 using FluentAssertions;
 using NSubstitute;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Hector.Mail.Tests;
 

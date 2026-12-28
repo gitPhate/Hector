@@ -1,7 +1,6 @@
+using FluentAssertions;
 using System;
 using System.Collections.Generic;
-using FluentAssertions;
-using Hector.Reflection;
 
 namespace Hector.Reflection.Tests;
 

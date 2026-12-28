@@ -1,11 +1,11 @@
+using FluentAssertions;
+using Hector.IO;
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using FluentAssertions;
-using Hector.IO;
 
 namespace Hector.Tests.IO;
 
