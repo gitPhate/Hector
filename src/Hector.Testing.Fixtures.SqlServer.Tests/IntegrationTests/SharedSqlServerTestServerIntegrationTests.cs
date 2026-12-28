@@ -5,18 +5,17 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Hector.Testing.Fixtures.SqlServer.Tests.IntegrationTests
+namespace Hector.Testing.Fixtures.SqlServer.Tests.IntegrationTests;
+
+[Trait(TestTraits.Category, TestTraits.Categories.Integration)]
+public class SharedSqlServerTestServerIntegrationTests : SharedTestServerTestsBase
 {
-    [Trait(TestTraits.Category, TestTraits.Categories.Integration)]
-    public class SharedSqlServerTestServerIntegrationTests : SharedTestServerTestsBase
-    {
-        protected override ISharedTestServer CreateServer(Func<string, CancellationToken, Task> prepare) =>
-            new TestServer(new SqlServerDatabaseOptions("harness") { PrepareDatabaseAsync = prepare });
+    protected override ISharedTestServer CreateServer(Func<string, CancellationToken, Task> prepare) =>
+        new TestServer(new SqlServerDatabaseOptions("harness") { PrepareDatabaseAsync = prepare });
 
-        protected override DbConnection CreateConnection(string connectionString) => new SqlConnection(connectionString);
+    protected override DbConnection CreateConnection(string connectionString) => new SqlConnection(connectionString);
 
-        protected override string GetDatabaseName(string connectionString) => new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+    protected override string GetDatabaseName(string connectionString) => new SqlConnectionStringBuilder(connectionString).InitialCatalog;
 
-        protected override string CountDatabasesQuery => "SELECT COUNT(*) FROM sys.databases WHERE name = @name";
-    }
+    protected override string CountDatabasesQuery => "SELECT COUNT(*) FROM sys.databases WHERE name = @name";
 }

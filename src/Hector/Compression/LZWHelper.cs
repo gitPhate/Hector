@@ -5,150 +5,149 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 
-namespace Hector.Compression
+namespace Hector.Compression;
+
+public class LZWHelper
 {
-    public class LZWHelper
+    public static byte[] Compress(string input)
     {
-        public static byte[] Compress(string input)
+        if (input.Length == 0)
         {
-            if (input.Length == 0)
-            {
-                return [];
-            }
-
-            // The dictionary starts with one entry per byte value, so only characters up to 255 can be encoded
-            if (input.Any(c => c > byte.MaxValue))
-            {
-                throw new ArgumentException("Only characters up to U+00FF are supported.", nameof(input));
-            }
-
-            LZWHelper lzw = new();
-            int[] output = lzw.CompressString(input);
-            return lzw.OutputToBytes(output);
+            return [];
         }
 
-        public static string Decompress(byte[] input)
+        // The dictionary starts with one entry per byte value, so only characters up to 255 can be encoded
+        if (input.Any(c => c > byte.MaxValue))
         {
-            if (input.Length == 0)
-            {
-                return string.Empty;
-            }
-
-            LZWHelper lzw = new();
-            int[] output = lzw.BytesToOutput(input);
-            string str = lzw.DecompressString(output);
-            return str;
+            throw new ArgumentException("Only characters up to U+00FF are supported.", nameof(input));
         }
 
-        private int[] CompressString(string uncompressed)
+        LZWHelper lzw = new();
+        int[] output = lzw.CompressString(input);
+        return lzw.OutputToBytes(output);
+    }
+
+    public static string Decompress(byte[] input)
+    {
+        if (input.Length == 0)
         {
-            Dictionary<string, int> dictionary = [];
+            return string.Empty;
+        }
 
-            for (int i = 0; i < 256; ++i)
+        LZWHelper lzw = new();
+        int[] output = lzw.BytesToOutput(input);
+        string str = lzw.DecompressString(output);
+        return str;
+    }
+
+    private int[] CompressString(string uncompressed)
+    {
+        Dictionary<string, int> dictionary = [];
+
+        for (int i = 0; i < 256; ++i)
+        {
+            dictionary.Add(((char)i).ToString(), i);
+        }
+
+        string w = string.Empty;
+        List<int> compressed = [];
+
+        for (int i = 0; i < uncompressed.Length; ++i)
+        {
+            string wc = w + uncompressed[i];
+            if (dictionary.ContainsKey(wc))
             {
-                dictionary.Add(((char)i).ToString(), i);
+                w = wc;
             }
-
-            string w = string.Empty;
-            List<int> compressed = [];
-
-            for (int i = 0; i < uncompressed.Length; ++i)
-            {
-                string wc = w + uncompressed[i];
-                if (dictionary.ContainsKey(wc))
-                {
-                    w = wc;
-                }
-                else
-                {
-                    compressed.Add(dictionary[w]);
-                    dictionary.Add(wc, dictionary.Count);
-                    w = uncompressed[i].ToString();
-                }
-            }
-
-            if (w.IsNotNullAndNotEmptyList())
+            else
             {
                 compressed.Add(dictionary[w]);
+                dictionary.Add(wc, dictionary.Count);
+                w = uncompressed[i].ToString();
             }
-
-            return compressed.ToArray();
         }
 
-        private string DecompressString(int[] compressed)
+        if (w.IsNotNullAndNotEmptyList())
         {
-            Dictionary<int, string> dictionary = [];
-
-            for (int i = 0; i < 256; ++i)
-            {
-                dictionary.Add(i, ((char)i).ToString());
-            }
-
-            string w = dictionary[compressed[0]];
-            StringBuilder decompressed = new(w);
-            string? entry = null;
-
-            for (int i = 1; i < compressed.Length; ++i)
-            {
-                entry = null;
-
-                if (dictionary.TryGetValue(compressed[i], out string? value))
-                {
-                    entry = value;
-                }
-                else if (compressed[i] == dictionary.Count)
-                {
-                    entry = w + w[0];
-                }
-
-                decompressed.Append(entry);
-
-                dictionary.Add(dictionary.Count, w + entry![0]);
-
-                w = entry;
-            }
-
-            return decompressed.ToString();
+            compressed.Add(dictionary[w]);
         }
 
-        private byte[] OutputToBytes(int[] output)
+        return compressed.ToArray();
+    }
+
+    private string DecompressString(int[] compressed)
+    {
+        Dictionary<int, string> dictionary = [];
+
+        for (int i = 0; i < 256; ++i)
         {
-            // With at least 8 bits per code, the padding of the last byte is too short to be read as a code
-            int width = Math.Max(8, BitOperations.Log2((uint)output.Max()) + 1);
-            BitArray bits = new(output.Length * width);
+            dictionary.Add(i, ((char)i).ToString());
+        }
 
-            for (int i = 0; i < bits.Length; ++i)
+        string w = dictionary[compressed[0]];
+        StringBuilder decompressed = new(w);
+        string? entry = null;
+
+        for (int i = 1; i < compressed.Length; ++i)
+        {
+            entry = null;
+
+            if (dictionary.TryGetValue(compressed[i], out string? value))
             {
-                bits[i] = (output[i / width] & (1 << (i % width))) != 0;
+                entry = value;
+            }
+            else if (compressed[i] == dictionary.Count)
+            {
+                entry = w + w[0];
             }
 
-            byte[] outputBytes = bits.ToByteArray();
-            byte[] newBytes = new byte[outputBytes.Length + 1];
-            newBytes[0] = (byte)(width - 1);
-            Array.Copy(outputBytes, 0, newBytes, 1, outputBytes.Length);
-            return newBytes;
+            decompressed.Append(entry);
+
+            dictionary.Add(dictionary.Count, w + entry![0]);
+
+            w = entry;
         }
 
-        private int[] BytesToOutput(byte[] bytes)
+        return decompressed.ToString();
+    }
+
+    private byte[] OutputToBytes(int[] output)
+    {
+        // With at least 8 bits per code, the padding of the last byte is too short to be read as a code
+        int width = Math.Max(8, BitOperations.Log2((uint)output.Max()) + 1);
+        BitArray bits = new(output.Length * width);
+
+        for (int i = 0; i < bits.Length; ++i)
         {
-            int width = bytes[0] + 1;
-
-            BitArray bits = new(bytes.Skip(1).ToArray());
-
-            var integerChunks =
-                bits
-                    .ToArray()
-                    .Split(width)
-                    .Where(x => x.Length == width)
-                    .Select(x => new BitArray(x));
-
-            int[] output =
-                integerChunks
-                    .Select(x => x.ToIntArray())
-                    .SelectMany(x => x)
-                    .ToArray();
-
-            return output;
+            bits[i] = (output[i / width] & (1 << (i % width))) != 0;
         }
+
+        byte[] outputBytes = bits.ToByteArray();
+        byte[] newBytes = new byte[outputBytes.Length + 1];
+        newBytes[0] = (byte)(width - 1);
+        Array.Copy(outputBytes, 0, newBytes, 1, outputBytes.Length);
+        return newBytes;
+    }
+
+    private int[] BytesToOutput(byte[] bytes)
+    {
+        int width = bytes[0] + 1;
+
+        BitArray bits = new(bytes.Skip(1).ToArray());
+
+        var integerChunks =
+            bits
+                .ToArray()
+                .Split(width)
+                .Where(x => x.Length == width)
+                .Select(x => new BitArray(x));
+
+        int[] output =
+            integerChunks
+                .Select(x => x.ToIntArray())
+                .SelectMany(x => x)
+                .ToArray();
+
+        return output;
     }
 }

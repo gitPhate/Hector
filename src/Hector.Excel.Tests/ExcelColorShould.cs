@@ -1,6 +1,6 @@
+using FluentAssertions;
 using System;
 using System.Drawing;
-using FluentAssertions;
 
 namespace Hector.Excel.Tests;
 

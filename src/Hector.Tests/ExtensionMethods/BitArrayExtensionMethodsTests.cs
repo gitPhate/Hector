@@ -1,115 +1,114 @@
-using System.Collections;
 using FluentAssertions;
+using System.Collections;
 
-namespace Hector.Tests.ExtensionMethods
+namespace Hector.Tests.ExtensionMethods;
+
+public class BitArrayExtensionMethodsTests
 {
-    public class BitArrayExtensionMethodsTests
+    private static BitArray Bits(int length, params int[] setIndexes)
     {
-        private static BitArray Bits(int length, params int[] setIndexes)
+        BitArray bits = new(length);
+        foreach (int index in setIndexes)
         {
-            BitArray bits = new(length);
-            foreach (int index in setIndexes)
-            {
-                bits[index] = true;
-            }
-
-            return bits;
+            bits[index] = true;
         }
 
-        [Theory]
-        [InlineData(0)]
-        [InlineData(5)]
-        [InlineData(32)]
-        [InlineData(33)]
-        [InlineData(64)]
-        public void GetCardinality_AllBitsSet_ReturnsLength(int length)
-        {
-            BitArray bits = new(length, true);
+        return bits;
+    }
 
-            bits.GetCardinality().Should().Be(length);
-        }
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(32)]
+    [InlineData(33)]
+    [InlineData(64)]
+    public void GetCardinality_AllBitsSet_ReturnsLength(int length)
+    {
+        BitArray bits = new(length, true);
 
-        [Theory]
-        [InlineData(0)]
-        [InlineData(32)]
-        public void GetCardinality_NoBitsSet_ReturnsZero(int length)
-        {
-            new BitArray(length).GetCardinality().Should().Be(0);
-        }
+        bits.GetCardinality().Should().Be(length);
+    }
 
-        [Fact]
-        public void GetCardinality_SparseBitsAcrossWords_ReturnsNumberOfSetBits()
-        {
-            Bits(70, 0, 31, 32, 69).GetCardinality().Should().Be(4);
-        }
+    [Theory]
+    [InlineData(0)]
+    [InlineData(32)]
+    public void GetCardinality_NoBitsSet_ReturnsZero(int length)
+    {
+        new BitArray(length).GetCardinality().Should().Be(0);
+    }
 
-        [Fact]
-        public void IndexOfMaxSignificantBit_NoBitsSet_ReturnsMinusOne()
-        {
-            new BitArray(16).IndexOfMaxSignificantBit().Should().Be(-1);
-        }
+    [Fact]
+    public void GetCardinality_SparseBitsAcrossWords_ReturnsNumberOfSetBits()
+    {
+        Bits(70, 0, 31, 32, 69).GetCardinality().Should().Be(4);
+    }
 
-        [Theory]
-        [InlineData(0)]
-        [InlineData(5)]
-        [InlineData(31)]
-        [InlineData(32)]
-        [InlineData(40)]
-        [InlineData(63)]
-        [InlineData(95)]
-        public void IndexOfMaxSignificantBit_HighestSetBit_ReturnsItsIndexInTheWholeArray(int highest)
-        {
-            BitArray bits = Bits(96, 0, highest);
+    [Fact]
+    public void IndexOfMaxSignificantBit_NoBitsSet_ReturnsMinusOne()
+    {
+        new BitArray(16).IndexOfMaxSignificantBit().Should().Be(-1);
+    }
 
-            bits.IndexOfMaxSignificantBit().Should().Be(highest);
-        }
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(31)]
+    [InlineData(32)]
+    [InlineData(40)]
+    [InlineData(63)]
+    [InlineData(95)]
+    public void IndexOfMaxSignificantBit_HighestSetBit_ReturnsItsIndexInTheWholeArray(int highest)
+    {
+        BitArray bits = Bits(96, 0, highest);
 
-        [Fact]
-        public void IndexOfMaxSignificantBit_LengthNotMultipleOf32_ReturnsHighestIndex()
-        {
-            Bits(40, 3, 39).IndexOfMaxSignificantBit().Should().Be(39);
-        }
+        bits.IndexOfMaxSignificantBit().Should().Be(highest);
+    }
 
-        [Fact]
-        public void IndexOfMaxSignificantBit_EmptyArray_ReturnsMinusOne()
-        {
-            new BitArray(0).IndexOfMaxSignificantBit().Should().Be(-1);
-        }
+    [Fact]
+    public void IndexOfMaxSignificantBit_LengthNotMultipleOf32_ReturnsHighestIndex()
+    {
+        Bits(40, 3, 39).IndexOfMaxSignificantBit().Should().Be(39);
+    }
 
-        [Fact]
-        public void ToArray_Bits_ReturnsSameValues()
-        {
-            Bits(4, 1, 3).ToArray().Should().Equal(false, true, false, true);
-        }
+    [Fact]
+    public void IndexOfMaxSignificantBit_EmptyArray_ReturnsMinusOne()
+    {
+        new BitArray(0).IndexOfMaxSignificantBit().Should().Be(-1);
+    }
 
-        [Fact]
-        public void ToArray_Empty_ReturnsEmpty()
-        {
-            new BitArray(0).ToArray().Should().BeEmpty();
-        }
+    [Fact]
+    public void ToArray_Bits_ReturnsSameValues()
+    {
+        Bits(4, 1, 3).ToArray().Should().Equal(false, true, false, true);
+    }
 
-        [Fact]
-        public void ToByteArray_Bits_ReturnsLeastSignificantBitFirst()
-        {
-            Bits(9, 0, 8).ToByteArray().Should().Equal(0x01, 0x01);
-        }
+    [Fact]
+    public void ToArray_Empty_ReturnsEmpty()
+    {
+        new BitArray(0).ToArray().Should().BeEmpty();
+    }
 
-        [Fact]
-        public void ToByteArray_Empty_ReturnsSingleZeroByte()
-        {
-            new BitArray(0).ToByteArray().Should().Equal(0x00);
-        }
+    [Fact]
+    public void ToByteArray_Bits_ReturnsLeastSignificantBitFirst()
+    {
+        Bits(9, 0, 8).ToByteArray().Should().Equal(0x01, 0x01);
+    }
 
-        [Fact]
-        public void ToIntArray_Bits_ReturnsLeastSignificantBitFirst()
-        {
-            Bits(33, 0, 32).ToIntArray().Should().Equal(1, 1);
-        }
+    [Fact]
+    public void ToByteArray_Empty_ReturnsSingleZeroByte()
+    {
+        new BitArray(0).ToByteArray().Should().Equal(0x00);
+    }
 
-        [Fact]
-        public void ToIntArray_Empty_ReturnsSingleZero()
-        {
-            new BitArray(0).ToIntArray().Should().Equal(0);
-        }
+    [Fact]
+    public void ToIntArray_Bits_ReturnsLeastSignificantBitFirst()
+    {
+        Bits(33, 0, 32).ToIntArray().Should().Equal(1, 1);
+    }
+
+    [Fact]
+    public void ToIntArray_Empty_ReturnsSingleZero()
+    {
+        new BitArray(0).ToIntArray().Should().Equal(0);
     }
 }

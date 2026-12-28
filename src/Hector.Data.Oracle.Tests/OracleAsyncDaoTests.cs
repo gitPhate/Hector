@@ -1,16 +1,13 @@
 using FluentAssertions;
-using Hector.Data;
-using Hector.Data.Oracle;
 
-namespace Hector.Data.Oracle.Tests
+namespace Hector.Data.Oracle.Tests;
+
+public class OracleAsyncDaoTests
 {
-    public class OracleAsyncDaoTests
+    [Fact]
+    public void CreateAsyncDao_OracleProvider_ReturnsOracleAsyncDao()
     {
-        [Fact]
-        public void CreateAsyncDao_OracleProvider_ReturnsOracleAsyncDao()
-        {
-            IAsyncDao dao = AsyncDaoFactory.CreateAsyncDao(OracleAsyncDao.ProviderName, new("asd", "dbo", false));
-            dao.Should().BeOfType<OracleAsyncDao>();
-        }
+        IAsyncDao dao = AsyncDaoFactory.CreateAsyncDao(OracleAsyncDao.ProviderName, new("asd", "dbo", false));
+        dao.Should().BeOfType<OracleAsyncDao>();
     }
 }

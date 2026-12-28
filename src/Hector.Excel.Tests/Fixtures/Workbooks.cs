@@ -1,6 +1,6 @@
+using ClosedXML.Excel;
 using System;
 using System.IO;
-using ClosedXML.Excel;
 
 namespace Hector.Excel.Tests.Fixtures;
 

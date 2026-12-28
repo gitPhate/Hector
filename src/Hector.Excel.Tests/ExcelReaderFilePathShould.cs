@@ -1,7 +1,7 @@
+using FluentAssertions;
 using System;
 using System.IO;
 using System.Linq;
-using FluentAssertions;
 
 namespace Hector.Excel.Tests;
 

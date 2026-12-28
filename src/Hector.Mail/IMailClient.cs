@@ -1,10 +1,9 @@
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Hector.Mail
+namespace Hector.Mail;
+
+public interface IMailClient
 {
-    public interface IMailClient
-    {
-        Task SendMailAsync(MailModel mailModel, CancellationToken cancellationToken = default);
-    }
+    Task SendMailAsync(MailModel mailModel, CancellationToken cancellationToken = default);
 }

@@ -4,41 +4,40 @@ using System.Threading.Tasks;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Writer;
 
-namespace Hector.PDF
+namespace Hector.PDF;
+
+public static class PDFRegenHelper
 {
-    public static class PDFRegenHelper
+    private static byte[] RegeneratePDFImpl(Stream pdfStream)
     {
-        private static byte[] RegeneratePDFImpl(Stream pdfStream)
+        using PdfDocument inputDocument = PdfDocument.Open(pdfStream);
+        PDFLayerGuard.EnsureNoHiddenLayers(inputDocument);
+        using MemoryStream outputStream = new();
+
+        using (PdfDocumentBuilder outputDocument = new(outputStream, false, PdfWriterType.ObjectInMemoryDedup))
         {
-            using PdfDocument inputDocument = PdfDocument.Open(pdfStream);
-            PDFLayerGuard.EnsureNoHiddenLayers(inputDocument);
-            using MemoryStream outputStream = new();
+            PDFPageCopier.AddAllPages(outputDocument, inputDocument);
 
-            using (PdfDocumentBuilder outputDocument = new(outputStream, false, PdfWriterType.ObjectInMemoryDedup))
-            {
-                PDFPageCopier.AddAllPages(outputDocument, inputDocument);
-
-                outputDocument.Build();
-            }
-
-            return outputStream.ToArray();
+            outputDocument.Build();
         }
 
-        public static async Task RegeneratePDFAsync(Stream pdfStream, Stream outputDocumentStream)
-        {
-            await PDFBytesWriter.WriteAsync(RegeneratePDFImpl(pdfStream), outputDocumentStream).ConfigureAwait(false);
-        }
+        return outputStream.ToArray();
+    }
 
-        public static Task<byte[]> RegeneratePDFAsync(Stream pdfStream)
+    public static async Task RegeneratePDFAsync(Stream pdfStream, Stream outputDocumentStream)
+    {
+        await PDFBytesWriter.WriteAsync(RegeneratePDFImpl(pdfStream), outputDocumentStream).ConfigureAwait(false);
+    }
+
+    public static Task<byte[]> RegeneratePDFAsync(Stream pdfStream)
+    {
+        try
         {
-            try
-            {
-                return Task.FromResult(RegeneratePDFImpl(pdfStream));
-            }
-            catch (Exception ex)
-            {
-                return Task.FromException<byte[]>(ex);
-            }
+            return Task.FromResult(RegeneratePDFImpl(pdfStream));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromException<byte[]>(ex);
         }
     }
 }
