@@ -229,7 +229,8 @@ namespace Hector.Excel
 
         // The layout gives every column a name and a position (see ExcelFieldLayout). With a header the worksheet header
         // must have each column's name at its position; without one (or when the header row is skipped) the layout is trusted:
-        // FieldCount is then only the width of the first row, so a column beyond it is read as empty cells.
+        // FieldCount is then only the width of the first row, so a column beyond it is still read, and is empty in the rows
+        // that do not reach it.
         private static Dictionary<int, PropertyInfo> BuildPropertyByOrdinalMap<T>(ExcelDataReader reader, HeaderMode headerMode)
         {
             ExcelColumn[] columns = ExcelFieldLayout.Resolve<T>();
