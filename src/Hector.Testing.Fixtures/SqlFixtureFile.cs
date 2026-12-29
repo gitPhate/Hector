@@ -24,10 +24,20 @@ internal static class SqlFixtureFile
     {
         ArgumentNullException.ThrowIfNull(dao);
 
-        string[] lines = await File.ReadAllLinesAsync(filePath, cancellationToken).ConfigureAwait(false);
-        string[] statements = [.. suspendStatements, .. Split(lines, skippedLinePrefixes), .. resumeStatements];
+        string[] fileStatements = await ReadStatementsAsync(filePath, skippedLinePrefixes, cancellationToken).ConfigureAwait(false);
 
-        await dao
+        await RunInTransactionAsync(dao, [.. suspendStatements, .. fileStatements, .. resumeStatements], cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async Task<string[]> ReadStatementsAsync(string filePath, string[] skippedLinePrefixes, CancellationToken cancellationToken)
+    {
+        string[] lines = await File.ReadAllLinesAsync(filePath, cancellationToken).ConfigureAwait(false);
+
+        return Split(lines, skippedLinePrefixes).ToArray();
+    }
+
+    public static Task RunInTransactionAsync(IAsyncDao dao, string[] statements, CancellationToken cancellationToken) =>
+        dao
             .ExecuteInTransactionAsync
             (
                 async transactionDao =>
@@ -38,9 +48,7 @@ internal static class SqlFixtureFile
                     }
                 },
                 cancellationToken: cancellationToken
-            )
-            .ConfigureAwait(false);
-    }
+            );
 
     private static IEnumerable<string> Split(string[] lines, string[] skippedLinePrefixes)
     {

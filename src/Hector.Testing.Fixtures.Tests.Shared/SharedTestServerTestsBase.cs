@@ -21,6 +21,9 @@ public abstract class SharedTestServerTestsBase
     /// <summary>Counts the databases named <c>@name</c>.</summary>
     protected abstract string CountDatabasesQuery { get; }
 
+    /// <summary>A connection string that sees the databases left after a release.</summary>
+    protected virtual string GetObserverConnectionString(TestDatabaseLease observer) => observer.ConnectionString;
+
     private async Task<DbConnection> OpenAsync(string connectionString)
     {
         DbConnection connection = CreateConnection(connectionString);
@@ -68,7 +71,7 @@ public abstract class SharedTestServerTestsBase
 
         await lease.DisposeAsync();
 
-        await using DbConnection connection = await OpenAsync(observer.ConnectionString);
+        await using DbConnection connection = await OpenAsync(GetObserverConnectionString(observer));
         int databases = await Sql.CountAsync(connection, CountDatabasesQuery, ("@name", GetDatabaseName(lease.ConnectionString)));
         databases.Should().Be(0);
     }

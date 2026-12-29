@@ -15,6 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Hector.Testing.Fixtures.Oracle" />
     <InternalsVisibleTo Include="Hector.Testing.Fixtures.PostgreSQL" />
     <InternalsVisibleTo Include="Hector.Testing.Fixtures.SqlServer" />
   </ItemGroup>

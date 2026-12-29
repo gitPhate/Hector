@@ -36,6 +36,15 @@ public abstract class FixtureRunnerIntegrationTestsBase
         await test(provider, serviceProvider.GetRequiredService<IAsyncDao>());
     }
 
+    // Not through the DAO: on Oracle its scalar cannot read a count as an int
+    protected async Task<int> CountAsync(string connectionString, string table)
+    {
+        await using DbConnection connection = CreateConnection(connectionString);
+        await connection.OpenAsync();
+
+        return await Sql.CountAsync(connection, $"SELECT COUNT(*) FROM {table}");
+    }
+
     [Fact]
     public Task ExecuteSqlFileAsync_ChildBeforeItsParent_InsertsBothRows() =>
         RunWithDaoAsync
@@ -56,8 +65,8 @@ public abstract class FixtureRunnerIntegrationTestsBase
 
                 await provider.ExecuteSqlFileAsync(dao, filePath);
 
-                (await dao.ExecuteScalarAsync<int>("SELECT CAST(COUNT(*) AS int) FROM parents")).Should().Be(1);
-                (await dao.ExecuteScalarAsync<int>("SELECT CAST(COUNT(*) AS int) FROM children")).Should().Be(1);
+                (await CountAsync(dao.ConnectionString, "parents")).Should().Be(1);
+                (await CountAsync(dao.ConnectionString, "children")).Should().Be(1);
             }
         );
 }

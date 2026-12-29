@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Testcontainers.Oracle" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Hector.Testing.Fixtures\Hector.Testing.Fixtures.csproj" />
+    <ProjectReference Include="..\Hector.Data.Oracle\Hector.Data.Oracle.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hector.Testing.Fixtures.Oracle.Tests" />
+  </ItemGroup>
+
+</Project>
