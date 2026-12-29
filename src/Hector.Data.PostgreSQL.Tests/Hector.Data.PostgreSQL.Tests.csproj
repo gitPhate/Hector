@@ -4,6 +4,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Hector.Data.PostgreSQL\Hector.Data.PostgreSQL.csproj" />
+    <ProjectReference Include="..\Hector.Testing.Fixtures.PostgreSQL\Hector.Testing.Fixtures.PostgreSQL.csproj" />
+    <ProjectReference Include="..\Hector.Data.Tests.Shared\Hector.Data.Tests.Shared.csproj" />
   </ItemGroup>
 
 </Project>

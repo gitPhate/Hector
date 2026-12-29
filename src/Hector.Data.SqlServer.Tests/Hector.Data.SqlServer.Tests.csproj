@@ -4,6 +4,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Hector.Data.SqlServer\Hector.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\Hector.Testing.Fixtures.SqlServer\Hector.Testing.Fixtures.SqlServer.csproj" />
+    <ProjectReference Include="..\Hector.Data.Tests.Shared\Hector.Data.Tests.Shared.csproj" />
   </ItemGroup>
 
 </Project>
