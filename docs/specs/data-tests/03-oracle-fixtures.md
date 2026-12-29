@@ -72,6 +72,12 @@ Lease.
 `ExecuteInTransactionAsync`, nothing on the outer DAO, and each statement with its `;`. That holds for SQL Server and
 PostgreSQL only, so those expectations move to the two projects (Oracle states its own) and the rest stays shared.
 
+`SharedTestServerTestsBase` needs a smaller one: it counts the databases left after a release from the connection of
+another Lease. On Oracle a PDB sees only itself, so that count would fail for the application user (`ORA-00942`) and
+always be 0 for `SYS`. The base class gets a virtual `GetObserverConnectionString`, which returns the Lease's own
+connection string; only Oracle overrides it, to count from the root container. The SQL Server and PostgreSQL classes do
+not change.
+
 ## Acceptance criteria
 
 - The package offers every public type its SQL Server counterpart does.
