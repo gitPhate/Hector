@@ -153,9 +153,7 @@ public abstract class QueryIntegrationTestsBase(DataDatabaseFixture fixture) : D
         items.Should().BeEquivalentTo([new Item { Id = 2 }]);
     }
 
-    // Bug #173
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public virtual async Task ExecuteNonQueryAsync_NullParameter_SavesNull()
     {
         await Dao.ExecuteNonQueryAsync

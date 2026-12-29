@@ -66,7 +66,13 @@ public class SqlServerUpsertIntegrationTests(SqlServerDataFixture fixture)
 
 [Trait(TestTraits.Category, TestTraits.Categories.Integration)]
 public class SqlServerQueryIntegrationTests(SqlServerDataFixture fixture)
-    : QueryIntegrationTestsBase(fixture), IClassFixture<SqlServerDataFixture>;
+    : QueryIntegrationTestsBase(fixture), IClassFixture<SqlServerDataFixture>
+{
+    // Bug #173
+    [Fact]
+    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
+    public override Task ExecuteNonQueryAsync_NullParameter_SavesNull() => base.ExecuteNonQueryAsync_NullParameter_SavesNull();
+}
 
 [Trait(TestTraits.Category, TestTraits.Categories.Integration)]
 public class SqlServerTransactionIntegrationTests(SqlServerDataFixture fixture)

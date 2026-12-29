@@ -20,6 +20,12 @@ Most Oracle differences sit in the upsert: missing key check, only-key entities,
 milliseconds, `HexToBlob`. They are separate causes, so separate cards. The per-group entities of part 2 keep them
 apart: an entity with a `byte[]` fails as a whole, whatever its other columns hold.
 
+The upsert also leaves the column names unescaped, so on the mixed-case columns of the shared entities every upsert
+fails for that alone. `OracleUpperCaseUpsertIntegrationTests` repeats the upsert cases on upper-case columns, which
+lets the other causes show.
+
+The shared bulk copy tests pass the table name already escaped, so that only one test fails for the missing escaping.
+
 ## Acceptance criteria
 
 - The project derives every base class of the shared suite, and every shared row of the contract has a test.

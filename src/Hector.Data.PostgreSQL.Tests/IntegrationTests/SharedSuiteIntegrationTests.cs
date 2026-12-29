@@ -16,6 +16,11 @@ public class PostgreSQLUpsertIntegrationTests(PostgreSQLDataFixture fixture)
 public class PostgreSQLQueryIntegrationTests(PostgreSQLDataFixture fixture)
     : QueryIntegrationTestsBase(fixture), IClassFixture<PostgreSQLDataFixture>
 {
+    // Bug #173
+    [Fact]
+    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
+    public override Task ExecuteNonQueryAsync_NullParameter_SavesNull() => base.ExecuteNonQueryAsync_NullParameter_SavesNull();
+
     // Bug #176
     [Fact]
     [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]

@@ -134,17 +134,17 @@ public abstract class WriteIntegrationTestsBase(DataDatabaseFixture fixture) : D
     [Fact]
     public virtual async Task Write_SchemaInTheOptions_WritesInThatSchema()
     {
-        IAsyncDao dao = Fixture.NewDao(DataDatabaseFixture.CustomSchema);
+        IAsyncDao dao = Fixture.NewDao(Fixture.CustomSchemaName);
 
-        await WriteAsync(dao, [new SchemaRow { Id = 1 }]);
+        await WriteAsync(dao, [new SchemaRow { Id = 1, Name = "one" }]);
 
-        (await CountAsync($"\"{DataDatabaseFixture.CustomSchema}\".\"SchemaRows\"")).Should().Be(1);
+        (await CountAsync($"\"{Fixture.CustomSchemaName}\".\"SchemaRows\"")).Should().Be(1);
     }
 
     [Fact]
     public virtual async Task Write_InATransactionThatCompletes_CommitsTheRows()
     {
-        await Dao.ExecuteInTransactionAsync(dao => WriteAsync(dao, [new Item { Id = 1 }]));
+        await Dao.ExecuteInTransactionAsync(dao => WriteAsync(dao, [new Item { Id = 1, Name = "one" }]));
 
         (await CountAsync("\"Items\"")).Should().Be(1);
     }
@@ -156,7 +156,7 @@ public abstract class WriteIntegrationTestsBase(DataDatabaseFixture fixture) : D
 
         Func<Task> act = () => Dao.ExecuteInTransactionAsync(async dao =>
         {
-            await WriteAsync(dao, [new Item { Id = 1 }]);
+            await WriteAsync(dao, [new Item { Id = 1, Name = "one" }]);
             throw error;
         });
 

@@ -17,8 +17,7 @@ public abstract class DatabaseTestsBase(DataDatabaseFixture fixture) : IAsyncLif
     private static readonly string[] _tables =
     [
         "\"Items\"", "\"NumberRows\"", "\"TextRows\"", "\"DateRows\"", "\"BinaryRows\"", "\"BooleanRows\"",
-        "\"NoKeyRows\"", "\"KeyOnlyRows\"", "\"ShapedRows\"", "\"Order Details\"", "\"ReservedRows\"", "\"PreciseRows\"",
-        $"\"{DataDatabaseFixture.CustomSchema}\".\"SchemaRows\""
+        "\"NoKeyRows\"", "\"KeyOnlyRows\"", "\"ShapedRows\"", "\"Order Details\"", "\"ReservedRows\"", "\"PreciseRows\""
     ];
 
     protected DataDatabaseFixture Fixture { get; } = fixture;
@@ -27,7 +26,7 @@ public abstract class DatabaseTestsBase(DataDatabaseFixture fixture) : IAsyncLif
 
     public virtual async ValueTask InitializeAsync()
     {
-        foreach (string table in _tables)
+        foreach (string table in _tables.Append($"\"{Fixture.CustomSchemaName}\".\"SchemaRows\""))
         {
             await ExecuteSqlAsync($"DELETE FROM {table}");
         }

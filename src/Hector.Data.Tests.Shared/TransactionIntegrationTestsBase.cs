@@ -25,16 +25,10 @@ public abstract class TransactionIntegrationTestsBase(DataDatabaseFixture fixtur
     private async Task KillSessionAsync(ITransactionalAsyncDao dao)
     {
         int sessionId = await dao.ExecuteScalarAsync<int>(Fixture.SessionIdQuery);
-        await ExecuteSqlAsync(Fixture.KillSessionStatement(sessionId));
+        await Fixture.KillSessionAsync(sessionId);
     }
 
-    private IAsyncDao NewUnreachableDao()
-    {
-        DbConnectionStringBuilder builder = new() { ConnectionString = Fixture.Context.ConnectionString };
-        builder["Database"] = "missing_database";
-
-        return Fixture.NewDao(string.Empty, connectionString: builder.ConnectionString);
-    }
+    private IAsyncDao NewUnreachableDao() => Fixture.NewDao(string.Empty, connectionString: Fixture.UnreachableConnectionString);
 
     [Fact]
     public virtual async Task ExecuteInTransactionAsync_ActionCompletes_CommitsTheRows()
@@ -68,7 +62,7 @@ public abstract class TransactionIntegrationTestsBase(DataDatabaseFixture fixtur
     [Fact]
     public virtual async Task ExecuteNonQueryAsync_SecondStatementFails_SavesNeither()
     {
-        Func<Task> act = () => Dao.ExecuteNonQueryAsync($"{Insert}; {Insert};", cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        Func<Task> act = () => Dao.ExecuteNonQueryAsync(Fixture.Batch(Insert, Insert), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<DbException>();
         (await CountAsync("\"Items\"")).Should().Be(0);
@@ -158,7 +152,7 @@ public abstract class TransactionIntegrationTestsBase(DataDatabaseFixture fixtur
 
         await using DbCommand command = context.NewDbCommand(context.DbConnection, new AsyncDaoCommand(Fixture.SessionIdQuery, null), 30);
         int sessionId = Convert.ToInt32(await command.ExecuteScalarAsync(Xunit.TestContext.Current.CancellationToken));
-        await ExecuteSqlAsync(Fixture.KillSessionStatement(sessionId));
+        await Fixture.KillSessionAsync(sessionId);
 
         Func<Task> act = async () => await context.CommitAsync();
 
