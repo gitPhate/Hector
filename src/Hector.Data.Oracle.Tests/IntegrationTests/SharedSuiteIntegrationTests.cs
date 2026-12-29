@@ -150,7 +150,13 @@ public class OracleUpsertIntegrationTests(OracleDataFixture fixture)
 
 [Trait(TestTraits.Category, TestTraits.Categories.Integration)]
 public class OracleQueryIntegrationTests(OracleDataFixture fixture)
-    : QueryIntegrationTestsBase(fixture), IClassFixture<OracleDataFixture>;
+    : QueryIntegrationTestsBase(fixture), IClassFixture<OracleDataFixture>
+{
+    // Bug #192
+    [Fact]
+    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
+    public override Task ExecuteNonQueryAsync_ParametersInAnotherOrder_BindsThemByName() => base.ExecuteNonQueryAsync_ParametersInAnotherOrder_BindsThemByName();
+}
 
 [Trait(TestTraits.Category, TestTraits.Categories.Integration)]
 public class OracleTransactionIntegrationTests(OracleDataFixture fixture)

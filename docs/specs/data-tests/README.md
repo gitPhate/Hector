@@ -106,6 +106,7 @@ Written with bulk copy and with upsert, then read back.
 | Parameter with a `null` value | sent as `NULL` | passed without converting it to `DBNull` |
 | `byte` parameter | supported | `NotSupportedException` |
 | `DateTime` parameter of unspecified kind on PostgreSQL | saved and read back identical | probably rejected by Npgsql |
+| Parameters in another order than their placeholders, or one used twice | bound by name | Oracle binds by position |
 
 The criterion: data is never lost silently. It arrives right, or there is a clear error. The name matched is the
 entity's `ColumnName`, or the property name when `ColumnName` is not set. Case matters most with `IgnoreEscape`:

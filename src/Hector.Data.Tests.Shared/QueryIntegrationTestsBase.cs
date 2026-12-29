@@ -195,4 +195,30 @@ public abstract class QueryIntegrationTestsBase(DataDatabaseFixture fixture) : D
 
         (await ReadRowsAsync<DateRow>("\"DateRows\"")).Should().BeEquivalentTo([new DateRow { Id = 1, DateTimeValue = value }]);
     }
+
+    [Fact]
+    public virtual async Task ExecuteNonQueryAsync_ParametersInAnotherOrder_BindsThemByName()
+    {
+        await Dao.ExecuteNonQueryAsync
+        (
+            $"INSERT INTO \"KeyOnlyRows\" (\"Id\", \"Kind\") VALUES ({ParameterName("Id")}, {ParameterName("Kind")})",
+            [Parameter(typeof(int), "Kind", 2), Parameter(typeof(int), "Id", 1)],
+            cancellationToken: Xunit.TestContext.Current.CancellationToken
+        );
+
+        (await ReadRowsAsync<KeyOnlyRow>("\"KeyOnlyRows\"")).Should().BeEquivalentTo([new KeyOnlyRow { Id = 1, Kind = 2 }]);
+    }
+
+    [Fact]
+    public virtual async Task ExecuteNonQueryAsync_ParameterUsedTwice_BindsBoth()
+    {
+        await Dao.ExecuteNonQueryAsync
+        (
+            $"INSERT INTO \"KeyOnlyRows\" (\"Id\", \"Kind\") VALUES ({ParameterName("Id")}, {ParameterName("Id")})",
+            [Parameter(typeof(int), "Id", 1)],
+            cancellationToken: Xunit.TestContext.Current.CancellationToken
+        );
+
+        (await ReadRowsAsync<KeyOnlyRow>("\"KeyOnlyRows\"")).Should().BeEquivalentTo([new KeyOnlyRow { Id = 1, Kind = 1 }]);
+    }
 }
