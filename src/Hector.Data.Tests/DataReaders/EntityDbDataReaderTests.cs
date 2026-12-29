@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Hector.Data.DataReaders;
+using Hector.Data.Entities;
 using Hector.Data.Entities.Attributes;
 using Hector.Testing;
 using System;
@@ -8,15 +9,28 @@ using System.Linq;
 
 namespace Hector.Data.Tests.DataReaders;
 
-public class EntityDbDataReaderTests
+public class EntityDbDataReaderTests : BaseDbDataReaderTests
 {
-    private static EntityDbDataReader<Article> NewReader(params Article[] items) =>
+    // The column name of one property is the name of another one
+    public class CrossedNames : IBaseEntity
+    {
+        [EntityPropertyInfo(ColumnName = "Id", DbType = PropertyDbType.Integer, ColumnOrder = 1)]
+        public int Code { get; set; }
+
+        [EntityPropertyInfo(ColumnName = "InternalId", DbType = PropertyDbType.Integer, ColumnOrder = 2)]
+        public int Id { get; set; }
+    }
+
+    protected override EnumerableDbDataReader<ReaderItem> NewReader(params ReaderItem[] items) =>
+        new EntityDbDataReader<ReaderItem>(items, _ => (null, null));
+
+    private static EntityDbDataReader<Article> NewArticleReader(params Article[] items) =>
         new(items, x => x.DbType == PropertyDbType.Numeric ? (x.NumericPrecision, x.NumericScale) : (null, null));
 
     [Fact]
     public void Fields_Entity_AreTheMappedPropertiesInColumnOrder()
     {
-        using EntityDbDataReader<Article> reader = NewReader(new Article { Code = "A1", Quantity = 3, Price = 9.5m });
+        using EntityDbDataReader<Article> reader = NewArticleReader(new Article { Code = "A1", Quantity = 3, Price = 9.5m });
         reader.Read();
         object[] values = new object[reader.FieldCount];
 
@@ -33,27 +47,46 @@ public class EntityDbDataReaderTests
     [InlineData("Price", 2)]
     public void GetOrdinal_ColumnOrPropertyName_ReturnsTheField(string name, int expected)
     {
-        using EntityDbDataReader<Article> reader = NewReader();
+        using EntityDbDataReader<Article> reader = NewArticleReader();
 
         reader.GetOrdinal(name).Should().Be(expected);
     }
 
-    // Bug #149
+    [Fact]
+    public void Indexer_PropertyName_ReturnsTheValue()
+    {
+        using EntityDbDataReader<Article> reader = NewArticleReader(new Article { Code = "A1" });
+        reader.Read();
+
+        reader["Code"].Should().Be("A1");
+    }
+
+    // Bug #159
     [Fact]
     [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public void GetOrdinal_UnknownName_ThrowsIndexOutOfRangeException()
+    public void Indexer_ColumnName_ReturnsTheValue()
     {
-        using EntityDbDataReader<Article> reader = NewReader();
+        using EntityDbDataReader<Article> reader = NewArticleReader(new Article { Code = "A1" });
+        reader.Read();
 
-        Action act = () => reader.GetOrdinal("Unknown");
+        reader["article_code"].Should().Be("A1");
+    }
 
-        act.Should().Throw<IndexOutOfRangeException>();
+    // Bug #160
+    [Fact]
+    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
+    public void GetOrdinal_ColumnNameEqualToAnotherPropertyName_ReturnsTheColumn()
+    {
+        using EntityDbDataReader<CrossedNames> reader = new([], _ => (null, null));
+
+        reader.GetOrdinal("Id").Should().Be(0);
+        reader.GetOrdinal("InternalId").Should().Be(1);
     }
 
     [Fact]
     public void GetSchemaTable_Entity_DescribesEachColumn()
     {
-        using EntityDbDataReader<Article> reader = NewReader();
+        using EntityDbDataReader<Article> reader = NewArticleReader();
 
         DataTable schema = reader.GetSchemaTable();
 

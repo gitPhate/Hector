@@ -1,5 +1,7 @@
 using FluentAssertions;
 using Hector.Data.DataReaders;
+using Hector.Data.Entities;
+using Hector.Data.Entities.Attributes;
 using Hector.Testing;
 using System;
 using System.Collections.Generic;
@@ -7,10 +9,15 @@ using System.Linq;
 
 namespace Hector.Data.Tests.DataReaders;
 
-public class ReaderItem
+public class ReaderItem : IBaseEntity
 {
+    [EntityPropertyInfo(DbType = PropertyDbType.Integer, ColumnOrder = 1)]
     public int Id { get; set; }
+
+    [EntityPropertyInfo(DbType = PropertyDbType.String, ColumnOrder = 2)]
     public string? Name { get; set; }
+
+    [EntityPropertyInfo(DbType = PropertyDbType.ByteArray, ColumnOrder = 3)]
     public byte[]? Data { get; set; }
 }
 
