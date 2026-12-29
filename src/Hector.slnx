@@ -25,6 +25,7 @@
     <Project Path="Hector.Data.Oracle.Tests/Hector.Data.Oracle.Tests.csproj" />
     <Project Path="Hector.Data.PostgreSQL.Tests/Hector.Data.PostgreSQL.Tests.csproj" />
     <Project Path="Hector.Data.SqlServer.Tests/Hector.Data.SqlServer.Tests.csproj" />
+    <Project Path="Hector.Data.Tests/Hector.Data.Tests.csproj" />
   </Folder>
   <Folder Name="/Testing/Harness/">
     <Project Path="Hector.Testing.Fixtures.PostgreSQL/Hector.Testing.Fixtures.PostgreSQL.csproj" />

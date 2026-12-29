@@ -7,5 +7,6 @@ public static class TestTraits
     public static class Categories
     {
         public const string Integration = "Integration";
+        public const string KnownBug = "KnownBug";
     }
 }

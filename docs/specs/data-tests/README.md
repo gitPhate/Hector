@@ -121,7 +121,7 @@ For `ExecuteInTransactionAsync`, `ExecuteNonQueryAsync` and `DbConnectionContext
 | The action throws | rolled back, the original exception propagates | ok |
 | The connection cannot be opened | the original error propagates | hidden by "Please create and open the connection first" |
 | The rollback fails too | the original exception propagates, nothing is committed | the rollback's exception propagates, and closing **tries to commit** |
-| The commit fails | the error propagates, the status is not `Committed` | ok |
+| The commit fails | the error propagates, the status is not `Committed` | the status is `Committed` |
 | `CloseAsync` with an open transaction | rolled back, as `Dispose` does | **committed** |
 | Nested block on a transactional DAO | joins the outer transaction, one commit at the end | ok |
 
