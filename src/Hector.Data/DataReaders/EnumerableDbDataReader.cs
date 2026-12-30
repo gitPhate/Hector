@@ -19,9 +19,7 @@ public class EnumerableDbDataReader<T> : DbDataReader
     protected readonly TypeAccessor _typeAccessor;
     protected readonly IEnumerator _enumerator;
     protected readonly Type _type;
-    protected readonly Dictionary<string, PropertyInfo> _members = [];
-    protected readonly Dictionary<int, PropertyInfo> _indexedMembers = [];
-    protected readonly string[] _memberNames = [];
+    protected readonly OrderedDictionary<string, PropertyInfo> _members = [];
 
     protected bool _isClosed = false;
     protected object? _currentObject;
@@ -35,17 +33,12 @@ public class EnumerableDbDataReader<T> : DbDataReader
     {
         _type = type;
         _members = GetMembers();
-        _indexedMembers = GetIndexedMembers();
-        _memberNames = _members.Keys.ToArray();
         _typeAccessor = TypeAccessor.Create(_type);
         _enumerator = values.GetEnumerator();
     }
 
-    protected virtual Dictionary<string, PropertyInfo> GetMembers() =>
-        _type.GetHierarchicalOrderedPropertyList().ToDictionary(x => x.Name);
-
-    protected virtual Dictionary<int, PropertyInfo> GetIndexedMembers() =>
-        _members.Select((x, i) => (x.Value, Index: i)).ToDictionary(x => x.Index, x => x.Value);
+    protected virtual OrderedDictionary<string, PropertyInfo> GetMembers() =>
+        new(_type.GetHierarchicalOrderedPropertyList().Select(x => KeyValuePair.Create(x.Name, x)));
 
     public override bool Read()
     {
@@ -54,7 +47,7 @@ public class EnumerableDbDataReader<T> : DbDataReader
         return returnValue;
     }
 
-    public override object GetValue(int ordinal) => _typeAccessor[_currentObject, _indexedMembers[ordinal].Name];
+    public override object GetValue(int ordinal) => _typeAccessor[_currentObject, _members.GetAt(ordinal).Key];
 
     public override int FieldCount => _members.Count;
 
@@ -118,7 +111,7 @@ public class EnumerableDbDataReader<T> : DbDataReader
     public override double GetDouble(int i) => (double)GetValue(i);
 
     [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)]
-    public override Type GetFieldType(int i) => _indexedMembers[i].PropertyType;
+    public override Type GetFieldType(int i) => _members.GetAt(i).Value.PropertyType;
 
     public override float GetFloat(int i) => (float)GetValue(i);
 
@@ -130,9 +123,9 @@ public class EnumerableDbDataReader<T> : DbDataReader
 
     public override long GetInt64(int i) => (long)GetValue(i);
 
-    public override string GetName(int i) => _indexedMembers[i].Name;
+    public override string GetName(int i) => _members.GetAt(i).Key;
 
-    public override int GetOrdinal(string name) => Array.IndexOf(_memberNames, name);
+    public override int GetOrdinal(string name) => _members.IndexOf(name);
 
     public override string GetString(int ordinal) => (string)GetValue(ordinal);
 

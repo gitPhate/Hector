@@ -39,9 +39,8 @@ public class EntityDbDataReader<T> : EnumerableDbDataReader<T>
             .OrderBy(x => x.ColumnOrder)
             .ToArray();
 
-    protected override Dictionary<string, PropertyInfo> GetMembers() =>
-        GetEntityPropertyInfoList(_type)
-            ?.ToDictionary(x => x.PropertyName, x => x.PropertyInfo) ?? [];
+    protected override OrderedDictionary<string, PropertyInfo> GetMembers() =>
+        new(GetEntityPropertyInfoList(_type).Select(x => KeyValuePair.Create(x.PropertyName, x.PropertyInfo)));
 
     public override int GetOrdinal(string name)
     {
