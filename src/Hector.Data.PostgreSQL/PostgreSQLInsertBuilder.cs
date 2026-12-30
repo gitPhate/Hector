@@ -9,8 +9,9 @@ using System.Linq;
 namespace Hector.Data.PostgreSQL;
 
 /// <summary>
-/// Builds the statements and the parameters used by the PostgreSQL bulk copy and upsert: every column is sent as
-/// a typed array parameter and expanded to rows with <c>UNNEST</c>.
+/// Builds the statements and the parameters used by the PostgreSQL upsert: every column is sent as a typed array
+/// parameter and expanded to rows with <c>UNNEST</c>. The bulk copy uses only <see cref="GetNpgsqlDbType"/> and
+/// <see cref="GetOrderedColumns"/>.
 /// </summary>
 public static class PostgreSQLInsertBuilder
 {
