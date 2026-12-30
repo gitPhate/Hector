@@ -2,6 +2,7 @@ using FluentAssertions;
 using Hector.Data.Entities;
 using Hector.Data.Tests.Shared;
 using Hector.Testing;
+using System;
 using System.Threading.Tasks;
 
 namespace Hector.Data.Oracle.Tests.IntegrationTests;
@@ -57,95 +58,60 @@ public class OracleBulkCopyIntegrationTests(OracleDataFixture fixture)
 public class OracleUpsertIntegrationTests(OracleDataFixture fixture)
     : UpsertIntegrationTestsBase(fixture), IClassFixture<OracleDataFixture>
 {
-    // Bug #181
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_EmptyList_ReturnsZeroAndRunsNothing() => base.Write_EmptyList_ReturnsZeroAndRunsNothing();
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        await ExecuteSqlAsync("DELETE FROM \"TextKeyRows\"");
+    }
 
-    // Bug #183
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task ExecuteUpsertAsync_EntityWithoutPrimaryKey_ThrowsNotSupportedException() => base.ExecuteUpsertAsync_EntityWithoutPrimaryKey_ThrowsNotSupportedException();
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ExecuteUpsertAsync_DuplicateKey_ThrowsArgumentExceptionAndLeavesTheTableUnchanged(int id)
+    {
+        await ExecuteSqlAsync("INSERT INTO \"Items\" (\"Id\", \"Name\") VALUES (1, 'old')");
 
-    // Bug #184
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task ExecuteUpsertAsync_EntityWithOnlyKeyColumns_InsertsTheNewRows() => base.ExecuteUpsertAsync_EntityWithOnlyKeyColumns_InsertsTheNewRows();
+        Func<Task> act = () => Dao.ExecuteUpsertAsync([new Item { Id = id, Name = "first" }, new Item { Id = id, Name = "last" }]);
 
-    // Bug #190
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_Binary_RoundTrips() => base.Write_Binary_RoundTrips();
+        await act.Should().ThrowAsync<ArgumentException>();
+        (await ReadRowsAsync<Item>("\"Items\"")).Should().BeEquivalentTo([new Item { Id = 1, Name = "old" }]);
+    }
 
-    // Bug #185
+    // No table: the keys are compared before the connection is opened
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task ExecuteUpsertAsync_ExistingAndNewRows_UpdatesAndInsertsThem() => base.ExecuteUpsertAsync_ExistingAndNewRows_UpdatesAndInsertsThem();
+    public async Task ExecuteUpsertAsync_CompositeKeyEqualOnceConverted_ThrowsArgumentException()
+    {
+        DateTime moment = new(2024, 2, 29, 13, 45, 59);
 
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_Booleans_RoundTrips() => base.Write_Booleans_RoundTrips();
+        Func<Task> act = () => Dao.ExecuteUpsertAsync
+        (
+            [
+                new CompositeKeyRow { Hash = [1, 2], Moment = moment.AddMilliseconds(100) },
+                new CompositeKeyRow { Hash = [1, 2], Moment = moment.AddMilliseconds(900) }
+            ]
+        );
 
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_ColumnNamesNeedingEscaping_WritesTheRows() => base.Write_ColumnNamesNeedingEscaping_WritesTheRows();
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
 
-    // Bug #185
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_DateTime2WithMilliseconds_KeepsThem() => base.Write_DateTime2WithMilliseconds_KeepsThem();
+    public async Task ExecuteUpsertAsync_PropertyWithoutDbType_ThrowsNotSupportedException()
+    {
+        Func<Task> act = () => Dao.ExecuteUpsertAsync([new UntypedRow { Id = 1 }]);
 
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_DateTimes_RoundTrips() => base.Write_DateTimes_RoundTrips();
+        await act.Should().ThrowAsync<NotSupportedException>();
+    }
 
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_DecimalsUnderItalianCulture_RoundTrips() => base.Write_DecimalsUnderItalianCulture_RoundTrips();
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("\u00e0\u00e8\u00ec \u20ac \u65e5\u672c")]
+    public async Task ExecuteUpsertAsync_StringKey_InsertsThenUpdatesTheRow(string code)
+    {
+        await Dao.ExecuteUpsertAsync([new TextKeyRow { Code = code, Note = "old" }]);
+        await Dao.ExecuteUpsertAsync([new TextKeyRow { Code = code, Note = "new" }]);
 
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_DeclarationOrderDifferingFromColumnOrder_MatchesColumnsByName() => base.Write_DeclarationOrderDifferingFromColumnOrder_MatchesColumnsByName();
-
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_FirstItemWithNullValues_SavesNull() => base.Write_FirstItemWithNullValues_SavesNull();
-
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_InATransactionThatCompletes_CommitsTheRows() => base.Write_InATransactionThatCompletes_CommitsTheRows();
-
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_InATransactionThatFails_RollsTheRowsBack() => base.Write_InATransactionThatFails_RollsTheRowsBack();
-
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_Numbers_RoundTrips() => base.Write_Numbers_RoundTrips();
-
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_SchemaInTheOptions_WritesInThatSchema() => base.Write_SchemaInTheOptions_WritesInThatSchema();
-
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_TableNameNeedingEscaping_WritesTheRows() => base.Write_TableNameNeedingEscaping_WritesTheRows();
-
-    // Bug #185
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_Text_RoundTrips() => base.Write_Text_RoundTrips();
+        (await ReadRowsAsync<TextKeyRow>("\"TextKeyRows\"")).Should().BeEquivalentTo([new TextKeyRow { Code = code, Note = "new" }]);
+    }
 }
 
 [Trait(TestTraits.Category, TestTraits.Categories.Integration)]
