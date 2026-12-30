@@ -44,6 +44,16 @@ public class IgnoreEscapeIntegrationTests(PostgreSQLDataFixture fixture) : IClas
     }
 
     [Fact]
+    public async Task ExecuteBulkCopyAsync_IgnoreEscapeWithAMismatchedTable_StoresTheValue()
+    {
+        await ExecuteScalarAsync("DELETE FROM lower_real_rows");
+
+        await Dao.ExecuteBulkCopyAsync([new MixedCaseRow { Id = 7 }], "Lower_Real_Rows");
+
+        (await ExecuteScalarAsync("SELECT id::text FROM lower_real_rows")).Should().Be("7");
+    }
+
+    [Fact]
     public async Task ExecuteUpsertAsync_IgnoreEscape_UpdatesTheRows()
     {
         await ExecuteScalarAsync("INSERT INTO lower_rows (id, caption) VALUES (1, 'old')");

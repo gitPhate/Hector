@@ -1,9 +1,12 @@
 using Hector.Data.DataReaders;
 using Hector.Data.Entities;
+using Hector.Data.Entities.Attributes;
 using Hector.Data.Queries;
 using Npgsql;
+using NpgsqlTypes;
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,12 +23,22 @@ public class PostgreSQLAsyncDao : BaseAsyncDao
     }
 
     /// <summary>
-    /// Inserts the items with a single binary <c>COPY ... FROM STDIN</c>, so <paramref name="batchSize"/> is ignored.
+    /// Inserts the items with a single binary <c>COPY ... FROM STDIN</c>, or with a single
+    /// <c>INSERT ... SELECT ... FROM UNNEST</c> when the column types do not allow it, so
+    /// <paramref name="batchSize"/> is ignored.
     /// </summary>
     /// <remarks>
-    /// The server does not convert the values of a binary <c>COPY</c>, so the type of every column must match the
-    /// <c>DbType</c> of its property. A different type is either rejected or silently stored as a wrong value, and a
-    /// <c>DateTime</c> written to a <c>timestamptz</c> column is stored as UTC, ignoring the session time zone.
+    /// <para>
+    /// The server does not convert the values of a binary <c>COPY</c>, so it is used only when every column has the type
+    /// of the <c>DbType</c> of its property. <c>String</c> and <c>Clob</c> also accept <c>varchar</c>, <c>text</c>,
+    /// <c>bpchar</c>, <c>json</c>, <c>xml</c> and enums. Any other column, a domain included, makes the whole call use
+    /// <c>UNNEST</c>.
+    /// </para>
+    /// <para>
+    /// <c>UNNEST</c> sends every column as one array parameter: it takes much more client memory, and it fails on very
+    /// large volumes (about 1 GB in a single column). It cannot write an enum, <c>json</c> or <c>xml</c> column, so an
+    /// entity with one of these and a column that rules out <c>COPY</c> cannot be copied.
+    /// </para>
     /// </remarks>
     public override async Task<int> ExecuteBulkCopyAsync<T>(IEnumerable<T> items, string? tableName = null, int batchSize = 0, int timeoutInSeconds = 30, CancellationToken cancellationToken = default)
     {
@@ -37,31 +50,104 @@ public class PostgreSQLAsyncDao : BaseAsyncDao
 
         EntityDefinition<T> entityDefinition = new();
         EntityPropertyInfo[] columns = PostgreSQLInsertBuilder.GetOrderedColumns(entityDefinition);
-        string columnList = columns.Select(x => DaoHelper.EscapeValue(x.ColumnName)).StringJoin(", ");
-        string copyText = $"COPY {Schema}{DaoHelper.EscapeValue(tableName ?? entityDefinition.TableName)} ({columnList}) FROM STDIN (FORMAT BINARY)";
+        string targetTable = tableName ?? entityDefinition.TableName;
+        string qualifiedTable = $"{Schema}{DaoHelper.EscapeValue(targetTable)}";
+        string[] escapedColumns = columns.Select(x => DaoHelper.EscapeValue(x.ColumnName)).ToArray();
 
         using DbConnectionContext connectionContext = NewConnectionContext();
 
         try
         {
-            await connectionContext.OpenInTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            // The copy and the insert are one atomic statement each: a transaction would only add round trips
+            await connectionContext.OpenAsync(cancellationToken).ConfigureAwait(false);
 
-            ulong written = await CopyAsync((NpgsqlConnection)connectionContext.DbConnection, copyText, itemsArray, columns, timeoutInSeconds, cancellationToken).ConfigureAwait(false);
+            string?[] columnTypes = await ReadColumnTypesAsync(connectionContext, qualifiedTable, escapedColumns, timeoutInSeconds, cancellationToken).ConfigureAwait(false);
 
-            await connectionContext.CommitAsync().ConfigureAwait(false);
+            int written;
+            if (columns.Zip(columnTypes).All(x => IsCopyCompatible(x.First.DbType, x.Second)))
+            {
+                string copyText = $"COPY {qualifiedTable} ({escapedColumns.StringJoin(", ")}) FROM STDIN (FORMAT BINARY)";
+                ulong copied = await CopyAsync((NpgsqlConnection)connectionContext.DbConnection, copyText, itemsArray, columns, timeoutInSeconds, cancellationToken).ConfigureAwait(false);
+                written = checked((int)copied);
+            }
+            else
+            {
+                AsyncDaoCommand insert =
+                    new
+                    (
+                        PostgreSQLInsertBuilder.BuildInsertText(DaoHelper, Schema, targetTable, columns),
+                        PostgreSQLInsertBuilder.BuildParameters(entityDefinition, columns, itemsArray)
+                    );
 
-            return checked((int)written);
-        }
-        catch (Exception)
-        {
-            await connectionContext.RollbackAsync().ConfigureAwait(false);
-            throw;
+                using DbCommand command = connectionContext.NewDbCommand(connectionContext.DbConnection, insert, timeoutInSeconds);
+                written = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return written;
         }
         finally
         {
             await connectionContext.CloseAsync().ConfigureAwait(false);
         }
     }
+
+    // One entry per column, null when the column is not found: the copy then reports it. Reading the catalog, unlike
+    // selecting from the table, needs no permission on it and takes no lock on it
+    private static async Task<string?[]> ReadColumnTypesAsync(DbConnectionContext connectionContext, string qualifiedTable, string[] escapedColumns, int timeoutInSeconds, CancellationToken cancellationToken)
+    {
+        const string query =
+            """
+            SELECT
+                CASE
+                    WHEN t.typtype = 'e' THEN 'enum'
+                    WHEN t.typnamespace = 'pg_catalog'::regnamespace THEN t.typname::text
+                    WHEN t.oid IS NOT NULL THEN 'other'
+                END
+            FROM unnest(@columns) WITH ORDINALITY AS c(name, position)
+            LEFT JOIN pg_attribute a ON a.attrelid = to_regclass(@table) AND a.attname = (parse_ident(c.name)::name[])[1] AND NOT a.attisdropped
+            LEFT JOIN pg_type t ON t.oid = a.atttypid
+            ORDER BY c.position
+            """;
+
+        AsyncDaoCommand asyncDaoCommand =
+            new
+            (
+                query,
+                [
+                    new SqlParameter(new NpgsqlParameter<string[]>("columns", escapedColumns)),
+                    new SqlParameter(new NpgsqlParameter<string>("table", qualifiedTable))
+                ]
+            );
+
+        using DbCommand command = connectionContext.NewDbCommand(connectionContext.DbConnection, asyncDaoCommand, timeoutInSeconds);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+
+        string?[] columnTypes = new string?[escapedColumns.Length];
+        for (int i = 0; await reader.ReadAsync(cancellationToken).ConfigureAwait(false); ++i)
+        {
+            columnTypes[i] = reader.IsDBNull(0) ? null : reader.GetString(0);
+        }
+
+        return columnTypes;
+    }
+
+    // A binary value is read as the column type, whatever type it was sent as
+    private static bool IsCopyCompatible(PropertyDbType dbType, string? columnType) =>
+        columnType is null
+        || (PostgreSQLInsertBuilder.GetNpgsqlDbType(dbType) switch
+        {
+            NpgsqlDbType.Varchar or NpgsqlDbType.Text => columnType is "varchar" or "text" or "bpchar" or "json" or "xml" or "enum",
+            NpgsqlDbType.Bytea => columnType is "bytea",
+            NpgsqlDbType.Boolean => columnType is "bool",
+            NpgsqlDbType.Smallint => columnType is "int2",
+            NpgsqlDbType.Integer => columnType is "int4",
+            NpgsqlDbType.Bigint => columnType is "int8",
+            NpgsqlDbType.Real => columnType is "float4",
+            NpgsqlDbType.Double => columnType is "float8",
+            NpgsqlDbType.Numeric => columnType is "numeric",
+            NpgsqlDbType.Timestamp => columnType is "timestamp",
+            _ => false
+        });
 
     // Disposing the importer before CompleteAsync cancels the copy
     private static async Task<ulong> CopyAsync<T>(NpgsqlConnection connection, string copyText, T[] items, EntityPropertyInfo[] columns, int timeoutInSeconds, CancellationToken cancellationToken)

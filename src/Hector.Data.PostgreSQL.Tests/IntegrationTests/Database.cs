@@ -47,6 +47,15 @@ internal static class Schema
         CREATE SCHEMA custom;
         CREATE TABLE custom."SchemaRows" ("Id" integer PRIMARY KEY, "Name" varchar(50));
         CREATE TABLE lower_rows (id integer PRIMARY KEY, caption varchar(50));
+        CREATE TABLE "RealItems" ("Id" real, "Name" varchar(50));
+        CREATE TABLE "BigintItems" ("Id" bigint, "Name" varchar(50));
+        CREATE TABLE "JsonItems" ("Id" integer, "Name" json);
+        CREATE TYPE mood AS ENUM ('happy', 'sad');
+        CREATE TABLE "EnumItems" ("Id" integer, "Name" mood);
+        CREATE TABLE "DateMoments" ("Id" integer, "Moment" date);
+        CREATE TABLE "ZonedMoments" ("Id" integer, "Moment" timestamptz);
+        CREATE TABLE custom."RealItems" ("Id" real, "Name" varchar(50));
+        CREATE TABLE lower_real_rows (id real, caption varchar(50));
         """;
 
     public static async Task CreateAsync(string connectionString, CancellationToken cancellationToken)

@@ -36,6 +36,16 @@ public class CancellingItem : IBaseEntity
     }
 }
 
+[EntityInfo(TableName = "DateMoments")]
+public class MomentItem : IBaseEntity
+{
+    [EntityPropertyInfo(ColumnName = "Id", DbType = PropertyDbType.Integer, ColumnOrder = 10)]
+    public int Id { get; set; }
+
+    [EntityPropertyInfo(ColumnName = "Moment", DbType = PropertyDbType.DateTime, ColumnOrder = 20)]
+    public DateTime Moment { get; set; }
+}
+
 [Trait(TestTraits.Category, TestTraits.Categories.Integration)]
 public class BulkCopyIntegrationTests(PostgreSQLDataFixture fixture) : IClassFixture<PostgreSQLDataFixture>, IAsyncLifetime
 {
@@ -54,6 +64,63 @@ public class BulkCopyIntegrationTests(PostgreSQLDataFixture fixture) : IClassFix
 
     private async Task<long> CountItemsAsync() => (long)(await ExecuteScalarAsync("SELECT COUNT(*) FROM \"Items\""))!;
 
+    [Theory]
+    [InlineData("RealItems")]
+    [InlineData("BigintItems")]
+    public async Task ExecuteBulkCopyAsync_ColumnOfAnotherNumericType_StoresTheValue(string tableName)
+    {
+        await ExecuteScalarAsync($"DELETE FROM \"{tableName}\"");
+
+        int written = await Dao.ExecuteBulkCopyAsync([new Item { Id = 7 }], tableName);
+
+        written.Should().Be(1);
+        (await ExecuteScalarAsync($"SELECT \"Id\"::text FROM \"{tableName}\"")).Should().Be("7");
+    }
+
+    // UNNEST cannot write these columns, so they show that COPY is still used
+    [Theory]
+    [InlineData("JsonItems", "{\"a\":1}")]
+    [InlineData("EnumItems", "happy")]
+    public async Task ExecuteBulkCopyAsync_StringIntoATextLikeColumn_StoresTheValue(string tableName, string value)
+    {
+        await ExecuteScalarAsync($"DELETE FROM \"{tableName}\"");
+
+        await Dao.ExecuteBulkCopyAsync([new Item { Id = 1, Name = value }], tableName);
+
+        (await ExecuteScalarAsync($"SELECT \"Name\"::text FROM \"{tableName}\"")).Should().Be(value);
+    }
+
+    [Fact]
+    public async Task ExecuteBulkCopyAsync_DateTimeIntoADateColumn_StoresTheDate()
+    {
+        await ExecuteScalarAsync("DELETE FROM \"DateMoments\"");
+
+        await Dao.ExecuteBulkCopyAsync([new MomentItem { Id = 1, Moment = new DateTime(2024, 6, 1, 12, 0, 0) }], "DateMoments");
+
+        (await ExecuteScalarAsync("SELECT \"Moment\"::text FROM \"DateMoments\"")).Should().Be("2024-06-01");
+    }
+
+    [Fact]
+    public async Task ExecuteBulkCopyAsync_DateTimeIntoATimestamptzColumn_UsesTheSessionTimeZone()
+    {
+        await ExecuteScalarAsync("DELETE FROM \"ZonedMoments\"");
+        IAsyncDao dao = fixture.NewDao(string.Empty, connectionString: $"{fixture.Context.ConnectionString};Timezone=Europe/Rome");
+
+        await dao.ExecuteBulkCopyAsync([new MomentItem { Id = 1, Moment = new DateTime(2024, 6, 1, 12, 0, 0) }], "ZonedMoments");
+
+        (await ExecuteScalarAsync("SELECT \"Moment\" = TIMESTAMPTZ '2024-06-01 12:00+02' FROM \"ZonedMoments\"")).Should().Be(true);
+    }
+
+    [Fact]
+    public async Task ExecuteBulkCopyAsync_MismatchedTableInACustomSchema_StoresTheValue()
+    {
+        await ExecuteScalarAsync("DELETE FROM custom.\"RealItems\"");
+
+        await fixture.NewDao(fixture.CustomSchemaName).ExecuteBulkCopyAsync([new Item { Id = 7 }], "RealItems");
+
+        (await ExecuteScalarAsync("SELECT \"Id\"::text FROM custom.\"RealItems\"")).Should().Be("7");
+    }
+
     [Fact]
     public async Task ExecuteBulkCopyAsync_TableLockedByAnotherSession_FailsWithinTheTimeout()
     {
@@ -66,8 +133,7 @@ public class BulkCopyIntegrationTests(PostgreSQLDataFixture fixture) : IClassFix
             Stopwatch watch = Stopwatch.StartNew();
             Func<Task> action = () => Dao.ExecuteBulkCopyAsync([new Item { Id = 1 }], timeoutInSeconds: 1);
 
-            // The type of the exception is left open: a failed rollback hides the timeout (bug #157)
-            await action.Should().ThrowAsync<Exception>();
+            await action.Should().ThrowAsync<NpgsqlException>().WithInnerException<NpgsqlException, TimeoutException>();
             watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
         }
 
