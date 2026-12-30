@@ -25,12 +25,13 @@ public class EntityDbDataReader<T> : EnumerableDbDataReader<T>
         _ordinalDict =
             _propertyInfoList
                 .Select((x, i) => (Index: i, Name: x.ColumnName))
-                .Union
-                (
-                    _propertyInfoList
-                        .Select((x, i) => (Index: i, Name: x.PropertyName))
-                )
                 .ToDictionary(x => x.Name, x => x.Index);
+
+        // A column name wins over an equal property name
+        for (int i = 0; i < _propertyInfoList.Length; i++)
+        {
+            _ordinalDict.TryAdd(_propertyInfoList[i].PropertyName, i);
+        }
     }
 
     private static EntityPropertyInfo[] GetEntityPropertyInfoList(Type type) =>

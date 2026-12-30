@@ -72,9 +72,7 @@ public class EntityDbDataReaderTests : BaseDbDataReaderTests
         reader["article_code"].Should().Be("A1");
     }
 
-    // Bug #160
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void GetOrdinal_ColumnNameEqualToAnotherPropertyName_ReturnsTheColumn()
     {
         using EntityDbDataReader<CrossedNames> reader = new([], _ => (null, null));
