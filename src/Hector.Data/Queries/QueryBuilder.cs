@@ -26,7 +26,7 @@ public class SqlParameter
         RawParameter = parameter;
         Type = typeof(DbParameter);
         Name = parameter.ParameterName;
-        Value = parameter.Value;
+        Value = parameter.Value ?? throw new InvalidOperationException("A value must be provided to the DbParameter");
     }
 }
 
