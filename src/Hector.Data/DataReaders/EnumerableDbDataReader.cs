@@ -153,10 +153,7 @@ public class EnumerableDbDataReader<T> : DbDataReader
 
     public override bool IsDBNull(int ordinal) => GetValue(ordinal) is DBNull;
 
-    public override bool NextResult()
-    {
-        throw new NotImplementedException();
-    }
+    public override bool NextResult() => false;
 
     public override void Close() => _isClosed = true;
 

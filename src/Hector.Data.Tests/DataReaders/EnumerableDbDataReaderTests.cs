@@ -149,9 +149,7 @@ public abstract class BaseDbDataReaderTests
         reader.GetChars(1, 0, new char[1], 0, 1).Should().Be(0);
     }
 
-    // Bug #151
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void NextResult_SingleResult_ReturnsFalse()
     {
         using EnumerableDbDataReader<ReaderItem> reader = NewReader(new ReaderItem());
