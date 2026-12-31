@@ -30,16 +30,23 @@ public class TableTypeHelper(IAsyncDao asyncDao)
 
         StringBuilder builder = new($"create type {tableTypeName} as table ({Environment.NewLine}");
 
-        for (int i = 0; i < entityDefinition.PropertyInfoList.Length; ++i)
+        // A table-valued parameter is bound by position: the columns must follow the order of the upsert
+        EntityPropertyInfo[] propertyInfoList =
+            entityDefinition
+                .PropertyInfoList
+                .OrderBy(x => x.ColumnOrder)
+                .ToArray();
+
+        for (int i = 0; i < propertyInfoList.Length; ++i)
         {
-            EntityPropertyInfo propertyInfo = entityDefinition.PropertyInfoList[i];
+            EntityPropertyInfo propertyInfo = propertyInfoList[i];
 
             string sqlType = _dao.DaoHelper.MapDbTypeToSqlType(propertyInfo);
             string sqlName = _dao.DaoHelper.EscapeValue(propertyInfo.ColumnName);
             string sqlNullable = propertyInfo.IsNullable ? "null" : "not null";
 
             builder.Append($"{sqlName} {sqlType} {sqlNullable}");
-            if (i != entityDefinition.PropertyInfoList.Length - 1)
+            if (i != propertyInfoList.Length - 1)
             {
                 builder.Append($",{Environment.NewLine}");
             }

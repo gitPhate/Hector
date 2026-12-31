@@ -168,9 +168,7 @@ public class TableTypeHelperIntegrationTests(SqlServerDataFixture fixture) : ICl
         (await QueryAsync("SELECT [Id], [Name] FROM dbo.[Plain]")).Should().BeEquivalentTo(new string[][] { ["1", "one"] }, options => options.WithStrictOrdering());
     }
 
-    // Bug #162
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public async Task ExecuteUpsertAsync_TypeOfAnUnorderedEntityCreatedByTheHelper_WritesTheRightColumns()
     {
         await ExecuteSqlAsync("CREATE TABLE dbo.[Unordered] ([Id] int NOT NULL PRIMARY KEY, [Name] nvarchar(20) NULL)");

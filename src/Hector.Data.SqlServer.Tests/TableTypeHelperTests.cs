@@ -31,9 +31,7 @@ public class TableTypeHelperTests
     public void CreateTableTypeSqlDefinition_GenericOverload_ReturnsTheDefinition() =>
         _helper.CreateTableTypeSqlDefinition<PlainRow>().Should().Contain("[T_Plain]");
 
-    // Bug #162
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void CreateTableTypeSqlDefinition_DeclarationOrderDifferingFromColumnOrder_FollowsColumnOrder() =>
         Lines(Definition<UnorderedRow>())[1..]
             .Should()
