@@ -24,6 +24,9 @@ public class EnumerableDbDataReader<T> : DbDataReader
     protected bool _isClosed = false;
     protected object? _currentObject;
 
+    private bool? _hasRows;
+    private bool _isFirstItemPending;
+
     public EnumerableDbDataReader(IEnumerable<T> values)
         : this(typeof(T), values)
     {
@@ -42,7 +45,10 @@ public class EnumerableDbDataReader<T> : DbDataReader
 
     public override bool Read()
     {
-        bool returnValue = _enumerator.MoveNext();
+        // HasRows may already have moved onto the first item
+        bool returnValue = _isFirstItemPending ? _hasRows == true : _enumerator.MoveNext();
+        _isFirstItemPending = false;
+        _hasRows ??= returnValue;
         _currentObject = returnValue ? _enumerator.Current : _type.IsValueType ? Activator.CreateInstance(_type) : null;
         return returnValue;
     }
@@ -61,7 +67,19 @@ public class EnumerableDbDataReader<T> : DbDataReader
 
     public override int RecordsAffected => -1;
 
-    public override bool HasRows => throw new NotImplementedException();
+    public override bool HasRows
+    {
+        get
+        {
+            if (_hasRows is null)
+            {
+                _hasRows = _enumerator.MoveNext();
+                _isFirstItemPending = true;
+            }
+
+            return _hasRows.Value;
+        }
+    }
 
     public override bool GetBoolean(int i) => (bool)GetValue(i);
 

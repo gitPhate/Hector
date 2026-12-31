@@ -2,7 +2,6 @@ using FluentAssertions;
 using Hector.Data.DataReaders;
 using Hector.Data.Entities;
 using Hector.Data.Entities.Attributes;
-using Hector.Testing;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -157,9 +156,7 @@ public abstract class BaseDbDataReaderTests
         reader.NextResult().Should().BeFalse();
     }
 
-    // Bug #152
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void HasRows_WithItems_ReturnsTrueWithoutConsumingThem()
     {
         using EnumerableDbDataReader<ReaderItem> reader = NewReader(new ReaderItem { Id = 1 });
@@ -169,14 +166,25 @@ public abstract class BaseDbDataReaderTests
         reader.GetInt32(0).Should().Be(1);
     }
 
-    // Bug #152
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void HasRows_EmptySource_ReturnsFalse()
     {
         using EnumerableDbDataReader<ReaderItem> reader = NewReader();
 
         reader.HasRows.Should().BeFalse();
+        reader.Read().Should().BeFalse();
+    }
+
+    [Fact]
+    public void HasRows_AfterReadingEveryRow_StaysTrue()
+    {
+        using EnumerableDbDataReader<ReaderItem> reader = NewReader(new ReaderItem { Id = 1 }, new ReaderItem { Id = 2 });
+
+        while (reader.Read())
+        {
+        }
+
+        reader.HasRows.Should().BeTrue();
     }
 }
 
