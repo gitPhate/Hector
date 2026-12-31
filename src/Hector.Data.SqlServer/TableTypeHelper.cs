@@ -3,7 +3,6 @@ using Hector.Data.Entities.Attributes;
 using Hector.Data.Queries;
 using System;
 using System.Collections.Generic;
-using System.Data;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -14,6 +13,8 @@ namespace Hector.Data.SqlServer;
 
 public class TableTypeHelper(IAsyncDao asyncDao)
 {
+    private const string StringSqlType = "nvarchar";
+
     private readonly IAsyncDao _dao = asyncDao;
 
     public string CreateTableTypeSqlDefinition<T>(string? tableName = null) where T : IBaseEntity =>
@@ -185,11 +186,8 @@ where t.is_table_type = 1";
                 ? e.TableTypeName.Remove(0, 2)
                 : e.TableTypeName;
 
-            Type type = MapSqlServerTypeToCSharpType(e.ColumnType);
-            DbType columnType = BaseAsyncDaoHelper.MapTypeToDbType(type);
-
             int maxLength = -2;
-            if (columnType == DbType.String)
+            if (e.ColumnType == StringSqlType)
             {
                 maxLength = e.MaxLength / 2;
             }
@@ -199,7 +197,7 @@ where t.is_table_type = 1";
                 DbItemType: mappingTableToTypeDict.GetValueOrDefault(tableName)!,
                 TableTypeName: tableName,
                 ColumnName: e.ColumnName,
-                ColumnType: columnType,
+                ColumnType: e.ColumnType,
                 MaxLength: maxLength,
                 IsNullable: e.IsNullable
             );
@@ -220,10 +218,15 @@ where t.is_table_type = 1";
 
             foreach (EntityPropertyInfo dbItemProperty in entityDefinition.PropertyInfoList)
             {
-                DbType columnType = BaseAsyncDaoHelper.MapTypeToDbType(dbItemProperty.Type);
+                // The SQL type the column is created with, without its size: the name sys.types has for it
+                string columnType =
+                    _dao.DaoHelper
+                        .MapDbTypeToSqlType(dbItemProperty)
+                        .Split('(')[0]
+                        .ToLowerInvariant();
 
                 int maxLength = -2;
-                if (columnType == DbType.String)
+                if (columnType == StringSqlType)
                 {
                     maxLength = dbItemProperty.MaxLength == -1 ? 0 : dbItemProperty.MaxLength;
                 }
@@ -243,30 +246,9 @@ where t.is_table_type = 1";
         }
         return currentDbItemDetails.ToArray();
     }
-
-    private static Type MapSqlServerTypeToCSharpType(string sqlServerType) =>
-        sqlServerType switch
-        {
-            "bit" => typeof(bool),
-            "tinyint" => typeof(short),
-            "nvarchar(MAX)" => typeof(string),
-            "varchar(MAX)" => typeof(string),
-            "datetime" => typeof(DateTime),
-            "datetime2" => typeof(DateTime),
-            "decimal" => typeof(decimal),
-            "float" => typeof(double),
-            "real" => typeof(float),
-            "int" => typeof(int),
-            "bigint" => typeof(long),
-            "smallint" => typeof(short),
-            "nvarchar" => typeof(string),
-            "varchar" => typeof(string),
-            "numeric" => typeof(double),
-            _ => throw new NotSupportedException(),
-        };
 }
 
-record TableTypeDetailModel(Type DbItemType, string TableTypeName, string ColumnName, DbType? ColumnType, int MaxLength, bool IsNullable);
+record TableTypeDetailModel(Type DbItemType, string TableTypeName, string ColumnName, string ColumnType, int MaxLength, bool IsNullable);
 
 #nullable disable
 
