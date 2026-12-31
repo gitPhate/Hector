@@ -10,12 +10,7 @@ public class TableTypeHelperTests
     // No statement runs: the definition needs only the helper of the DAO
     private readonly TableTypeHelper _helper = new(AsyncDaoFactory.CreateAsyncDao(SqlServerAsyncDao.ProviderName, "unused", "dbo"));
 
-    // The static type picks the non generic overload: the generic ones recurse
-    private string Definition<T>() where T : IBaseEntity
-    {
-        EntityDefinition definition = new(typeof(T));
-        return _helper.CreateTableTypeSqlDefinition(definition);
-    }
+    private string Definition<T>() where T : IBaseEntity => _helper.CreateTableTypeSqlDefinition<T>();
 
     private static string[] Lines(string definition) =>
         definition.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
@@ -26,10 +21,13 @@ public class TableTypeHelperTests
             .Should()
             .Equal("[Id] INT not null,", "[Name] NVARCHAR(20) null", ")");
 
-    // Bug #178
-    [Fact(Skip = "Stack overflow, it would kill the test process: https://github.com/gitPhate/Hector/issues/178")]
+    [Fact]
     public void CreateTableTypeSqlDefinition_GenericOverload_ReturnsTheDefinition() =>
         _helper.CreateTableTypeSqlDefinition<PlainRow>().Should().Contain("[T_Plain]");
+
+    [Fact]
+    public void CreateTableTypeSqlDefinition_GenericEntityDefinition_ReturnsTheDefinition() =>
+        _helper.CreateTableTypeSqlDefinition(new EntityDefinition<PlainRow>()).Should().Contain("[T_Plain]");
 
     [Fact]
     public void CreateTableTypeSqlDefinition_DeclarationOrderDifferingFromColumnOrder_FollowsColumnOrder() =>

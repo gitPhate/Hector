@@ -20,7 +20,7 @@ public class TableTypeHelper(IAsyncDao asyncDao)
 
     public string CreateTableTypeSqlDefinition<T>(EntityDefinition<T> entityDefinition, string? tableName = null)
         where T : IBaseEntity =>
-        CreateTableTypeSqlDefinition(entityDefinition, tableName);
+        CreateTableTypeSqlDefinition((EntityDefinition)entityDefinition, tableName);
 
     public string CreateTableTypeSqlDefinition(EntityDefinition entityDefinition, string? tableName = null)
     {
