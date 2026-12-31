@@ -2,7 +2,6 @@ using FluentAssertions;
 using Hector.Data.DataReaders;
 using Hector.Data.Entities;
 using Hector.Data.Entities.Attributes;
-using Hector.Testing;
 using System;
 using System.Data;
 using System.Linq;
@@ -61,9 +60,7 @@ public class EntityDbDataReaderTests : BaseDbDataReaderTests
         reader["Code"].Should().Be("A1");
     }
 
-    // Bug #159
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void Indexer_ColumnName_ReturnsTheValue()
     {
         using EntityDbDataReader<Article> reader = NewArticleReader(new Article { Code = "A1" });
