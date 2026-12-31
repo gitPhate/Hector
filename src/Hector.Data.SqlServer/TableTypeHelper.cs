@@ -13,8 +13,6 @@ namespace Hector.Data.SqlServer;
 
 public class TableTypeHelper(IAsyncDao asyncDao)
 {
-    private const string StringSqlType = "nvarchar";
-
     private readonly IAsyncDao _dao = asyncDao;
 
     public string CreateTableTypeSqlDefinition<T>(string? tableName = null) where T : IBaseEntity =>
@@ -94,39 +92,57 @@ public class TableTypeHelper(IAsyncDao asyncDao)
             EntityHelper
                 .GetAllEntityTypesInAssemblyList(assemblies, predicate);
 
-        Dictionary<string, Type> mapTableToTypeDict =
-            entityTypes
-                .ToDictionary(x => EntityHelper.GetEntityTableName(x));
+        ILookup<string, string> existingColumns =
+            (await GetExistingTableTypesDetailsAsync().ConfigureAwait(false))
+                .OrderBy(x => x.ColumnId)
+                .ToLookup(x => x.TableTypeName, GetColumnDeclaration, StringComparer.OrdinalIgnoreCase);
 
-        TableTypeDetailModel[] currentDbItemDetailsModels =
-            GetTableTypeDetailModelsFromAssemblies(entityTypes);
+        List<Type> typesToCreate = [];
+        StringBuilder dropBuilder = new();
 
-        TableTypeDetailModel[] existingTableTypeDetailsModels =
-            await GetExistingTableTypesDetailsModels(mapTableToTypeDict).ConfigureAwait(false);
+        foreach (Type entityType in entityTypes)
+        {
+            EntityDefinition entityDefinition = new(entityType);
+            string tableTypeName = $"T_{entityDefinition.TableName}";
 
-        var differences =
-            currentDbItemDetailsModels
-                .Except(existingTableTypeDetailsModels);
+            if (existingColumns.Contains(tableTypeName))
+            {
+                if (existingColumns[tableTypeName].SequenceEqual(GetColumnDeclarations(entityDefinition), StringComparer.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
 
-        Type[] tableTypesDifferences =
-            differences
-                .Select(x => x.DbItemType)
-                .Distinct()
-                .ToArray();
+                dropBuilder.AppendLine($"drop type {_dao.Schema}{_dao.DaoHelper.EscapeValue(tableTypeName)};");
+            }
 
-        await CreateTableTypesForEntitiesAsync(tableTypesDifferences, timeoutInSeconds, cancellationToken).ConfigureAwait(false);
+            typesToCreate.Add(entityType);
+        }
 
-        //if (tableTypesDifferences.Length > 0)
-        //{
-        //    await _dao
-        //        .ExecuteTransactionAsync
-        //        (async tdao =>
-        //        {
-        //            await tdao.DropTableTypesForEntitiesAsync(tableTypesDifferences).ConfigureAwait(false);
-        //            await tdao.CreateSqlServerTypesFromLoadedAssembliesAsync(tableTypesDifferences).ConfigureAwait(false);
-        //        })
-        //        .ConfigureAwait(false);
-        //}
+        if (typesToCreate.Count == 0)
+        {
+            return;
+        }
+
+        // A changed type is dropped and created again: a failure must not leave it missing
+        await _dao
+            .ExecuteInTransactionAsync
+            (
+                async transactionalDao =>
+                {
+                    if (dropBuilder.Length > 0)
+                    {
+                        await transactionalDao
+                            .ExecuteNonQueryAsync(dropBuilder.ToString(), null, timeoutInSeconds, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
+                    await new TableTypeHelper(transactionalDao)
+                        .CreateTableTypesForEntitiesAsync(typesToCreate, timeoutInSeconds, cancellationToken)
+                        .ConfigureAwait(false);
+                },
+                cancellationToken: cancellationToken
+            )
+            .ConfigureAwait(false);
     }
 
     private async Task<TableTypeDetailDbItem[]> GetExistingTableTypesDetailsAsync()
@@ -136,7 +152,10 @@ select t.name as TableTypeName,
 c.name as ColumnName,
 st.name as ColumnType,
 c.max_length as MaxLength,
-c.is_nullable as IsNullable
+c.is_nullable as IsNullable,
+cast(c.column_id as int) as ColumnId,
+cast(c.[precision] as int) as NumericPrecision,
+cast(c.scale as int) as NumericScale
 from sys.table_types t
 inner join sys.columns c on t.type_table_object_id = c.object_id
 inner join sys.types st on c.system_type_id = st.system_type_id 
@@ -170,85 +189,32 @@ where t.is_table_type = 1";
         return tableTypes;
     }
 
-    private async Task<TableTypeDetailModel[]> GetExistingTableTypesDetailsModels(Dictionary<string, Type> mappingTableToTypeDict)
+    // The declarations of the columns, in order, as written by the definition of the type
+    private IEnumerable<string> GetColumnDeclarations(EntityDefinition entityDefinition) =>
+        entityDefinition
+            .PropertyInfoList
+            .OrderBy(x => x.ColumnOrder)
+            .Select(x => GetColumnDeclaration(x.ColumnName.Trim('[', ']'), _dao.DaoHelper.MapDbTypeToSqlType(x), x.IsNullable));
+
+    private static string GetColumnDeclaration(TableTypeDetailDbItem column)
     {
-        const string tableTypeInitialToken = "T_";
-
-        TableTypeDetailDbItem[] existingTableTypeDetails =
-            await GetExistingTableTypesDetailsAsync().ConfigureAwait(false);
-
-        List<TableTypeDetailModel> existingTableTypeDetailsModels = [];
-
-        foreach (TableTypeDetailDbItem e in existingTableTypeDetails)
-        {
-            string tableName =
-                e.TableTypeName.StartsWith(tableTypeInitialToken)
-                ? e.TableTypeName.Remove(0, 2)
-                : e.TableTypeName;
-
-            int maxLength = -2;
-            if (e.ColumnType == StringSqlType)
+        string sqlType =
+            column.ColumnType switch
             {
-                maxLength = e.MaxLength / 2;
-            }
+                // max_length is in bytes, two for each nvarchar character, and -1 stands for max
+                "nvarchar" or "varbinary" when column.MaxLength == -1 => $"{column.ColumnType}(max)",
+                "nvarchar" => $"{column.ColumnType}({column.MaxLength / 2})",
+                "varbinary" => $"{column.ColumnType}({column.MaxLength})",
+                "decimal" or "numeric" => $"{column.ColumnType}({column.NumericPrecision}, {column.NumericScale})",
+                _ => column.ColumnType
+            };
 
-            TableTypeDetailModel model = new
-            (
-                DbItemType: mappingTableToTypeDict.GetValueOrDefault(tableName)!,
-                TableTypeName: tableName,
-                ColumnName: e.ColumnName,
-                ColumnType: e.ColumnType,
-                MaxLength: maxLength,
-                IsNullable: e.IsNullable
-            );
-
-            existingTableTypeDetailsModels.Add(model);
-        }
-
-        return existingTableTypeDetailsModels.ToArray();
+        return GetColumnDeclaration(column.ColumnName, sqlType, column.IsNullable);
     }
 
-    private TableTypeDetailModel[] GetTableTypeDetailModelsFromAssemblies(IEnumerable<Type> currentDbItemTypes)
-    {
-        List<TableTypeDetailModel> currentDbItemDetails = [];
-
-        foreach (Type dbItemType in currentDbItemTypes)
-        {
-            EntityDefinition entityDefinition = new(dbItemType);
-
-            foreach (EntityPropertyInfo dbItemProperty in entityDefinition.PropertyInfoList)
-            {
-                // The SQL type the column is created with, without its size: the name sys.types has for it
-                string columnType =
-                    _dao.DaoHelper
-                        .MapDbTypeToSqlType(dbItemProperty)
-                        .Split('(')[0]
-                        .ToLowerInvariant();
-
-                int maxLength = -2;
-                if (columnType == StringSqlType)
-                {
-                    maxLength = dbItemProperty.MaxLength == -1 ? 0 : dbItemProperty.MaxLength;
-                }
-
-                TableTypeDetailModel model = new
-                (
-                    DbItemType: dbItemType,
-                    TableTypeName: entityDefinition.TableName,
-                    ColumnName: dbItemProperty.ColumnName,
-                    ColumnType: columnType,
-                    MaxLength: maxLength,
-                    IsNullable: dbItemProperty.IsNullable
-                );
-
-                currentDbItemDetails.Add(model);
-            }
-        }
-        return currentDbItemDetails.ToArray();
-    }
+    private static string GetColumnDeclaration(string name, string sqlType, bool isNullable) =>
+        $"{name} {sqlType} {(isNullable ? "null" : "not null")}";
 }
-
-record TableTypeDetailModel(Type DbItemType, string TableTypeName, string ColumnName, string ColumnType, int MaxLength, bool IsNullable);
 
 #nullable disable
 
@@ -269,4 +235,13 @@ class TableTypeDetailDbItem : IBaseEntity
 
     [EntityPropertyInfo(ColumnName = "IsNullable", DbType = PropertyDbType.Boolean, IsNullable = true, ColumnOrder = 50)]
     public bool IsNullable { get; set; }
+
+    [EntityPropertyInfo(ColumnName = "ColumnId", DbType = PropertyDbType.Integer, IsNullable = false, ColumnOrder = 60)]
+    public int ColumnId { get; set; }
+
+    [EntityPropertyInfo(ColumnName = "NumericPrecision", DbType = PropertyDbType.Integer, IsNullable = false, ColumnOrder = 70)]
+    public int NumericPrecision { get; set; }
+
+    [EntityPropertyInfo(ColumnName = "NumericScale", DbType = PropertyDbType.Integer, IsNullable = false, ColumnOrder = 80)]
+    public int NumericScale { get; set; }
 }

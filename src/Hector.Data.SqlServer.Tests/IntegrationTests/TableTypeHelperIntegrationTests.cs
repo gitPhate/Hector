@@ -79,12 +79,18 @@ public class TableTypeHelperIntegrationTests(SqlServerDataFixture fixture) : ICl
     {
         await CreateTypesAsync(fixture.Dao, type);
         string[][] created = await ReadTableTypesAsync();
+        string[][] createdIds = await ReadTableTypeIdsAsync();
 
         Func<Task> act = () => CreateTypesAsync(fixture.Dao, type);
 
         await act.Should().NotThrowAsync();
         (await ReadTableTypesAsync()).Should().BeEquivalentTo(created);
+        (await ReadTableTypeIdsAsync()).Should().BeEquivalentTo(createdIds);
     }
+
+    // A recreated type gets a new id, even when its columns are the same
+    private Task<string[][]> ReadTableTypeIdsAsync() =>
+        QueryAsync("SELECT name, type_table_object_id FROM sys.table_types");
 
     // Bug #170
     [Fact]
@@ -116,9 +122,43 @@ public class TableTypeHelperIntegrationTests(SqlServerDataFixture fixture) : ICl
     public Task CreateTableTypesForEntitiesAsync_RunTwiceWithNumericColumn_DoesNothingTheSecondTime() =>
         AssertSecondRunDoesNothingAsync(typeof(NumericColumnRow));
 
-    // Bug #172
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
+    public Task CreateTableTypesForEntitiesAsync_RunTwiceWithEveryColumnType_DoesNothingTheSecondTime() =>
+        AssertSecondRunDoesNothingAsync(typeof(AllTypesRow));
+
+    [Fact]
+    public async Task CreateTableTypesForEntitiesAsync_ColumnRemoved_RecreatesTheType()
+    {
+        await ExecuteSqlAsync("CREATE TYPE dbo.[T_Plain] AS TABLE ([Id] int NOT NULL, [Name] nvarchar(20) NULL, [Removed] int NULL)");
+
+        await CreateTypesAsync(fixture.Dao, typeof(PlainRow));
+
+        (await ReadTableTypesAsync()).Select(x => x[2]).Should().Equal("Id", "Name");
+    }
+
+    // The alias type takes the name of the type of ByteColumnRow, so that its creation fails after the drop
+    [Fact]
+    public async Task CreateTableTypesForEntitiesAsync_CreationFails_KeepsTheExistingTypes()
+    {
+        await ExecuteSqlAsync("CREATE TYPE dbo.[T_Plain] AS TABLE ([Id] int NOT NULL, [Name] nvarchar(10) NULL)");
+        await ExecuteSqlAsync("CREATE TYPE dbo.[T_Bytes] FROM int");
+
+        try
+        {
+            string[][] existing = await ReadTableTypesAsync();
+
+            Func<Task> act = () => CreateTypesAsync(fixture.Dao, typeof(PlainRow), typeof(ByteColumnRow));
+
+            await act.Should().ThrowAsync<SqlException>();
+            (await ReadTableTypesAsync()).Should().BeEquivalentTo(existing);
+        }
+        finally
+        {
+            await ExecuteSqlAsync("DROP TYPE dbo.[T_Bytes]");
+        }
+    }
+
+    [Fact]
     public async Task CreateTableTypesForEntitiesAsync_EntityChanged_RecreatesTheType()
     {
         await ExecuteSqlAsync("CREATE TYPE dbo.[T_Plain] AS TABLE ([Id] int NOT NULL, [Name] nvarchar(10) NULL)");
