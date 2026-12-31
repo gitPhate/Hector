@@ -109,7 +109,7 @@ public class TableTypeHelperIntegrationTests(SqlServerDataFixture fixture) : ICl
     public Task CreateTableTypesForEntitiesAsync_RunTwiceWithBinaryColumn_DoesNothingTheSecondTime() =>
         AssertSecondRunDoesNothingAsync(typeof(BinaryColumnRow));
 
-    // Bug #154, #171
+    // Bug #171
     [Fact]
     [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public Task CreateTableTypesForEntitiesAsync_RunTwiceWithByteColumn_DoesNothingTheSecondTime() =>

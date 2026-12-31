@@ -1,6 +1,5 @@
 using FluentAssertions;
 using Hector.Data.Tests.TestDoubles;
-using Hector.Testing;
 using System;
 using System.Data;
 
@@ -67,11 +66,9 @@ public class BaseAsyncDaoHelperTests
     public void MapTypeToDbType_SupportedType_ReturnsTheDbType(Type type, DbType expected) =>
         BaseAsyncDaoHelper.MapTypeToDbType(type).Should().Be(expected);
 
-    // Bug #154
     [Theory]
     [InlineData(typeof(byte))]
     [InlineData(typeof(byte?))]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void MapTypeToDbType_Byte_ReturnsByte(Type type) =>
         BaseAsyncDaoHelper.MapTypeToDbType(type).Should().Be(DbType.Byte);
 

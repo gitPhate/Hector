@@ -166,9 +166,7 @@ public abstract class QueryIntegrationTestsBase(DataDatabaseFixture fixture) : D
         (await CountAsync("\"Items\" WHERE \"Id\" = 3 AND \"Name\" IS NULL")).Should().Be(1);
     }
 
-    // Bug #154
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public virtual async Task ExecuteNonQueryAsync_ByteParameter_SavesIt()
     {
         await Dao.ExecuteNonQueryAsync

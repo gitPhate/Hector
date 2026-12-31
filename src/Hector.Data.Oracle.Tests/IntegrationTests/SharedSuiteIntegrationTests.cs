@@ -33,11 +33,6 @@ public class OracleBulkCopyIntegrationTests(OracleDataFixture fixture)
         (await CountAsync("\"Order Details\"")).Should().Be(1);
     }
 
-    // Bug #154
-    [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
-    public override Task Write_Numbers_RoundTrips() => base.Write_Numbers_RoundTrips();
-
     // Bug #180
     [Fact]
     [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
