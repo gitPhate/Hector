@@ -53,7 +53,7 @@ public class EnumerableDbDataReader<T> : DbDataReader
 
     public override object this[int ordinal] => GetValue(ordinal);
 
-    public override object this[string name] => _typeAccessor[_currentObject, _members[name].Name];
+    public override object this[string name] => GetValue(GetOrdinal(name));
 
     public override int Depth => throw new NotSupportedException();
 
@@ -125,7 +125,15 @@ public class EnumerableDbDataReader<T> : DbDataReader
 
     public override string GetName(int i) => _members.GetAt(i).Key;
 
-    public override int GetOrdinal(string name) => _members.IndexOf(name);
+    public override int GetOrdinal(string name)
+    {
+        int ordinal = _members.IndexOf(name);
+
+        return ordinal >= 0 ? ordinal : throw UnknownName(name);
+    }
+
+    protected static IndexOutOfRangeException UnknownName(string name) =>
+        new($"No field or property named '{name}' found");
 
     public override string GetString(int ordinal) => (string)GetValue(ordinal);
 

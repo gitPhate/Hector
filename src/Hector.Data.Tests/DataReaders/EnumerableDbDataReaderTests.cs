@@ -101,14 +101,23 @@ public abstract class BaseDbDataReaderTests
         buffer.Should().Equal('-', 'c', 'd', '-');
     }
 
-    // Bug #149
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void GetOrdinal_UnknownName_ThrowsIndexOutOfRangeException()
     {
         using EnumerableDbDataReader<ReaderItem> reader = NewReader();
 
         Action act = () => reader.GetOrdinal("Unknown");
+
+        act.Should().Throw<IndexOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Indexer_UnknownName_ThrowsIndexOutOfRangeException()
+    {
+        using EnumerableDbDataReader<ReaderItem> reader = NewReader(new ReaderItem());
+        reader.Read();
+
+        Func<object> act = () => reader["Unknown"];
 
         act.Should().Throw<IndexOutOfRangeException>();
     }

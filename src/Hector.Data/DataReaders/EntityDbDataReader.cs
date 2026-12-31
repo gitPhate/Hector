@@ -43,17 +43,8 @@ public class EntityDbDataReader<T> : EnumerableDbDataReader<T>
     protected override OrderedDictionary<string, PropertyInfo> GetMembers() =>
         new(GetEntityPropertyInfoList(_type).Select(x => KeyValuePair.Create(x.PropertyName, x.PropertyInfo)));
 
-    public override object this[string name] => GetValue(GetOrdinal(name));
-
-    public override int GetOrdinal(string name)
-    {
-        if (_ordinalDict.TryGetValue(name, out int i))
-        {
-            return i;
-        }
-
-        throw new ArgumentOutOfRangeException($"No field or property named '{name}' found");
-    }
+    public override int GetOrdinal(string name) =>
+        _ordinalDict.TryGetValue(name, out int i) ? i : throw UnknownName(name);
 
     public override DataTable GetSchemaTable()
     {
