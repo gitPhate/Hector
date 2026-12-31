@@ -91,6 +91,14 @@ public class BulkCopyIntegrationTests(PostgreSQLDataFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task ExecuteBulkCopyAsync_NullProperty_StoresNull()
+    {
+        await Dao.ExecuteBulkCopyAsync([new Item { Id = 1 }]);
+
+        (await ExecuteScalarAsync("SELECT \"Name\" IS NULL FROM \"Items\"")).Should().Be(true);
+    }
+
+    [Fact]
     public async Task ExecuteBulkCopyAsync_DateTimeIntoADateColumn_StoresTheDate()
     {
         await ExecuteScalarAsync("DELETE FROM \"DateMoments\"");

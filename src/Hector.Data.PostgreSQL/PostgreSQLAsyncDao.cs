@@ -164,8 +164,8 @@ public class PostgreSQLAsyncDao : BaseAsyncDao
 
             for (int i = 0; i < columns.Length; ++i)
             {
-                object? value = reader.GetValue(ordinals[i]);
-                if (value is null)
+                object value = reader.GetValue(ordinals[i]);
+                if (value is DBNull)
                 {
                     await importer.WriteNullAsync(cancellationToken).ConfigureAwait(false);
                 }

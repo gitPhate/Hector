@@ -47,7 +47,7 @@ public class EnumerableDbDataReader<T> : DbDataReader
         return returnValue;
     }
 
-    public override object GetValue(int ordinal) => _typeAccessor[_currentObject, _members.GetAt(ordinal).Key];
+    public override object GetValue(int ordinal) => _typeAccessor[_currentObject, _members.GetAt(ordinal).Key] ?? DBNull.Value;
 
     public override int FieldCount => _members.Count;
 
@@ -89,12 +89,12 @@ public class EnumerableDbDataReader<T> : DbDataReader
 
     public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length)
     {
-        string value = GetString(ordinal);
-        if (value is null)
+        if (IsDBNull(ordinal))
         {
             return 0L;
         }
 
+        string value = GetString(ordinal);
         string subStr = value.SafeSubstring((int)dataOffset, Math.Min(length, value.Length));
 
         Array.Copy(subStr.ToCharArray(), 0, buffer ?? [], bufferOffset, subStr.Length);
@@ -151,7 +151,7 @@ public class EnumerableDbDataReader<T> : DbDataReader
         return i;
     }
 
-    public override bool IsDBNull(int ordinal) => GetValue(ordinal) is null;
+    public override bool IsDBNull(int ordinal) => GetValue(ordinal) is DBNull;
 
     public override bool NextResult()
     {

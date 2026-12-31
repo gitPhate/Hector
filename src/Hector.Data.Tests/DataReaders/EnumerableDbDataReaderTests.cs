@@ -122,9 +122,7 @@ public abstract class BaseDbDataReaderTests
         act.Should().Throw<IndexOutOfRangeException>();
     }
 
-    // Bug #150
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void GetValue_NullProperty_ReturnsDBNull()
     {
         using EnumerableDbDataReader<ReaderItem> reader = NewReader(new ReaderItem());
@@ -140,6 +138,15 @@ public abstract class BaseDbDataReaderTests
         reader.Read();
 
         reader.IsDBNull(1).Should().BeTrue();
+    }
+
+    [Fact]
+    public void GetChars_NullProperty_ReturnsZero()
+    {
+        using EnumerableDbDataReader<ReaderItem> reader = NewReader(new ReaderItem());
+        reader.Read();
+
+        reader.GetChars(1, 0, new char[1], 0, 1).Should().Be(0);
     }
 
     // Bug #151
