@@ -92,12 +92,24 @@ public class TableTypeHelperIntegrationTests(SqlServerDataFixture fixture) : ICl
     private Task<string[][]> ReadTableTypeIdsAsync() =>
         QueryAsync("SELECT name, type_table_object_id FROM sys.table_types");
 
-    // Bug #170
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public async Task CreateTableTypesForEntitiesAsync_PlainDao_CreatesTheTypes()
     {
         await CreateFromAssemblyAsync(fixture.Dao, typeof(PlainRow));
+
+        (await ReadTableTypesAsync()).Should().BeEquivalentTo
+        (
+            new string[][] { ["dbo", "T_Plain", "Id", "int", "4"], ["dbo", "T_Plain", "Name", "nvarchar", "40"] },
+            options => options.WithStrictOrdering()
+        );
+    }
+
+    [Fact]
+    public async Task CreateTableTypesForEntitiesAsync_TypeListWithAChangedEntity_RecreatesTheType()
+    {
+        await ExecuteSqlAsync("CREATE TYPE dbo.[T_Plain] AS TABLE ([Id] int NOT NULL, [Name] nvarchar(10) NULL)");
+
+        await new TableTypeHelper(fixture.Dao).CreateTableTypesForEntitiesAsync([typeof(PlainRow)]);
 
         (await ReadTableTypesAsync()).Should().BeEquivalentTo
         (

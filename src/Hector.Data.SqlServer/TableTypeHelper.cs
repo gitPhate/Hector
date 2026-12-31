@@ -22,10 +22,13 @@ public class TableTypeHelper(IAsyncDao asyncDao)
         where T : IBaseEntity =>
         CreateTableTypeSqlDefinition((EntityDefinition)entityDefinition, tableName);
 
-    public string CreateTableTypeSqlDefinition(EntityDefinition entityDefinition, string? tableName = null)
+    public string CreateTableTypeSqlDefinition(EntityDefinition entityDefinition, string? tableName = null) =>
+        BuildTableTypeSqlDefinition(_dao, entityDefinition, tableName);
+
+    private static string BuildTableTypeSqlDefinition(IAsyncDao dao, EntityDefinition entityDefinition, string? tableName = null)
     {
         tableName ??= entityDefinition.TableName;
-        string tableTypeName = $"{_dao.Schema}{_dao.DaoHelper.EscapeValue($"T_{tableName}")}";
+        string tableTypeName = $"{dao.Schema}{dao.DaoHelper.EscapeValue($"T_{tableName}")}";
 
         StringBuilder builder = new($"create type {tableTypeName} as table ({Environment.NewLine}");
 
@@ -40,8 +43,8 @@ public class TableTypeHelper(IAsyncDao asyncDao)
         {
             EntityPropertyInfo propertyInfo = propertyInfoList[i];
 
-            string sqlType = _dao.DaoHelper.MapDbTypeToSqlType(propertyInfo);
-            string sqlName = _dao.DaoHelper.EscapeValue(propertyInfo.ColumnName);
+            string sqlType = dao.DaoHelper.MapDbTypeToSqlType(propertyInfo);
+            string sqlName = dao.DaoHelper.EscapeValue(propertyInfo.ColumnName);
             string sqlNullable = propertyInfo.IsNullable ? "null" : "not null";
 
             builder.Append($"{sqlName} {sqlType} {sqlNullable}");
@@ -56,26 +59,26 @@ public class TableTypeHelper(IAsyncDao asyncDao)
         return builder.ToString();
     }
 
+    /// <summary>Creates the table types of the entities, dropping and creating again the ones that changed.</summary>
     public async Task CreateTableTypesForEntitiesAsync(IEnumerable<Type> entityTypes, int timeoutInSeconds = 30, CancellationToken cancellationToken = default)
     {
-        StringBuilder commandBuilder = new();
+        EntityDefinition[] entityDefinitions =
+            entityTypes
+                .Select(x => new EntityDefinition(x))
+                .ToArray();
 
-        foreach (Type entityType in entityTypes)
-        {
-            EntityDefinition entityDefinition = new(entityType);
-            string createScript = CreateTableTypeSqlDefinition(entityDefinition);
-            commandBuilder.Append(createScript);
-            commandBuilder.AppendLine(";");
-        }
-
-        if (commandBuilder.Length == 0)
+        if (entityDefinitions.Length == 0)
         {
             return;
         }
 
-        //TODO: do in transaction in order to rollback all in case of errors
+        // A changed type is dropped and created again: a failure must not leave it missing
         await _dao
-            .ExecuteNonQueryAsync(commandBuilder.ToString(), null, timeoutInSeconds, cancellationToken)
+            .ExecuteInTransactionAsync
+            (
+                x => CreateOrRecreateTableTypesAsync(x, entityDefinitions, timeoutInSeconds, cancellationToken),
+                cancellationToken: cancellationToken
+            )
             .ConfigureAwait(false);
     }
 
@@ -92,60 +95,47 @@ public class TableTypeHelper(IAsyncDao asyncDao)
             EntityHelper
                 .GetAllEntityTypesInAssemblyList(assemblies, predicate);
 
+        await CreateTableTypesForEntitiesAsync(entityTypes, timeoutInSeconds, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task CreateOrRecreateTableTypesAsync(IAsyncDao dao, EntityDefinition[] entityDefinitions, int timeoutInSeconds, CancellationToken cancellationToken)
+    {
         ILookup<string, string> existingColumns =
-            (await GetExistingTableTypesDetailsAsync().ConfigureAwait(false))
+            (await GetExistingTableTypesDetailsAsync(dao).ConfigureAwait(false))
                 .OrderBy(x => x.ColumnId)
                 .ToLookup(x => x.TableTypeName, GetColumnDeclaration, StringComparer.OrdinalIgnoreCase);
 
-        List<Type> typesToCreate = [];
-        StringBuilder dropBuilder = new();
+        StringBuilder commandBuilder = new();
 
-        foreach (Type entityType in entityTypes)
+        foreach (EntityDefinition entityDefinition in entityDefinitions)
         {
-            EntityDefinition entityDefinition = new(entityType);
             string tableTypeName = $"T_{entityDefinition.TableName}";
 
             if (existingColumns.Contains(tableTypeName))
             {
-                if (existingColumns[tableTypeName].SequenceEqual(GetColumnDeclarations(entityDefinition), StringComparer.OrdinalIgnoreCase))
+                if (existingColumns[tableTypeName].SequenceEqual(GetColumnDeclarations(dao.DaoHelper, entityDefinition), StringComparer.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
-                dropBuilder.AppendLine($"drop type {_dao.Schema}{_dao.DaoHelper.EscapeValue(tableTypeName)};");
+                commandBuilder.AppendLine($"drop type {dao.Schema}{dao.DaoHelper.EscapeValue(tableTypeName)};");
             }
 
-            typesToCreate.Add(entityType);
+            commandBuilder.Append(BuildTableTypeSqlDefinition(dao, entityDefinition));
+            commandBuilder.AppendLine(";");
         }
 
-        if (typesToCreate.Count == 0)
+        if (commandBuilder.Length == 0)
         {
             return;
         }
 
-        // A changed type is dropped and created again: a failure must not leave it missing
-        await _dao
-            .ExecuteInTransactionAsync
-            (
-                async transactionalDao =>
-                {
-                    if (dropBuilder.Length > 0)
-                    {
-                        await transactionalDao
-                            .ExecuteNonQueryAsync(dropBuilder.ToString(), null, timeoutInSeconds, cancellationToken)
-                            .ConfigureAwait(false);
-                    }
-
-                    await new TableTypeHelper(transactionalDao)
-                        .CreateTableTypesForEntitiesAsync(typesToCreate, timeoutInSeconds, cancellationToken)
-                        .ConfigureAwait(false);
-                },
-                cancellationToken: cancellationToken
-            )
+        await dao
+            .ExecuteNonQueryAsync(commandBuilder.ToString(), null, timeoutInSeconds, cancellationToken)
             .ConfigureAwait(false);
     }
 
-    private async Task<TableTypeDetailDbItem[]> GetExistingTableTypesDetailsAsync()
+    private static async Task<TableTypeDetailDbItem[]> GetExistingTableTypesDetailsAsync(IAsyncDao dao)
     {
         const string query = @"
 select t.name as TableTypeName,
@@ -163,11 +153,11 @@ and c.user_type_id = st.user_type_id
 where t.is_table_type = 1";
 
         // The dao schema ends with the dot; without one, the types are created in the default schema of the user
-        string schema = _dao.Schema.TrimEnd('.');
-        string schemaParameterName = _dao.DaoHelper.BuildParameterName("Schema");
+        string schema = dao.Schema.TrimEnd('.');
+        string schemaParameterName = dao.DaoHelper.BuildParameterName("Schema");
 
         IQueryBuilder builder =
-            _dao
+            dao
                 .NewQueryBuilder(query);
 
         if (schema.Length == 0)
@@ -182,7 +172,7 @@ where t.is_table_type = 1";
         }
 
         TableTypeDetailDbItem[] tableTypes =
-            await _dao
+            await dao
                 .ExecuteSelectQueryAsync<TableTypeDetailDbItem>(builder)
                 .ConfigureAwait(false);
 
@@ -190,11 +180,11 @@ where t.is_table_type = 1";
     }
 
     // The declarations of the columns, in order, as written by the definition of the type
-    private IEnumerable<string> GetColumnDeclarations(EntityDefinition entityDefinition) =>
+    private static IEnumerable<string> GetColumnDeclarations(IAsyncDaoHelper daoHelper, EntityDefinition entityDefinition) =>
         entityDefinition
             .PropertyInfoList
             .OrderBy(x => x.ColumnOrder)
-            .Select(x => GetColumnDeclaration(x.ColumnName.Trim('[', ']'), _dao.DaoHelper.MapDbTypeToSqlType(x), x.IsNullable));
+            .Select(x => GetColumnDeclaration(x.ColumnName.Trim('[', ']'), daoHelper.MapDbTypeToSqlType(x), x.IsNullable));
 
     private static string GetColumnDeclaration(TableTypeDetailDbItem column)
     {
