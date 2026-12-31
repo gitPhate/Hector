@@ -37,9 +37,7 @@ public class TableTypeHelperTests
             .Should()
             .Equal("[Id] INT not null,", "[Name] NVARCHAR(20) null", ")");
 
-    // Bug #163
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public void CreateTableTypeSqlDefinition_Entity_CreatesTheTypeInTheSchemaOfTheOptions() =>
         Lines(Definition<PlainRow>())[0]
             .Should()

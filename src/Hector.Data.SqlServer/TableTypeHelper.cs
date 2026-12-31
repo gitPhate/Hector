@@ -26,7 +26,7 @@ public class TableTypeHelper(IAsyncDao asyncDao)
     public string CreateTableTypeSqlDefinition(EntityDefinition entityDefinition, string? tableName = null)
     {
         tableName ??= entityDefinition.TableName;
-        string tableTypeName = _dao.DaoHelper.EscapeValue($"T_{tableName}");
+        string tableTypeName = $"{_dao.Schema}{_dao.DaoHelper.EscapeValue($"T_{tableName}")}";
 
         StringBuilder builder = new($"create type {tableTypeName} as table ({Environment.NewLine}");
 
@@ -142,9 +142,24 @@ inner join sys.types st on c.system_type_id = st.system_type_id
 and c.user_type_id = st.user_type_id 
 where t.is_table_type = 1";
 
+        // The dao schema ends with the dot; without one, the types are created in the default schema of the user
+        string schema = _dao.Schema.TrimEnd('.');
+        string schemaParameterName = _dao.DaoHelper.BuildParameterName("Schema");
+
         IQueryBuilder builder =
             _dao
                 .NewQueryBuilder(query);
+
+        if (schema.Length == 0)
+        {
+            builder.SetQuery($"{query} and t.schema_id = SCHEMA_ID()");
+        }
+        else
+        {
+            builder
+                .SetQuery($"{query} and t.schema_id = SCHEMA_ID(PARSENAME({schemaParameterName}, 1))")
+                .AddParam(schemaParameterName, schema);
+        }
 
         TableTypeDetailDbItem[] tableTypes =
             await _dao

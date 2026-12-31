@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Hector.Data.SqlServer.Tests.IntegrationTests;
@@ -137,14 +138,22 @@ public class TableTypeHelperIntegrationTests(SqlServerDataFixture fixture) : ICl
         );
     }
 
-    // Bug #163
     [Fact]
-    [Trait(TestTraits.Category, TestTraits.Categories.KnownBug)]
     public async Task CreateTableTypesForEntitiesAsync_SchemaInTheOptions_CreatesTheTypeThere()
     {
         await CreateTypesAsync(fixture.NewDao(SqlServerDataFixture.CustomSchema), typeof(PlainRow));
 
         (await ReadTableTypesAsync()).Should().OnlyContain(x => x[0] == SqlServerDataFixture.CustomSchema);
+    }
+
+    [Fact]
+    public async Task CreateTableTypesForEntitiesAsync_SameTypeInAnotherSchema_CreatesTheTypeInTheSchemaOfTheOptions()
+    {
+        await CreateTypesAsync(fixture.Dao, typeof(PlainRow));
+
+        await CreateTypesAsync(fixture.NewDao(SqlServerDataFixture.CustomSchema), typeof(PlainRow));
+
+        (await ReadTableTypesAsync()).Select(x => x[0]).Distinct().Should().BeEquivalentTo(["dbo", SqlServerDataFixture.CustomSchema]);
     }
 
     // Bug #161
